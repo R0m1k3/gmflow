@@ -319,6 +319,14 @@ pub async fn lancer(config: Config) -> anyhow::Result<()> {
         ),
         Err(e) => tracing::warn!(erreur = %e, "calcul des totaux des BL sans montants"),
     }
+    match lecture::completer_factures_sans_totaux(&ctx.pool).await {
+        Ok(0) => {}
+        Ok(n) => tracing::info!(
+            factures = n,
+            "TVA et TTC des factures sans totaux calculés depuis les lignes"
+        ),
+        Err(e) => tracing::warn!(erreur = %e, "calcul des totaux des factures sans TVA ni TTC"),
+    }
     tokio::spawn(planif::boucle(ctx.clone()));
     tokio::spawn(sante::serveur(ctx.pool.clone()));
     // Worker bloqué durablement : il s'arrête de lui-même, Docker le relance.

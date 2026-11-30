@@ -1021,22 +1021,43 @@ impl TableauLu {
     }
 }
 
-/// Correspondance trouvée pour une feuille.
+/// Ce qu'une lecture chiffre : un point par ligne qui a sa quantité, un par ligne qui a son prix
+/// ou son montant. Sert à départager deux correspondances de la même feuille.
+pub fn chiffrage(lignes: &[Ligne]) -> usize {
+    lignes
+        .iter()
+        .map(|l| {
+            usize::from(l.quantite.is_some())
+                + usize::from(l.prix_unitaire_ht.is_some() || l.montant_ht.is_some())
+        })
+        .sum()
+}
+
+/// Correspondance trouvée pour une feuille : celle gardée sur une fiche fournisseur, sauf si
+/// les intitulés reconnus chiffrent mieux les lignes (une correspondance apprise trop pauvre,
+/// sans quantité ni prix, ne masque pas des colonnes maintenant reconnues).
 fn correspondance(grille: &Grille, apprises: &Apprises) -> Option<(Correspondance, Origine)> {
-    for l in 0..grille.lignes.len().min(ENTETE_CHERCHEE) {
-        if let Some(cols) = empreinte(grille, l).and_then(|e| apprises.get(&e)) {
-            let c = Correspondance {
-                ligne_entete: l,
-                colonnes: cols.clone(),
-            };
-            if valider(grille, &c) {
-                return Some((c, Origine::Apprise));
+    let apprise = (0..grille.lignes.len().min(ENTETE_CHERCHEE)).find_map(|l| {
+        let cols = empreinte(grille, l).and_then(|e| apprises.get(&e))?;
+        let c = Correspondance {
+            ligne_entete: l,
+            colonnes: cols.clone(),
+        };
+        valider(grille, &c).then_some(c)
+    });
+    let entete = reperer(grille).filter(|c| valider(grille, c));
+    match (apprise, entete) {
+        (Some(a), Some(e)) => {
+            if chiffrage(&extraire(grille, &e).0) > chiffrage(&extraire(grille, &a).0) {
+                Some((e, Origine::Entete))
+            } else {
+                Some((a, Origine::Apprise))
             }
         }
+        (Some(a), None) => Some((a, Origine::Apprise)),
+        (None, Some(e)) => Some((e, Origine::Entete)),
+        (None, None) => None,
     }
-    reperer(grille)
-        .filter(|c| valider(grille, c))
-        .map(|c| (c, Origine::Entete))
 }
 
 /// Lit les tableaux d'articles des feuilles (correspondances apprises d'abord, puis intitulés).

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select rang, quantite, prix_unitaire_ht as prix,\n                      montant_ht as montant, colis, pcb,\n                      remise_taux as remise, taux_tva,\n                      deee_ht as deee, ecomob_ht as ecomob\n               from ligne_document where document_id = $1 order by rang",
+  "query": "select rang, quantite, prix_unitaire_ht as prix,\n                  montant_ht as montant, colis, pcb,\n                  remise_taux as remise, taux_tva,\n                  deee_ht as deee, ecomob_ht as ecomob\n           from ligne_document where document_id = $1 order by rang",
   "describe": {
     "columns": [
       {
@@ -132,5 +132,5 @@
       true
     ]
   },
-  "hash": "15fa7a830c6aec5c5ccb1595fe16b72048f9cec562b9acce53c93d167a33af11"
+  "hash": "48f724c85881603138851fdbb14f7718a0513251cebb2ca3a346983398446a6f"
 }

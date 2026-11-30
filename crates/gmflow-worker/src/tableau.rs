@@ -40,17 +40,33 @@ pub(crate) async fn preparer(
     let pool = &ctx.pool;
     let fournisseur = crate::fournisseur::pre_identifier(pool, expediteur, Some(&texte)).await?;
     let apprises = apprises(pool, &ta::empreintes(&grilles), fournisseur).await?;
-    if let Some(lu) = ta::lire(&grilles, &apprises) {
-        return Ok(Some((lu, texte)));
+    // Lecture par les intitulés ou une correspondance gardée. Si elle ne chiffre rien (ni
+    // quantité ni prix sur aucune ligne : intitulés à moitié reconnus), Claude est interrogé
+    // aussi, et sa correspondance est prise si elle chiffre mieux.
+    let connue = ta::lire(&grilles, &apprises);
+    if let Some(lu) = &connue
+        && ta::chiffrage(&lu.lignes) > 0
+    {
+        return Ok(connue.map(|lu| (lu, texte)));
     }
     let Some(i) = ta::feuille_a_faire_designer(&grilles) else {
-        return Ok(None);
+        return Ok(connue.map(|lu| (lu, texte)));
     };
     let Some(valeur) = demander(ctx, document_id, &grilles[i], hors_quota).await? else {
-        return Ok(None);
+        return Ok(connue.map(|lu| (lu, texte)));
     };
-    let lu = ta::depuis_reponse(&grilles[i], &valeur)
+    let designee = ta::depuis_reponse(&grilles[i], &valeur)
         .and_then(|c| ta::avec_correspondance(&grilles, i, c, &apprises));
+    let lu = match (connue, designee) {
+        (Some(c), Some(d)) => {
+            if ta::chiffrage(&d.lignes) > ta::chiffrage(&c.lignes) {
+                Some(d)
+            } else {
+                Some(c)
+            }
+        }
+        (c, d) => d.or(c),
+    };
     if lu.is_none() {
         tracing::info!(
             document = document_id,

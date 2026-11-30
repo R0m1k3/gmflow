@@ -272,54 +272,14 @@ pub async fn completer_bl_sans_totaux(pool: &PgPool) -> anyhow::Result<usize> {
     .await?;
     let mut n = 0;
     for d in docs {
-        let lignes = sqlx::query!(
-            r#"select rang, quantite, prix_unitaire_ht as prix,
-                      montant_ht as montant, colis, pcb,
-                      remise_taux as remise, taux_tva,
-                      deee_ht as deee, ecomob_ht as ecomob
-               from ligne_document where document_id = $1 order by rang"#,
-            d.id
-        )
-        .fetch_all(pool)
-        .await?;
-        let mut l: Vec<extraction::Ligne> = lignes
-            .iter()
-            .map(|r| extraction::Ligne {
-                reference: None,
-                designation: None,
-                quantite: r.quantite,
-                unite: None,
-                prix_unitaire_ht: r.prix,
-                montant_ht: r.montant,
-                gencod: None,
-                colis: r.colis,
-                pcb: r.pcb,
-                remise_taux: r.remise,
-                taux_tva: r.taux_tva,
-                deee_ht: r.deee,
-                ecomob_ht: r.ecomob,
-                pv_conseille: None,
-            })
-            .collect();
+        let (rangs, mut l) = lignes_pour_totaux(pool, d.id).await?;
         let (mut ht, mut tva, mut ttc) = (d.ht, d.tva, d.ttc);
         let calcules = extraction::completer_montants_bl(&mut l, &mut ht, &mut tva, &mut ttc);
         if calcules.is_empty() {
             continue;
         }
         let mut tx = pool.begin().await?;
-        for (r, ligne) in lignes.iter().zip(&l) {
-            if r.montant.is_none() {
-                sqlx::query!(
-                    "update ligne_document set montant_ht = $3::numeric(14, 2)
-                     where document_id = $1 and rang = $2",
-                    d.id,
-                    r.rang,
-                    ligne.montant_ht
-                )
-                .execute(&mut *tx)
-                .await?;
-            }
-        }
+        ecrire_montants_calcules(&mut tx, d.id, &rangs, &l).await?;
         sqlx::query!(
             r#"update document set montant_ht = $2::numeric(14, 2),
                    montant_tva = $3::numeric(14, 2), montant_ttc = $4::numeric(14, 2),
@@ -338,6 +298,142 @@ pub async fn completer_bl_sans_totaux(pool: &PgPool) -> anyhow::Result<usize> {
         n += 1;
     }
     Ok(n)
+}
+
+/// Lignes enregistrées d'un document, pour le calcul de ses totaux : rang et montant d'avant
+/// (absent : à écrire s'il est calculé), et la ligne elle-même.
+async fn lignes_pour_totaux(
+    pool: &PgPool,
+    id: i64,
+) -> sqlx::Result<(Vec<(i32, bool)>, Vec<extraction::Ligne>)> {
+    let lignes = sqlx::query!(
+        r#"select rang, quantite, prix_unitaire_ht as prix,
+                  montant_ht as montant, colis, pcb,
+                  remise_taux as remise, taux_tva,
+                  deee_ht as deee, ecomob_ht as ecomob
+           from ligne_document where document_id = $1 order by rang"#,
+        id
+    )
+    .fetch_all(pool)
+    .await?;
+    let rangs = lignes
+        .iter()
+        .map(|r| (r.rang, r.montant.is_none()))
+        .collect();
+    let l = lignes
+        .into_iter()
+        .map(|r| extraction::Ligne {
+            reference: None,
+            designation: None,
+            quantite: r.quantite,
+            unite: None,
+            prix_unitaire_ht: r.prix,
+            montant_ht: r.montant,
+            gencod: None,
+            colis: r.colis,
+            pcb: r.pcb,
+            remise_taux: r.remise,
+            taux_tva: r.taux_tva,
+            deee_ht: r.deee,
+            ecomob_ht: r.ecomob,
+            pv_conseille: None,
+        })
+        .collect();
+    Ok((rangs, l))
+}
+
+/// Écrit le montant calculé des lignes qui n'en avaient pas.
+async fn ecrire_montants_calcules(
+    tx: &mut sqlx::PgConnection,
+    id: i64,
+    rangs: &[(i32, bool)],
+    lignes: &[extraction::Ligne],
+) -> sqlx::Result<()> {
+    for ((rang, sans_montant), ligne) in rangs.iter().zip(lignes) {
+        if *sans_montant && ligne.montant_ht.is_some() {
+            sqlx::query!(
+                "update ligne_document set montant_ht = $3::numeric(14, 2)
+                 where document_id = $1 and rang = $2",
+                id,
+                rang,
+                ligne.montant_ht
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+    }
+    Ok(())
+}
+
+/// Factures et avoirs lus sans TVA ou sans TTC avant leur calcul
+/// (`extraction::completer_montants_facture`) : complétés au démarrage du worker depuis leurs
+/// lignes enregistrées, sans Claude, puis contrôlés et rapprochés de nouveau. Seulement les
+/// pièces pas encore validées ni parties. Rend le nombre complété.
+pub async fn completer_factures_sans_totaux(pool: &PgPool) -> anyhow::Result<usize> {
+    let docs = sqlx::query!(
+        r#"select d.id, d.montant_ht as ht, d.montant_tva as tva,
+                  d.montant_ttc as ttc, d.message
+           from document d
+           where d.etat = 'lu' and d.type in ('facture', 'avoir')
+             and (d.montant_tva is null or d.montant_ttc is null)
+             and d.verifie_le is null
+             and coalesce(d.statut_depot, 'a_verifier') in ('a_verifier', 'pret', 'doublon')
+             and not coalesce((d.confiance->>'lignes_tronquees')::boolean, false)"#
+    )
+    .fetch_all(pool)
+    .await?;
+    let mut n = 0;
+    for d in docs {
+        let (rangs, mut l) = lignes_pour_totaux(pool, d.id).await?;
+        let (mut ht, mut tva, mut ttc) = (d.ht, d.tva, d.ttc);
+        let calcules = extraction::completer_montants_facture(&mut l, &mut ht, &mut tva, &mut ttc);
+        if calcules.is_empty() {
+            continue;
+        }
+        let mut tx = pool.begin().await?;
+        ecrire_montants_calcules(&mut tx, d.id, &rangs, &l).await?;
+        sqlx::query!(
+            r#"update document set montant_ht = $2::numeric(14, 2),
+                   montant_tva = $3::numeric(14, 2), montant_ttc = $4::numeric(14, 2),
+                   message = $6,
+                   confiance = coalesce(confiance, '{}'::jsonb) || jsonb_build_object('montants_calcules', $5::jsonb)
+               where id = $1"#,
+            d.id,
+            ht,
+            tva,
+            ttc,
+            json!(calcules),
+            sans_ttc_manquant(d.message)
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        if let Err(e) = gmflow_core::depot::evaluer(pool, d.id).await {
+            tracing::warn!(document = d.id, erreur = ?e, "contrôles avant dépôt impossibles");
+        }
+        gmflow_core::rapprochement::recalculer(pool, d.id).await?;
+        n += 1;
+    }
+    Ok(n)
+}
+
+/// Message de lecture sans le « montant TTC manque », une fois le TTC calculé.
+fn sans_ttc_manquant(message: Option<String>) -> Option<String> {
+    const DEBUT: &str = "Lecture à vérifier : ";
+    let m = message?;
+    let Some(reste) = m.strip_prefix(DEBUT) else {
+        return Some(m);
+    };
+    let gardees: Vec<&str> = reste
+        .trim_end_matches('.')
+        .split(" ; ")
+        .filter(|a| *a != "le montant TTC manque")
+        .collect();
+    if gardees.is_empty() {
+        None
+    } else {
+        Some(format!("{DEBUT}{}.", gardees.join(" ; ")))
+    }
 }
 
 /// Document remis en attente (Claude indisponible) : la voie est gardée pour que la pompe
@@ -510,6 +606,9 @@ fn lu_depuis_extraction(
     let mut confiance = serde_json::to_value(&e.confiance).unwrap_or_default();
     if societe_code.is_some() {
         confiance["societe"] = json!(1.0);
+    }
+    if !e.montants_calcules.is_empty() {
+        confiance["montants_calcules"] = json!(e.montants_calcules);
     }
     // Les lignes sont gardées dans leur table, pas en double dans le résultat brut.
     let resultat = serde_json::to_value(&e).ok().map(|mut v| {
@@ -1160,6 +1259,20 @@ fn marquer_tableau(
 /// (modèle plus fort) si la réponse est non conforme ou incomplète (`extraction::anomalies` :
 /// TTC absent, HT + TVA ≠ TTC, TTC absent du texte, BL sans lignes). Le nouvel essai d'un PDF
 /// texte reçoit aussi le fichier ; on garde la lecture qui a le moins d'anomalies.
+/// Lecture gardée : les totaux qu'une facture n'imprime pas sont calculés depuis ses lignes
+/// (`Extraction::completer_montants`), et ses anomalies revues en conséquence.
+fn faite(
+    mut ex: Extraction,
+    reglage: reglages::Reglage,
+    mut an: Vec<String>,
+    texte: Option<&str>,
+) -> Lecture {
+    if ex.completer_montants() {
+        an = extraction::anomalies(&ex, texte);
+    }
+    Lecture::Faite(ex, reglage, an)
+}
+
 async fn lire_par_claude(
     ctx: &Contexte,
     id: i64,
@@ -1209,10 +1322,15 @@ async fn lire_par_claude(
         {
             Ok(Ok(ex)) => {
                 noter_utilisation(pool).await;
-                let ex = avec_lignes_code(ex, src.lignes_code);
+                let mut ex = avec_lignes_code(ex, src.lignes_code);
+                // Tableur lu dans les cellules : ce que la pièce n'imprime pas (TVA, TTC) ne
+                // viendra pas d'un nouvel essai, on le calcule tout de suite.
+                if src.lignes_code.is_some() {
+                    ex.completer_montants();
+                }
                 let an = extraction::anomalies(&ex, src.texte);
                 if an.is_empty() {
-                    return Ok(Lecture::Faite(ex, reglage, an));
+                    return Ok(faite(ex, reglage, an, src.texte));
                 }
                 tracing::info!(document = id, anomalies = ?an, "lecture incomplète, nouvel essai");
                 Some((ex, reglage, an))
@@ -1236,7 +1354,7 @@ async fn lire_par_claude(
     // Nouvel essai : réglage plus fort, ce qui manquait, et le PDF d'un PDF texte.
     if let Some(i) = attente::lecture_indisponible(pool, &r, src.hors_quota).await? {
         if let Some((ex, reglage, an)) = premiere {
-            return Ok(Lecture::Faite(ex, reglage, an));
+            return Ok(faite(ex, reglage, an, src.texte));
         }
         remettre(pool, id, voie, &i.message).await?;
         return Ok(Lecture::Reportee);
@@ -1297,9 +1415,9 @@ async fn lire_par_claude(
             if let Some((ex1, reglage1, an1)) = premiere
                 && an1.len() < an.len()
             {
-                return Ok(Lecture::Faite(ex1, reglage1, an1));
+                return Ok(faite(ex1, reglage1, an1, src.texte));
             }
-            return Ok(Lecture::Faite(ex, reglage2, an));
+            return Ok(faite(ex, reglage2, an, src.texte));
         }
         Ok(Err(e)) => {
             tracing::warn!(document = id, erreur = %e, "réponse de lecture non conforme au nouvel essai");
@@ -1314,7 +1432,7 @@ async fn lire_par_claude(
         }
     };
     if let Some((ex, reglage, an)) = premiere {
-        return Ok(Lecture::Faite(ex, reglage, an));
+        return Ok(faite(ex, reglage, an, src.texte));
     }
     // Le détail technique va au journal ; la file À traiter montre une phrase lisible.
     tracing::warn!(document = id, erreur = %derniere_erreur, "lecture abandonnée après deux essais");
