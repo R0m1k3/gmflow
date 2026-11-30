@@ -287,6 +287,13 @@ const SYNONYMES: &[(&str, &[&str])] = &[
             "article code",
             "ref frs",
             "ref interne",
+            // Tableurs en anglais.
+            "item",
+            "item no",
+            "item code",
+            "item number",
+            "product code",
+            "part no",
         ],
     ),
     (
@@ -309,6 +316,10 @@ const SYNONYMES: &[(&str, &[&str])] = &[
             "ean uvc",
             "gencod uvc",
             "ean article",
+            "barcode",
+            "ean product",
+            "ean unit",
+            "product ean",
         ],
     ),
     (
@@ -326,6 +337,8 @@ const SYNONYMES: &[(&str, &[&str])] = &[
             "libelle produit",
             "designation produit",
             "article",
+            "item description",
+            "product description",
         ],
     ),
     (
@@ -352,6 +365,13 @@ const SYNONYMES: &[(&str, &[&str])] = &[
             "nb uvc",
             "uvc",
             "qte totale",
+            "quantity",
+            "quantity shipped",
+            "qty shipped",
+            "shipped qty",
+            "quantity delivered",
+            "qty delivered",
+            "delivered qty",
         ],
     ),
     (
@@ -425,6 +445,10 @@ const SYNONYMES: &[(&str, &[&str])] = &[
             "prix achat ht",
             "pab",
             "pan",
+            "price",
+            "unit price",
+            "net price",
+            "unit cost",
         ],
     ),
     (
@@ -447,6 +471,10 @@ const SYNONYMES: &[(&str, &[&str])] = &[
             "montant total",
             "montant total ht",
             "valeur ht",
+            "amount",
+            "net amount",
+            "line amount",
+            "total amount",
         ],
     ),
     (
@@ -1393,6 +1421,28 @@ mod tests {
                 .collect(),
         };
         assert!(!valider(&g, &mauvaise));
+    }
+
+    /// BL en anglais (Polyflame) : en-tête de l'expédition en ligne 1, en-tête des articles en
+    /// ligne 3 (Item, Description, Quantity, Price, EAN Product, EAN Inner), prix « ,25 ».
+    #[test]
+    fn entete_anglais_polyflame() {
+        let csv = "Grpd PT no;DC;Debtor;Name;Delivery name;Shipment date;Nb colis\n\
+1136888;RFR3;413728;FRODIS;FOIRFOUILLE FROUARD;30/11/26;52\n\
+;;PT;SO;Line;Item;Description;Quantity;Price;Nb cart;EAN Product;EAN Inner\n\
+;;1054366;798491;1;40009708;PROF TRANSPARENT REFIL ROUND FLINT DL-25;25;,25;,025;3661075377229;3661075377236\n\
+;;1054366;798491;2;40804530;PROF ZEN TRANSPARENT FR - 4PCS;12;,79;,1666666667;3661075208318;3661075208325\n";
+        let g = grille_csv(csv.as_bytes());
+        let c = reperer(&g).expect("en-tête reconnu");
+        assert_eq!(c.ligne_entete, 2);
+        assert_eq!(c.col("reference"), Some(5));
+        assert_eq!(c.col("quantite"), Some(7));
+        assert_eq!(c.col("prix_unitaire_ht"), Some(8));
+        assert_eq!(c.col("gencod"), Some(10));
+        let lu = lire(&[g], &Apprises::new()).expect("lignes lues");
+        assert_eq!(lu.lignes.len(), 2);
+        assert_eq!(lu.lignes[0].quantite, Some(Decimal::from(25)));
+        assert_eq!(lu.lignes[0].prix_unitaire_ht, Some(Decimal::new(25, 2)));
     }
 
     #[test]
