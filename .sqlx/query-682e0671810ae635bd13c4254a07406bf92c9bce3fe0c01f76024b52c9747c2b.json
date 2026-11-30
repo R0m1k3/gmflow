@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select d.type, d.statut_depot, d.numero, d.numeros_bl,\n                  d.montant_ht as ht, d.montant_ttc as ttc, d.fournisseur_nom,\n                  d.date_echeance, fo.id as \"fournisseur_id?\", fo.nom as \"fournisseur?\",\n                  s.raison_sociale as \"societe?\", s.autres_noms as \"autres_noms?\"\n           from document d\n           left join fournisseur fo on fo.id = d.fournisseur_id\n           left join societe s on s.id = d.societe_id\n           where d.id = $1",
+  "query": "select d.type, d.statut_depot, d.numero, d.numeros_bl, d.numero_commande,\n                  d.montant_ht as ht, d.montant_ttc as ttc, d.fournisseur_nom,\n                  d.date_echeance, fo.id as \"fournisseur_id?\", fo.nom as \"fournisseur?\",\n                  s.raison_sociale as \"societe?\", s.autres_noms as \"autres_noms?\"\n           from document d\n           left join fournisseur fo on fo.id = d.fournisseur_id\n           left join societe s on s.id = d.societe_id\n           where d.id = $1",
   "describe": {
     "columns": [
       {
@@ -49,6 +49,17 @@
       },
       {
         "ordinal": 4,
+        "name": "numero_commande",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "document",
+            "name": "numero_commande"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
         "name": "ht",
         "type_info": "Numeric",
         "origin": {
@@ -59,7 +70,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 6,
         "name": "ttc",
         "type_info": "Numeric",
         "origin": {
@@ -70,7 +81,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "fournisseur_nom",
         "type_info": "Text",
         "origin": {
@@ -81,7 +92,7 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "date_echeance",
         "type_info": "Date",
         "origin": {
@@ -92,7 +103,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "fournisseur_id?",
         "type_info": "Int8",
         "origin": {
@@ -103,7 +114,7 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "fournisseur?",
         "type_info": "Text",
         "origin": {
@@ -114,7 +125,7 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "societe?",
         "type_info": "Text",
         "origin": {
@@ -125,7 +136,7 @@
         }
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "autres_noms?",
         "type_info": "TextArray",
         "origin": {
@@ -153,8 +164,9 @@
       true,
       true,
       true,
+      true,
       true
     ]
   },
-  "hash": "500e32759358c7e0f79788556e93e30eb02b1a224dc5198efe9a414ca8eef145"
+  "hash": "682e0671810ae635bd13c4254a07406bf92c9bce3fe0c01f76024b52c9747c2b"
 }

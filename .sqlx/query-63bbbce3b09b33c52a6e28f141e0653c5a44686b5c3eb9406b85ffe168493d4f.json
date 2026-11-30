@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "delete from logiflow_facture where facture_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "63bbbce3b09b33c52a6e28f141e0653c5a44686b5c3eb9406b85ffe168493d4f"
+}

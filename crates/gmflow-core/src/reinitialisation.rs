@@ -26,6 +26,7 @@ pub const TABLES_EFFACEES: &[&str] = &[
     "note_interne",
     "logiflow_rapprochement",
     "logiflow_livraison",
+    "logiflow_facture",
     "lecture_tranche",
     "ligne_document",
     "rapprochement",

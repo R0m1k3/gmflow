@@ -81,8 +81,10 @@ vocabulaire! {
     EtatLivraisonLogiflow {
         Complete, DejaFait, DejaRapproche, AutreFacture, Introuvable, Ambigu, Erreur,
     }
-    /// Livraison d'un BL retrouvée dans Logiflow (`logiflow_livraison.etat`).
-    EtatSuiviLogiflow { Trouve, Ambigu }
+    /// Livraison retrouvée dans Logiflow (`logiflow_livraison.etat`, `logiflow_facture.etat`).
+    EtatSuiviLogiflow { Trouve, Ambigu, Absent }
+    /// N° cherché dans Logiflow pour une facture (`logiflow_facture.origine`).
+    OrigineNumeroLogiflow { Bl, Commande }
     /// Pièce trop volumineuse (`lecture::limites::Depassement::code`).
     Depassement { Taille, Decompresse, EntreesZip, Cellules, Pages, Objets, Duree, Structure }
     /// Étapes de la mise en route.

@@ -1,0 +1,126 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select d.id, d.numeros_bl, d.numero_commande, d.fournisseur_nom,\n                  fo.id as \"fournisseur_id?\", fo.nom as \"fournisseur?\",\n                  s.raison_sociale as \"societe?\", s.autres_noms as \"autres_noms?\",\n                  coalesce(array_agg(b.numero) filter (where b.numero is not null), '{}')\n                      as \"lies!: Vec<String>\",\n                  count(l.bl_id) as \"lies_trouves!\"\n           from document d\n           left join fournisseur fo on fo.id = d.fournisseur_id\n           left join societe s on s.id = d.societe_id\n           left join rapprochement r on r.facture_id = d.id and not r.rejete\n           left join document b on b.id = r.bl_id\n           left join logiflow_livraison l on l.bl_id = b.id and l.etat = 'trouve'\n           where d.type = 'facture' and d.etat = 'lu'\n             and d.lu_le > now() - make_interval(days => $1)\n           group by d.id, fo.id, s.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "document",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "numeros_bl",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "document",
+            "name": "numeros_bl"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "numero_commande",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "document",
+            "name": "numero_commande"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "fournisseur_nom",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "document",
+            "name": "fournisseur_nom"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "fournisseur_id?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "fournisseur",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "fournisseur?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "fournisseur",
+            "name": "nom"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "societe?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "societe",
+            "name": "raison_sociale"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "autres_noms?",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "societe",
+            "name": "autres_noms"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "lies!: Vec<String>",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "lies_trouves!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "b240ac09da453afe59c7d30784aa42942e82f0a2dc1826afb2877aa7d9bcf498"
+}

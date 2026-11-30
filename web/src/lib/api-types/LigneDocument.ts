@@ -28,10 +28,14 @@ export type LigneDocument = {
    */
   bl_lies: number;
   /**
-   * Facture : BL liés retrouvés dans Logiflow (une seule livraison) ; null si Logiflow n'est
-   * pas réglé.
+   * Facture : n° cherchés dans Logiflow (BL liés, BL cités non reçus, sinon n° de commande).
    */
-  bl_logiflow: number | null;
+  logiflow_attendus: number;
+  /**
+   * Facture : parmi eux, ceux retrouvés dans Logiflow (une seule livraison) ; tous quand la
+   * commande l'est ; null si Logiflow n'est pas réglé.
+   */
+  logiflow_trouves: number | null;
   message: string | null;
   verifie: boolean;
   date_mail: string | null;
