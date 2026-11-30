@@ -17,7 +17,7 @@
   // jour de réception (paramètres de GET /api/documents).
   // Ordinateur (≥ 1024 px), rien d'ouvert : tableau pleine largeur, en-têtes de colonnes = tri, filtres
   // en sélecteur segmenté à côté du titre. Pièce ouverte (?doc=ID) : liste étroite en tuiles | fiche | aperçu
-  // (la liste se replie sous 1600 px, Volets). Tablette et téléphone : la liste en tuiles, filtres en puces.
+  // (la liste se replie sous 1600 px, Volets). Tablette et téléphone : la liste en tuiles, filtres en barre segmentée.
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { untrack } from 'svelte';
@@ -330,9 +330,9 @@
       </label>
     {/if}
     {#if !large}
-      <div class="puces" role="group" aria-label="Filtre">
+      <div class="seg seg-liste" role="group" aria-label="Filtre">
         {#each filtres as f (f.v)}
-          <a class="btn sm" href={lien(null, f.v)} aria-current={filtreV === f.v ? 'true' : undefined} data-sveltekit-replacestate>{f.l}</a>
+          <a href={lien(null, f.v)} aria-current={filtreV === f.v ? 'true' : undefined} data-sveltekit-replacestate>{f.l}</a>
         {/each}
       </div>
       <EnTetesTri colonnes={colonnesTri} {tri} retirer={['doc']} />

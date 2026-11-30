@@ -1327,7 +1327,6 @@ tr.cliquable:hover td {
   align-self: center;
 }
 /* sous l'en-tête : filtres puis tri, rangés dans la colonne */
-.volet-liste > .puces,
 .volet-liste > .tri {
   padding: var(--e2) var(--e3) 0;
 }
@@ -1945,6 +1944,8 @@ dialog.confirmation .dlg-pied {
   .btn.sm,
   .btn.principal.sm,
   .puces .btn,
+  .seg-liste > a,
+  .seg-liste > button,
   .btn-icone,
   .plus {
     min-height: 44px;
@@ -2177,6 +2178,25 @@ dialog.confirmation .dlg-pied {
 .puces .num {
   color: var(--muted);
   font-weight: 400;
+}
+/* Filtres d'une liste étroite (Fournisseurs, Mails ; Factures, Avoirs, BL sur téléphone) : la
+   barre segmentée du tableau, sur une ligne qui défile au doigt si elle est trop longue. */
+.seg-liste {
+  display: flex;
+  max-width: none;
+  margin: var(--e2) var(--e3) 0;
+}
+.seg-liste > a,
+.seg-liste > button {
+  padding: 0 9px;
+}
+/* volet de liste étroit à l'ordinateur : texte du volet (14 px) pour que 3 filtres tiennent */
+@media (min-width: 1024px) {
+  .seg-liste > a,
+  .seg-liste > button {
+    padding: 0 8px;
+    font-size: 14px;
+  }
 }
 /* ---------- Tableau pleine largeur (écran A : Factures, Avoirs, BL, Envois, Mails) ----------
    Rien d'ouvert, ordinateur : <div class="liste-h tete-tableau">titre + .seg</div>

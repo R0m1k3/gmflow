@@ -1,7 +1,7 @@
 <script lang="ts">
   // Onglet Mails : tous les mails reçus, les plus récents en haut, groupés par jour.
   // Ordinateur, rien d'ouvert : tableau pleine largeur (en-têtes = tri, catégories en sélecteur segmenté).
-  // Mail ouvert (?mail=ID) : liste étroite en tuiles, fiche du mail à droite. Téléphone : tuiles et puces. J/K, Échap.
+  // Mail ouvert (?mail=ID) : liste étroite en tuiles, fiche du mail à droite. Téléphone : tuiles et barre segmentée. J/K, Échap.
   import { goto } from '$app/navigation';
   import { page } from '$app/state';
   import { untrack } from 'svelte';
@@ -155,9 +155,9 @@
       </label>
     {/if}
     {#if !large}
-      <div class="puces" role="group" aria-label="Catégorie">
+      <div class="seg seg-liste" role="group" aria-label="Catégorie">
         {#each FILTRES as f (f.v)}
-          <a class="btn sm" href={lien(null, f.v)} aria-current={filtre === f.v ? 'true' : undefined} data-sveltekit-replacestate>{f.l}</a>
+          <a href={lien(null, f.v)} aria-current={filtre === f.v ? 'true' : undefined} data-sveltekit-replacestate>{f.l}</a>
         {/each}
       </div>
       <EnTetesTri colonnes={TRI} {tri} retirer={['mail']} />

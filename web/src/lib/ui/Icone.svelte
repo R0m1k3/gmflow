@@ -11,6 +11,8 @@
     droite: '<path d="M9 6l6 6-6 6"/>',
     gauche: '<path d="m15 6-6 6 6 6"/>',
     haut: '<path d="m18 15-6-6-6 6"/>',
+    'fleche-haut': '<path d="M12 19V5m0 0-6 6m6-6 6 6"/>',
+    'fleche-bas': '<path d="M12 5v14m0 0-6-6m6 6 6-6"/>',
     alerte: '<path d="M12 3.5 2.5 20h19zM12 10v4.5M12 17.2v.1"/>',
     erreur: '<circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/>',
     info: '<path d="M12 3a9 9 0 1 0 .01 0zM12 11v5.5M12 7.8v.1"/>',
