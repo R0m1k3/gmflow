@@ -981,6 +981,25 @@
         if (rap!.numeros_bl.length) aj('sans_bl', 'attention', 'Aucun BL trouvé.', `La facture cite ${rap!.numeros_bl.join(', ')}. Vous pouvez valider quand même, ou rattacher un BL.`);
         else aj('sans_bl_info', 'info', 'Aucun BL rattaché.');
       }
+      // BL liés pas (ou mal) reconnus dans Logiflow : la livraison n'y est pas encore saisie.
+      if (liens?.length && doc.logiflow_configure) {
+        const absents = liens.filter((l) => !l.logiflow).map((l) => l.autre.numero ?? l.autre.nom_fichier);
+        const ambigus = liens.filter((l) => l.logiflow?.etat === 'ambigu').map((l) => l.autre.numero ?? l.autre.nom_fichier);
+        if (absents.length || ambigus.length) {
+          const reconnus = liens.length - absents.length - ambigus.length;
+          const titre = absents.length
+            ? `BL ${absents.join(', ')} pas encore dans Logiflow.`
+            : `BL ${ambigus.join(', ')} : plusieurs livraisons dans Logiflow.`;
+          const texte = [
+            absents.length && ambigus.length ? `BL ${ambigus.join(', ')} : plusieurs livraisons possibles.` : '',
+            liens.length > 1 ? `${reconnus} BL sur ${liens.length} reconnu${reconnus > 1 ? 's' : ''}.` : '',
+            absents.length ? 'GMFlow vérifie toutes les heures ; vous pouvez valider quand même.' : 'À rapprocher à la main dans Logiflow ; vous pouvez valider quand même.'
+          ]
+            .filter(Boolean)
+            .join(' ');
+          aj('logiflow_bl', 'attention', titre, texte);
+        }
+      }
       const echeance = phraseEcheance(doc.date_echeance, jourParis());
       if (echeance) aj('echeance', 'attention', echeance, p.some((x) => x.ton === 'erreur' || x.ton === 'attention') ? '' : 'Aucune autre alerte : vous pouvez valider.');
     }

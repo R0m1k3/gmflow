@@ -82,6 +82,11 @@ pub struct LigneDocument {
     remise_ht: Option<Decimal>,
     /// Articles en écart avec les BL liés (manquant, en trop, prix changé).
     articles_ecart: i64,
+    /// Facture : BL liés.
+    bl_lies: i64,
+    /// Facture : BL liés retrouvés dans Logiflow (une seule livraison) ; null si Logiflow n'est
+    /// pas réglé.
+    bl_logiflow: Option<i64>,
     message: Option<String>,
     verifie: bool,
     #[serde(with = "time::serde::rfc3339::option")]
@@ -181,6 +186,9 @@ pub async fn lister(
     .fetch_one(&etat.pool)
     .await?)
     };
+    let logiflow_configure = parametre::lire(&etat.pool, gmflow_core::logiflow::CLE)
+        .await?
+        .is_some();
     let elements = sqlx::query_as!(
         LigneDocument,
         r#"select d.id, d.mail_id, p.nom as nom_fichier, d.etat, d.voie, d.type,
@@ -188,7 +196,14 @@ pub async fn lister(
                   d.date_echeance,
                   d.montant_ttc, d.remise_ht,
                   (select count(*) from rapprochement r cross join jsonb_array_elements(r.ecarts) e
-                   where not r.rejete and (r.facture_id = d.id or r.bl_id = d.id)) as "articles_ecart!", d.message,
+                   where not r.rejete and (r.facture_id = d.id or r.bl_id = d.id)) as "articles_ecart!",
+                  (select count(*) from rapprochement r
+                   where not r.rejete and r.facture_id = d.id) as "bl_lies!",
+                  case when $20 then
+                    (select count(*) from rapprochement r
+                     join logiflow_livraison l on l.bl_id = r.bl_id and l.etat = 'trouve'
+                     where not r.rejete and r.facture_id = d.id) end as bl_logiflow,
+                  d.message,
                   d.verifie_le is not null as "verifie!", m.date_mail,
                   d.fournisseur_id, fo.nom as "fournisseur?", d.statut_depot, d.controles,
                   (select count(*) from note_interne n where n.document_id = d.id) as "notes!",
@@ -258,7 +273,8 @@ pub async fn lister(
         tri.cle,
         tri.croissant,
         f.sans_facture,
-        f.echeance
+        f.echeance,
+        logiflow_configure
     )
     .fetch_all(&etat.pool)
     .await?;

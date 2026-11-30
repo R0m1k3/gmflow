@@ -319,6 +319,9 @@ pub struct LienVue {
     ecarts: Value,
     auteur: Option<String>,
     autre: DocRap,
+    /// Autre pièce = BL : sa livraison retrouvée dans Logiflow (`logiflow_livraison`), ou rien.
+    #[cfg_attr(feature = "ts", ts(as = "Option<super::formes::LivraisonLogiflow>"))]
+    logiflow: Option<Value>,
 }
 
 #[derive(Serialize)]
@@ -370,10 +373,29 @@ pub async fn detail(
     .await?;
     let autres: Vec<i64> = lignes_liens.iter().map(|l| l.autre).collect();
     let docs = documents(&etat, &acces, &autres).await?;
+    // BL liés : leur livraison Logiflow (vérification régulière du worker).
+    let livraisons: HashMap<i64, Value> = sqlx::query!(
+        r#"select bl_id,
+                  jsonb_build_object('vu_le', vu_le, 'etat', etat, 'possibles', possibles,
+                                     'livraison_id', livraison_id, 'magasin', magasin,
+                                     'fournisseur', fournisseur, 'bl', bl, 'livree_le', livree_le,
+                                     'montant_bl', montant_bl, 'facture', facture,
+                                     'facture_ht', facture_ht,
+                                     'facture_ttc', facture_ttc, 'echeance', echeance,
+                                     'rapprochee', rapprochee) as "v!"
+           from logiflow_livraison where bl_id = any($1)"#,
+        &autres
+    )
+    .fetch_all(&etat.pool)
+    .await?
+    .into_iter()
+    .map(|r| (r.bl_id, r.v))
+    .collect();
     let liens = lignes_liens
         .into_iter()
         .filter_map(|l| {
             docs.iter().find(|d| d.id == l.autre).map(|autre| LienVue {
+                logiflow: livraisons.get(&autre.id).cloned(),
                 id: l.id,
                 methode: l.methode,
                 ecart_montant: l.ecart_montant,

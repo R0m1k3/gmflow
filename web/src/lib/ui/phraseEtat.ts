@@ -21,6 +21,7 @@ export const ORDRE = [
   'controle',
   'articles',
   'sans_bl',
+  'logiflow_bl',
   'echeance',
   'attente',
   'validee',
