@@ -1,4 +1,4 @@
-//! Export d'un BL vers BO Phénix : état de la recherche des articles au magasin, alertes,
+//! Export d'un BL ou d'une facture (fournisseur sans BL) vers BO Phénix : état de la recherche des articles au magasin, alertes,
 //! et les deux fichiers (matrice d'intégration de la commande, trame des fiches produits).
 
 use axum::Json;
@@ -80,11 +80,15 @@ async fn charger(etat: &Etat, acces: &Acces, id: i64) -> Resultat<Donnees> {
     )
     .fetch_one(&etat.pool)
     .await?;
-    if d.r#type.as_deref() != Some("bl") {
-        return Err(ErreurApi::Donnees(
-            "l'export vers Phénix ne concerne que les bons de livraison".into(),
-        ));
-    }
+    let piece = match d.r#type.as_deref() {
+        Some("bl") => "BL",
+        Some("facture") => "facture",
+        _ => {
+            return Err(ErreurApi::Donnees(
+                "l'export vers Phénix ne concerne que les BL et les factures".into(),
+            ));
+        }
+    };
     let serveur = gmflow_core::parametre::lire(&etat.pool, serveur_api::CLE)
         .await?
         .is_some();
@@ -105,7 +109,9 @@ async fn charger(etat: &Etat, acces: &Acces, id: i64) -> Resultat<Donnees> {
         let a = Alerte {
             rang: None,
             article: None,
-            message: "BL trop long pour être lu en entier : des articles manquent dans les fichiers, à compléter dans Phénix".into(),
+            message: format!(
+                "{piece} trop long pour être lu en entier : des articles manquent dans les fichiers, à compléter dans Phénix"
+            ),
         };
         m.alertes.insert(0, a.clone());
         t.alertes.insert(0, a);
@@ -190,7 +196,7 @@ pub async fn verifier(
     Ok(StatusCode::ACCEPTED)
 }
 
-/// Nom de fichier : modèle, fournisseur et n° du BL, sans caractère gênant.
+/// Nom de fichier : modèle, fournisseur et n° de la pièce, sans caractère gênant.
 fn nom(modele: &str, d: &Donnees) -> String {
     let mut n = modele.to_string();
     for p in [
@@ -243,14 +249,14 @@ async fn pret(etat: &Etat, acces: &Acces, id: i64) -> Resultat<Donnees> {
             if d.etat.en_cours {
                 "recherche des articles au magasin en cours, réessayer dans un instant"
             } else {
-                "les articles du BL n'ont pas encore été retrouvés au magasin (lots non détaillés)"
+                "les articles n'ont pas encore été retrouvés au magasin (lots non détaillés)"
             }
             .into(),
         ));
     }
     if d.lignes.is_empty() {
         return Err(ErreurApi::Conflit(
-            "aucune ligne article lue sur ce BL".into(),
+            "aucune ligne article lue sur cette pièce".into(),
         ));
     }
     Ok(d)

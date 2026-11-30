@@ -1,6 +1,6 @@
-# Export des BL vers BO Phénix
+# Export des BL et des factures vers BO Phénix
 
-Sur la fiche d'un BL lu, le bloc **Export Phénix** propose deux fichiers Excel, aux en-têtes des
+Sur la fiche d'un BL lu, ou d'une facture lue (fournisseurs qui n'envoient pas de BL ; pas les avoirs), le bloc **Export Phénix** propose deux fichiers Excel, aux en-têtes des
 modèles du magasin :
 
 | Fichier | Sert à | Colonnes remplies |
@@ -38,7 +38,7 @@ modèles du magasin :
 
 ## Recherche au magasin
 
-Après la lecture d'un BL (et sur « Chercher de nouveau »), le worker cherche chaque ligne sur le
+Après la lecture d'un BL ou d'une facture (et sur « Chercher de nouveau »), le worker cherche chaque ligne sur le
 serveur du magasin (Apiflow, Réglages > Serveur du magasin) : par gencod (tous les GTIN de
 l'article), sinon par référence fournisseur chez les codes BO Phénix de la fiche (puis groupe,
 puis marques) — filtre `ref` d'Apiflow, chaque candidat revérifié sur sa fiche. Pour un article
@@ -55,3 +55,7 @@ API : `GET /api/documents/{id}/export-phenix` (état, alertes), `POST …/verifi
 `GET …/matrice` et `GET …/trame` (fichiers).
 
 Les BL lus avant cette version n'ont ni gencod ni colisage : « Relire en détail ».
+
+Une facture suit exactement les mêmes règles qu'un BL : « BL » ci-dessus vaut aussi pour la facture
+(quantités, prix et remises lus sur la facture). Quand le fournisseur envoie aussi un BL, exporter
+l'un ou l'autre, pas les deux.

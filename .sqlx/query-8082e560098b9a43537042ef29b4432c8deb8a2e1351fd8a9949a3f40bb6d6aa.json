@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select exists (select 1 from document d\n                          where d.id = $1 and d.type in ('bl', 'facture') and d.etat = 'lu'\n                            and exists (select 1 from ligne_document l where l.document_id = d.id))\n              and exists (select 1 from parametre where cle = $2) as \"ok!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ok!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "8082e560098b9a43537042ef29b4432c8deb8a2e1351fd8a9949a3f40bb6d6aa"
+}
