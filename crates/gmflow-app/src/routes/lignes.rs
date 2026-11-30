@@ -609,7 +609,7 @@ async fn appliquer(
     rapprochement::recalculer(&etat.pool, id)
         .await
         .map_err(ErreurApi::Interne)?;
-    let magasin_relance = piece.bl
+    let magasin_relance = (piece.bl || piece.r#type == "facture")
         && identite
         && parametre::lire(&etat.pool, serveur_api::CLE)
             .await?

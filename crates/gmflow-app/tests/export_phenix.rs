@@ -1,4 +1,4 @@
-//! Export d'un BL vers BO Phénix : état, attente de la recherche au magasin, fichiers, droits.
+//! Export d'un BL ou d'une facture vers BO Phénix : état, attente de la recherche au magasin, fichiers, droits.
 
 mod commun;
 
@@ -195,5 +195,80 @@ async fn export_du_bl_apres_la_recherche_au_magasin() {
         .requete("GET", &format!("{chemin}/trame"), None, Some(&resp_b))
         .await;
     assert_eq!(r.code, StatusCode::NOT_FOUND);
+    app.fermer().await;
+}
+
+/// Fournisseur sans BL : les deux fichiers se font depuis la facture ; pas depuis un avoir.
+#[tokio::test]
+async fn export_depuis_une_facture() {
+    let app = Appli::new().await;
+    let sa = app.societe("Frouard").await;
+    let ba = app.boite(sa, "Compta Frouard").await;
+    app.utilisateur("admin", MDP, "admin", None).await;
+    let admin = app.connecter("admin", MDP).await;
+    let mut ids = Vec::new();
+    for (i, t) in ["facture", "avoir"].iter().enumerate() {
+        let eml = gmflow_core::fixtures::eml(
+            &format!("fa-{i}@test"),
+            "Facture",
+            &[(
+                "fa.pdf",
+                "application/pdf",
+                format!("%PDF-1.4 {i}").as_bytes(),
+            )],
+            false,
+        );
+        let mail = app.mail_vu(&eml, &[ba]).await;
+        let piece = app.piece_de(mail).await;
+        let id: i64 = sqlx::query_scalar(
+            "insert into document (piece_jointe_id, mail_id, sha256, etat, voie, type, societe_id,
+                 fournisseur_nom, numero, lignes_lues, lu_le)
+             select id, mail_id, sha256, 'lu', 'pdf_texte', $2, $3, 'Sans BL', 'FA 12', true, now()
+             from piece_jointe where id = $1 returning id",
+        )
+        .bind(piece)
+        .bind(*t)
+        .bind(sa)
+        .fetch_one(app.pool())
+        .await
+        .unwrap();
+        sqlx::query(
+            "insert into ligne_document (document_id, rang, reference, designation, quantite,
+                 prix_unitaire_ht, gencod)
+             values ($1, 0, 'AB123', 'SEAU', 4, 5.2, '3532156987418')",
+        )
+        .bind(id)
+        .execute(app.pool())
+        .await
+        .unwrap();
+        ids.push(id);
+    }
+    let chemin = format!("/api/documents/{}/export-phenix", ids[0]);
+    let r = app.requete("GET", &chemin, None, Some(&admin)).await;
+    assert_eq!(r.code, StatusCode::OK, "{:?}", r.json);
+    assert_eq!(r.json["pret"], true);
+    assert_eq!(r.json["matrice"]["rangees"], 1);
+    let r = app
+        .requete("GET", &format!("{chemin}/matrice"), None, Some(&admin))
+        .await;
+    assert_eq!(r.code, StatusCode::OK);
+    let dispo = r.entetes["content-disposition"].to_str().unwrap();
+    assert!(dispo.contains("Sans BL - FA 12.xlsx"), "{dispo}");
+    let l = lire(&r.octets);
+    assert_eq!(l[1][1], Data::String("3532156987418".into()));
+    let r = app
+        .requete("GET", &format!("{chemin}/trame"), None, Some(&admin))
+        .await;
+    assert_eq!(r.code, StatusCode::OK);
+
+    let r = app
+        .requete(
+            "GET",
+            &format!("/api/documents/{}/export-phenix", ids[1]),
+            None,
+            Some(&admin),
+        )
+        .await;
+    assert_ne!(r.code, StatusCode::OK);
     app.fermer().await;
 }

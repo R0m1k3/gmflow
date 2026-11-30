@@ -1500,10 +1500,10 @@
           {/if}
         {/if}
 
-        {#if d.etat === 'lu' && d.type === 'bl'}
+        {#if d.etat === 'lu' && (d.type === 'bl' || d.type === 'facture')}
           <div class="carte-fiche" id="{uid}-phenix">
             <h3 class="titre-carte">Export Phénix {#if exportPhenix}<span class="etiquette-carte">{resumeExport(exportPhenix)}</span>{/if}</h3>
-            <DocExportPhenix id={d.id} bind:etat={exportPhenix} onerreur={(m) => (erreur = m)} />
+            <DocExportPhenix id={d.id} piece={d.type === 'bl' ? 'bl' : 'facture'} bind:etat={exportPhenix} onerreur={(m) => (erreur = m)} />
           </div>
         {/if}
 

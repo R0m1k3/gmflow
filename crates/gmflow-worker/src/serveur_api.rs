@@ -70,11 +70,11 @@ pub async fn synchro_due(pool: &PgPool) -> sqlx::Result<bool> {
     .await
 }
 
-/// Pousse la recherche des articles d'un BL lu, si le serveur du magasin est configuré.
+/// Pousse la recherche des articles d'un BL ou d'une facture lus (export Phénix), si le serveur du magasin est configuré.
 pub async fn demander_verification_bl(pool: &PgPool, document_id: i64) -> anyhow::Result<()> {
     let bl = sqlx::query_scalar!(
         r#"select exists (select 1 from document d
-                          where d.id = $1 and d.type = 'bl' and d.etat = 'lu'
+                          where d.id = $1 and d.type in ('bl', 'facture') and d.etat = 'lu'
                             and exists (select 1 from ligne_document l where l.document_id = d.id))
               and exists (select 1 from parametre where cle = $2) as "ok!""#,
         document_id,

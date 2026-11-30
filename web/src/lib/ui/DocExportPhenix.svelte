@@ -27,7 +27,7 @@
 </script>
 
 <script lang="ts">
-  // Bloc « Export Phénix » d'une fiche BL : recherche des articles au magasin (lots détaillés),
+  // Bloc « Export Phénix » d'une fiche BL, ou d'une facture (fournisseur sans BL) : recherche des articles au magasin (lots détaillés),
   // alertes, et les deux fichiers : matrice d'intégration (commande) et trame BO Phénix
   // (fiches produits). Endpoints /api/documents/{id}/export-phenix.
   import { onDestroy } from 'svelte';
@@ -39,9 +39,12 @@
 
   let {
     id,
+    piece = 'bl',
     etat = $bindable(null),
     onerreur
-  }: { id: number; etat?: EtatExportPhenix | null; onerreur: (m: string) => void } = $props();
+  }: { id: number; piece?: 'bl' | 'facture'; etat?: EtatExportPhenix | null; onerreur: (m: string) => void } = $props();
+
+  let du = $derived(piece === 'bl' ? 'du BL' : 'de la facture');
 
   let demande = $state(false);
   let arret: (() => void) | null = null;
@@ -113,7 +116,7 @@
       </Bandeau>
     {/if}
     {#if etat.a_relire}
-      <Bandeau ton="attention">BL lu avant l’export : ni gencod ni colisage. « Relire en détail » pour les lire, s’ils sont imprimés.</Bandeau>
+      <Bandeau ton="attention">{piece === 'bl' ? 'BL lu' : 'Facture lue'} avant l’export : ni gencod ni colisage. « Relire en détail » pour les lire, s’ils sont imprimés.</Bandeau>
     {/if}
 
     <div class="fichiers">
@@ -136,7 +139,7 @@
           <span>{etat.trouves} retrouvé{etat.trouves > 1 ? 's' : ''}{etat.lots ? `, ${etat.lots} remplacé${etat.lots > 1 ? 's' : ''} par ${etat.composants} composants` : ''} · {jourHeure(etat.verifie_le)}</span>
         {:else}
           <Etiquette ton="ok">Aucun lot</Etiquette>
-          <span>tout vient du BL · {jourHeure(etat.verifie_le)}</span>
+          <span>tout vient {du} · {jourHeure(etat.verifie_le)}</span>
         {/if}
         <button type="button" class="btn-lien" onclick={verifier} disabled={demande || etat.en_cours}>Rechercher</button>
       </p>
