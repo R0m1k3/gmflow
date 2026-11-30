@@ -190,15 +190,15 @@
       <Icone nom="chercher" />
       <input type="search" placeholder="Nom, code BO, SIRET, TVA, domaine" bind:value={q} autocomplete="off" />
     </label>
-    <div class="puces" role="group" aria-label="Filtrer">
-      <button type="button" class="btn" aria-pressed={onglet === 'tous'} onclick={() => choisirOnglet('tous')}>
+    <div class="seg seg-liste" role="group" aria-label="Filtrer">
+      <button type="button" aria-pressed={onglet === 'tous'} onclick={() => choisirOnglet('tous')}>
         Tous {#if charge}<span class="num">{totaux.tous}</span>{/if}
       </button>
-      <button type="button" class="btn" aria-pressed={onglet === 'nouveaux'} onclick={() => choisirOnglet('nouveaux')}>
+      <button type="button" aria-pressed={onglet === 'nouveaux'} onclick={() => choisirOnglet('nouveaux')}>
         À confirmer {#if totaux.nouveaux}<span class="num">{totaux.nouveaux}</span>{/if}
       </button>
       {#if admin}
-        <button type="button" class="btn" aria-pressed={onglet === 'doublons'} onclick={() => choisirOnglet('doublons')}>
+        <button type="button" aria-pressed={onglet === 'doublons'} onclick={() => choisirOnglet('doublons')}>
           Doublons {#if totaux.doublons}<span class="num">{totaux.doublons}</span>{/if}
         </button>
       {/if}
