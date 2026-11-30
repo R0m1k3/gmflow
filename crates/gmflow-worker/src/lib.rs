@@ -324,7 +324,14 @@ pub async fn lancer(config: Config) -> anyhow::Result<()> {
     // Worker bloqué durablement : il s'arrête de lui-même, Docker le relance.
     sante::surveiller(ctx.config.database_url.clone());
     tokio::spawn(orchestre::boucle(ctx.clone()));
-    tracing::info!(transport = ?ctx.transport, "GMFlow worker démarré");
+    if let Err(e) = gmflow_core::version::noter_worker(&ctx.pool).await {
+        tracing::warn!(erreur = %e, "version du worker non notée");
+    }
+    tracing::info!(
+        transport = ?ctx.transport,
+        version = %gmflow_core::version::texte(),
+        "GMFlow worker démarré"
+    );
     let (_garde, arret) = tokio::sync::watch::channel(false);
     lancer_files(ctx, arret).await
 }

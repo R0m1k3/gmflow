@@ -234,5 +234,6 @@ export type * from './TypePiece.ts';
 export type * from './Utilisateur.ts';
 export type * from './Validation.ts';
 export type * from './Verification.ts';
+export type * from './Versions.ts';
 export type * from './Voie.ts';
 export type * from './VueRapprochement.ts';

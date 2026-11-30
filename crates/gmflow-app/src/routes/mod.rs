@@ -109,6 +109,7 @@ pub fn routeur(etat: Etat, store: PostgresStore, web: Option<PathBuf>) -> Router
         .route("/connexion", post(auth::connexion))
         .route("/deconnexion", post(auth::deconnexion))
         .route("/moi", get(auth::moi))
+        .route("/version", get(auth::version))
         .route("/moi/mot-de-passe", post(auth::changer_mot_de_passe))
         .route("/sante", get(surveillance::sonde))
         .route("/metriques", get(surveillance::metriques))

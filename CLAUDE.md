@@ -56,6 +56,9 @@ L'app et le worker ne se parlent que par la base. Toute connexion IMAP et tout a
   enregistrerait l'erreur comme fichier.
 - Pièces jointes : toute analyse (lopdf, pdf-extract, calamine, zip) passe d'abord par
   `gmflow_core::lecture::limites::controler` (ou `aiguiller`, qui le fait) ; voir `docs/exploitation.md`.
+- **Version** : toute PR qui change le comportement monte `version` dans `Cargo.toml`
+  (`[workspace.package]`, puis `cargo update -w`) et ajoute son entrée à `CHANGELOG.md` ;
+  correctif = `0.x.Y`, nouveauté ou migration = `0.X.0` (`docs/versions.md`).
 
 ## Développement
 
