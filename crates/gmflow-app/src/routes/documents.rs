@@ -84,9 +84,11 @@ pub struct LigneDocument {
     articles_ecart: i64,
     /// Facture : BL liés.
     bl_lies: i64,
-    /// Facture : BL liés retrouvés dans Logiflow (une seule livraison) ; null si Logiflow n'est
-    /// pas réglé.
-    bl_logiflow: Option<i64>,
+    /// Facture : n° cherchés dans Logiflow (BL liés, BL cités non reçus, sinon n° de commande).
+    logiflow_attendus: i64,
+    /// Facture : parmi eux, ceux retrouvés dans Logiflow (une seule livraison) ; tous quand la
+    /// commande l'est ; null si Logiflow n'est pas réglé.
+    logiflow_trouves: Option<i64>,
     message: Option<String>,
     verifie: bool,
     #[serde(with = "time::serde::rfc3339::option")]
@@ -199,10 +201,10 @@ pub async fn lister(
                    where not r.rejete and (r.facture_id = d.id or r.bl_id = d.id)) as "articles_ecart!",
                   (select count(*) from rapprochement r
                    where not r.rejete and r.facture_id = d.id) as "bl_lies!",
+                  lfx.attendus as "logiflow_attendus!",
                   case when $20 then
-                    (select count(*) from rapprochement r
-                     join logiflow_livraison l on l.bl_id = r.bl_id and l.etat = 'trouve'
-                     where not r.rejete and r.facture_id = d.id) end as bl_logiflow,
+                    case when lfx.commande_trouvee then lfx.attendus
+                         else lfx.trouves end end as logiflow_trouves,
                   d.message,
                   d.verifie_le is not null as "verifie!", m.date_mail,
                   d.fournisseur_id, fo.nom as "fournisseur?", d.statut_depot, d.controles,
@@ -214,6 +216,26 @@ pub async fn lister(
            join piece_jointe p on p.id = d.piece_jointe_id
            left join societe s on s.id = d.societe_id
            left join fournisseur fo on fo.id = d.fournisseur_id
+           cross join lateral (
+               select coalesce(nullif(x.lies + x.cites, 0), x.commandes) as attendus,
+                      x.lies_trouves + x.cites_trouves as trouves, x.commande_trouvee
+               from (select
+                   (select count(*) from rapprochement r
+                    where not r.rejete and r.facture_id = d.id) as lies,
+                   (select count(*) from rapprochement r
+                    join logiflow_livraison l on l.bl_id = r.bl_id and l.etat = 'trouve'
+                    where not r.rejete and r.facture_id = d.id) as lies_trouves,
+                   (select count(*) from logiflow_facture f
+                    where f.facture_id = d.id and f.origine = 'bl') as cites,
+                   (select count(*) from logiflow_facture f
+                    where f.facture_id = d.id and f.origine = 'bl' and f.etat = 'trouve') as cites_trouves,
+                   (select count(*) from logiflow_facture f
+                    where f.facture_id = d.id and f.origine = 'commande') as commandes,
+                   exists (select 1 from logiflow_facture f
+                           where f.facture_id = d.id and f.origine = 'commande'
+                             and f.etat = 'trouve') as commande_trouvee
+               ) x
+           ) lfx
            where exists (select 1 from mail_boite_vue mb join boite_mail b on b.id = mb.boite_id
                          where mb.mail_id = m.id and ($1::bigint is null or b.societe_id = $1))
              and ($2::bigint is null or d.societe_id = $2)

@@ -2,7 +2,8 @@
 //! facture (référence, HT, TTC, échéance) sur la livraison de chacun de ses BL dans Logiflow,
 //! noté dans `logiflow_rapprochement` (un échec n'empêche jamais le dépôt) ; et toutes les
 //! heures, [`suivre`] : livraison Logiflow de chaque BL de GMFlow (`logiflow_livraison`), et
-//! nouvel essai pour les factures envoyées dont un BL n'était pas encore dans Logiflow.
+//! nouvel essai pour les factures envoyées dont un BL n'était pas encore dans Logiflow ; suivi
+//! des factures par n° de BL cité ou n° de commande (`logiflow_facture`).
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -17,10 +18,25 @@ fn euros(x: Decimal) -> String {
     format!("{} €", montant::euros(x)).replace('.', ",")
 }
 
-/// Après une écriture, la livraison mise à jour remplace celle retenue pour ses BL.
+/// Après une écriture, la livraison mise à jour remplace celle retenue pour ses BL et factures.
 async fn retenir_ecriture(pool: &sqlx::PgPool, l: &logiflow::Livraison) -> anyhow::Result<()> {
     sqlx::query!(
         "update logiflow_livraison
+         set facture = $2, facture_ht = $3::numeric(14, 2),
+             facture_ttc = $4::numeric(14, 2), echeance = $5::text::date,
+             rapprochee = $6, vu_le = now()
+         where livraison_id = $1",
+        l.id,
+        l.facture,
+        l.facture_ht,
+        l.facture_ttc,
+        l.echeance,
+        l.rapprochee
+    )
+    .execute(pool)
+    .await?;
+    sqlx::query!(
+        "update logiflow_facture
          set facture = $2, facture_ht = $3::numeric(14, 2),
              facture_ttc = $4::numeric(14, 2), echeance = $5::text::date,
              rapprochee = $6, vu_le = now()
@@ -125,6 +141,36 @@ async fn reperes(
     })
 }
 
+/// Livraisons Logiflow d'un n° de BL : n° exact, sinon livraisons sans facture des fournisseurs
+/// de mêmes codes comparées sur le n° normalisé (chargées une fois, au premier besoin).
+async fn chercher(
+    client: &Client,
+    reperes: &Reperes,
+    sans_facture: &mut Option<Vec<logiflow::Livraison>>,
+    bl: &str,
+) -> Result<Vec<logiflow::Livraison>, String> {
+    let candidates = client.livraisons_du_bl(bl).await?;
+    if !candidates.is_empty() || reperes.codes.is_empty() {
+        return Ok(candidates);
+    }
+    if sans_facture.is_none() {
+        let mut toutes = Vec::new();
+        for (id, code, _) in client.fournisseurs().await? {
+            if code.is_some_and(|c| reperes.codes.iter().any(|x| x.eq_ignore_ascii_case(&c))) {
+                toutes.extend(client.livraisons_sans_facture(id).await?);
+            }
+        }
+        *sans_facture = Some(toutes);
+    }
+    let cle = bl_comparable(bl);
+    Ok(sans_facture
+        .iter()
+        .flatten()
+        .filter(|l| l.bl.as_deref().is_some_and(|b| bl_comparable(b) == cle))
+        .cloned()
+        .collect())
+}
+
 /// Facture envoyée : retrouve dans Logiflow la livraison de chacun de ses BL (n° cités par la
 /// facture et BL rapprochés dans GMFlow) et y écrit la facture. Sans Logiflow configuré, ou
 /// pour un autre document qu'une facture envoyée, ne fait rien.
@@ -134,7 +180,7 @@ pub async fn rapprocher(ctx: &Contexte, document_id: i64) -> anyhow::Result<()> 
         return Ok(());
     };
     let Some(d) = sqlx::query!(
-        r#"select d.type, d.statut_depot, d.numero, d.numeros_bl,
+        r#"select d.type, d.statut_depot, d.numero, d.numeros_bl, d.numero_commande,
                   d.montant_ht as ht, d.montant_ttc as ttc, d.fournisseur_nom,
                   d.date_echeance, fo.id as "fournisseur_id?", fo.nom as "fournisseur?",
                   s.raison_sociale as "societe?", s.autres_noms as "autres_noms?"
@@ -185,12 +231,20 @@ pub async fn rapprocher(ctx: &Contexte, document_id: i64) -> anyhow::Result<()> 
         .map(|b| b.trim().to_string())
         .filter(|b| !b.is_empty() && vus.insert(bl_comparable(b)))
         .collect();
-    if bls.is_empty() {
+    // Sans n° de BL, ou aucun trouvé : le n° de commande, saisi comme n° de BL dans Logiflow
+    // par les fournisseurs qui n'envoient pas de BL.
+    let commande = d
+        .numero_commande
+        .as_deref()
+        .map(str::trim)
+        .filter(|c| !c.is_empty() && !vus.contains(&bl_comparable(c)))
+        .map(str::to_string);
+    if bls.is_empty() && commande.is_none() {
         return noter(
             ctx,
             document_id,
             false,
-            "aucun n° de BL sur la facture ni BL rattaché : rien à chercher dans Logiflow",
+            "aucun n° de BL ni de commande sur la facture : rien à chercher dans Logiflow",
             &[],
         )
         .await;
@@ -209,60 +263,55 @@ pub async fn rapprocher(ctx: &Contexte, document_id: i64) -> anyhow::Result<()> 
         Ok(c) => c,
         Err(e) => return noter(ctx, document_id, false, &e, &[]).await,
     };
-    // Repli quand le n° exact n'existe pas : livraisons sans facture des fournisseurs de mêmes
-    // codes, comparées sur le n° de BL normalisé. Chargées une fois, au premier besoin.
     let mut sans_facture: Option<Vec<logiflow::Livraison>> = None;
 
     let mut trouvees = Vec::new();
     let mut lignes = Vec::new();
-    for bl in &bls {
-        let mut candidates = match client.livraisons_du_bl(bl).await {
+    let mut cles: Vec<String> = bls.clone();
+    if cles.is_empty() {
+        cles.extend(commande.clone());
+    }
+    let mut k = 0;
+    while k < cles.len() {
+        let bl = cles[k].clone();
+        k += 1;
+        let par_commande = commande.as_deref() == Some(bl.as_str());
+        let candidates = match chercher(&client, &reperes, &mut sans_facture, &bl).await {
             Ok(l) => l,
             Err(e) => return noter(ctx, document_id, false, &e, &[]).await,
         };
-        if candidates.is_empty() && !reperes.codes.is_empty() {
-            if sans_facture.is_none() {
-                let mut toutes = Vec::new();
-                let fournisseurs = match client.fournisseurs().await {
-                    Ok(f) => f,
-                    Err(e) => return noter(ctx, document_id, false, &e, &[]).await,
-                };
-                for (id, code, _) in fournisseurs {
-                    if code
-                        .is_some_and(|c| reperes.codes.iter().any(|x| x.eq_ignore_ascii_case(&c)))
-                    {
-                        match client.livraisons_sans_facture(id).await {
-                            Ok(l) => toutes.extend(l),
-                            Err(e) => return noter(ctx, document_id, false, &e, &[]).await,
-                        }
-                    }
-                }
-                sans_facture = Some(toutes);
-            }
-            let cle = bl_comparable(bl);
-            candidates = sans_facture
-                .iter()
-                .flatten()
-                .filter(|l| l.bl.as_deref().is_some_and(|b| bl_comparable(b) == cle))
-                .cloned()
-                .collect();
-        }
+        let libelle = if par_commande {
+            format!("commande {bl}")
+        } else {
+            bl.clone()
+        };
         match logiflow::choisir(candidates, &reperes) {
-            Choix::Une(l) => trouvees.push((bl.clone(), l)),
+            Choix::Une(l) => {
+                if par_commande {
+                    // Trouvée par la commande : les n° de BL introuvables n'étaient pas ceux
+                    // de Logiflow.
+                    lignes.retain(|x: &LigneResultat| x.etat != "introuvable");
+                }
+                trouvees.push((bl.clone(), l))
+            }
             Choix::Aucune => lignes.push(LigneResultat {
-                bl: bl.clone(),
+                bl: libelle,
                 livraison_id: None,
                 magasin: None,
                 etat: "introuvable".into(),
                 message: "aucune livraison livrée avec ce n° de BL pour ce fournisseur".into(),
             }),
             Choix::Plusieurs(n) => lignes.push(LigneResultat {
-                bl: bl.clone(),
+                bl: libelle,
                 livraison_id: None,
                 magasin: None,
                 etat: "ambigu".into(),
                 message: format!("{n} livraisons possibles : à rapprocher dans Logiflow"),
             }),
+        }
+        // Aucun n° de BL trouvé : dernier essai avec le n° de commande.
+        if k == cles.len() && trouvees.is_empty() && !par_commande {
+            cles.extend(commande.clone());
         }
     }
 
@@ -467,6 +516,8 @@ async fn suivre_avec(ctx: &Contexte, adresse: &str, jeton: Option<&str>) -> anyh
         }
     }
 
+    let factures_vues = suivre_factures(pool, &par_bl).await?;
+
     // Factures envoyées sans rapprochement Logiflow, ou dont un BL manquait / a échoué.
     let factures = sqlx::query_scalar!(
         r#"select d.id from document d
@@ -489,17 +540,127 @@ async fn suivre_avec(ctx: &Contexte, adresse: &str, jeton: Option<&str>) -> anyh
         }
     }
     Ok(format!(
-        "{trouves} BL sur {} trouvés dans Logiflow{}, {} facture{} vérifiée{}",
+        "{trouves} BL sur {} trouvés dans Logiflow{}, {factures_vues} facture{} suivie{}, {} facture{} vérifiée{}",
         bls.len(),
         if ambigus > 0 {
             format!(" ({ambigus} à plusieurs livraisons possibles)")
         } else {
             String::new()
         },
+        if factures_vues > 1 { "s" } else { "" },
+        if factures_vues > 1 { "s" } else { "" },
         factures.len(),
         if factures.len() > 1 { "s" } else { "" },
         if factures.len() > 1 { "s" } else { "" },
     ))
+}
+
+/// Factures lues depuis `SUIVI_JOURS` : chaque n° de BL cité sans BL reçu dans GMFlow est
+/// cherché parmi les livraisons livrées ; si aucun BL de la facture (reçu ou cité) n'est
+/// trouvé, son n° de commande l'est comme n° de BL. Noté dans `logiflow_facture` ; les BL
+/// reçus gardent leur suivi dans `logiflow_livraison` (déjà à jour à ce moment).
+async fn suivre_factures(
+    pool: &sqlx::PgPool,
+    par_bl: &HashMap<String, Vec<logiflow::Livraison>>,
+) -> anyhow::Result<usize> {
+    let factures = sqlx::query!(
+        r#"select d.id, d.numeros_bl, d.numero_commande, d.fournisseur_nom,
+                  fo.id as "fournisseur_id?", fo.nom as "fournisseur?",
+                  s.raison_sociale as "societe?", s.autres_noms as "autres_noms?",
+                  coalesce(array_agg(b.numero) filter (where b.numero is not null), '{}')
+                      as "lies!: Vec<String>",
+                  count(l.bl_id) as "lies_trouves!"
+           from document d
+           left join fournisseur fo on fo.id = d.fournisseur_id
+           left join societe s on s.id = d.societe_id
+           left join rapprochement r on r.facture_id = d.id and not r.rejete
+           left join document b on b.id = r.bl_id
+           left join logiflow_livraison l on l.bl_id = b.id and l.etat = 'trouve'
+           where d.type = 'facture' and d.etat = 'lu'
+             and d.lu_le > now() - make_interval(days => $1)
+           group by d.id, fo.id, s.id"#,
+        logiflow::SUIVI_JOURS
+    )
+    .fetch_all(pool)
+    .await?;
+    for f in &factures {
+        let mut vus: BTreeSet<String> = f.lies.iter().map(|b| bl_comparable(b)).collect();
+        let cites: Vec<String> = f
+            .numeros_bl
+            .iter()
+            .map(|b| b.trim().to_string())
+            .filter(|b| !b.is_empty() && vus.insert(bl_comparable(b)))
+            .collect();
+        let commande = f
+            .numero_commande
+            .as_deref()
+            .map(str::trim)
+            .filter(|c| !c.is_empty() && !vus.contains(&bl_comparable(c)))
+            .map(str::to_string);
+        let r = reperes(
+            pool,
+            f.fournisseur_id,
+            [f.fournisseur.clone(), f.fournisseur_nom.clone()],
+            f.societe.clone(),
+            f.autres_noms.clone(),
+        )
+        .await?;
+        let mut resultats = Vec::new();
+        let mut trouve = f.lies_trouves > 0;
+        for b in &cites {
+            let choix = logiflow::choisir(
+                par_bl.get(&bl_comparable(b)).cloned().unwrap_or_default(),
+                &r,
+            );
+            trouve |= matches!(choix, Choix::Une(_));
+            resultats.push((b.clone(), "bl", choix));
+        }
+        if let (false, Some(c)) = (trouve, commande) {
+            let choix = logiflow::choisir(
+                par_bl.get(&bl_comparable(&c)).cloned().unwrap_or_default(),
+                &r,
+            );
+            resultats.push((c, "commande", choix));
+        }
+        let mut tx = pool.begin().await?;
+        sqlx::query!("delete from logiflow_facture where facture_id = $1", f.id)
+            .execute(&mut *tx)
+            .await?;
+        for (numero, origine, choix) in &resultats {
+            let (etat, possibles, l) = match choix {
+                Choix::Une(l) => ("trouve", 1, Some(l)),
+                Choix::Plusieurs(n) => ("ambigu", *n as i32, None),
+                Choix::Aucune => ("absent", 0, None),
+            };
+            sqlx::query!(
+                "insert into logiflow_facture (facture_id, numero, origine, etat, possibles,
+                     livraison_id, magasin, fournisseur, bl, livree_le, montant_bl, facture,
+                     facture_ht, facture_ttc, echeance, rapprochee)
+                 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::text::date, $11::numeric(14, 2),
+                         $12, $13::numeric(14, 2), $14::numeric(14, 2), $15::text::date, $16)",
+                f.id,
+                numero,
+                origine,
+                etat,
+                possibles,
+                l.map(|l| l.id),
+                l.and_then(|l| l.magasin.clone()),
+                l.and_then(|l| l.fournisseur.clone()),
+                l.and_then(|l| l.bl.clone()),
+                l.and_then(|l| l.livree_le.clone()),
+                l.and_then(|l| l.montant_bl),
+                l.and_then(|l| l.facture.clone()),
+                l.and_then(|l| l.facture_ht),
+                l.and_then(|l| l.facture_ttc),
+                l.and_then(|l| l.echeance.clone()),
+                l.is_some_and(|l| l.rapprochee)
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+    }
+    Ok(factures.len())
 }
 
 async fn retenir(

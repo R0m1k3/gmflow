@@ -2,6 +2,7 @@
 import type { DocRap } from "./DocRap.ts";
 import type { LienVue } from "./LienVue.ts";
 import type { LigneVue } from "./LigneVue.ts";
+import type { NumeroLogiflow } from "./NumeroLogiflow.ts";
 
 export type DetailRapprochement = {
   lignes: Array<LigneVue>;
@@ -9,6 +10,10 @@ export type DetailRapprochement = {
   numeros_bl: Array<string>;
   ignore: boolean;
   liens: Array<LienVue>;
+  /**
+   * Facture : n° cherchés dans Logiflow hors BL liés (vérification régulière du worker).
+   */
+  logiflow: Array<NumeroLogiflow>;
   /**
    * Documents du même fournisseur qu'on peut relier à la main.
    */

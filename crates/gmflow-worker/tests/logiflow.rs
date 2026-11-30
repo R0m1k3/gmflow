@@ -1,7 +1,8 @@
 //! Logiflow contre un faux serveur local : essai de connexion, puis report d'une facture
 //! envoyée sur la livraison de son BL (n° exact, n° écrit autrement, autre fournisseur,
 //! livraison déjà liée à une autre facture, plusieurs BL) ; vérification régulière (livraison
-//! de chaque BL, montants répartis entre les BL, échéance, nouvel essai).
+//! de chaque BL, montants répartis entre les BL, échéance, nouvel essai) ; facture sans BL
+//! retrouvée par son n° de commande.
 
 mod commun;
 
@@ -84,6 +85,16 @@ fn livraisons() -> Vec<Value> {
             "JJA",
             "Magasin Frouard",
             "BL-402",
+            Value::Null,
+            false,
+        ),
+        // Fournisseur sans BL : le n° de commande saisi comme n° de BL.
+        l(
+            7,
+            "J009",
+            "JJA",
+            "Magasin Frouard",
+            "CMD-55",
             Value::Null,
             false,
         ),
@@ -212,6 +223,15 @@ async fn facture(b: &Banc, societe: i64, fournisseur: i64, numero: &str, bls: &[
     .unwrap()
 }
 
+async fn commande(b: &Banc, facture: i64, numero: &str) {
+    sqlx::query("update document set numero_commande = $2 where id = $1")
+        .bind(facture)
+        .bind(numero)
+        .execute(b.pool())
+        .await
+        .unwrap();
+}
+
 async fn resultat(b: &Banc, document: i64) -> (bool, String, Value) {
     sqlx::query_as(
         "select ok, message, livraisons from logiflow_rapprochement where document_id = $1",
@@ -312,6 +332,40 @@ async fn facture_envoyee_reportee_sur_la_livraison() {
             .all(|(_, c)| *c == json!({ "invoiceReference": "F-4" }))
     );
 
+    // Sans BL : le n° de commande cherché comme n° de BL ; montants écrits.
+    ecrits.lock().unwrap().clear();
+    let f7 = facture(&b, frouard, jja, "F-7", &[]).await;
+    commande(&b, f7, "CMD-55").await;
+    gmflow_worker::logiflow::rapprocher(&b.ctx, f7)
+        .await
+        .unwrap();
+    let (ok, m, l) = resultat(&b, f7).await;
+    assert!(ok, "{m} {l}");
+    assert_eq!(
+        ecrits.lock().unwrap().pop().unwrap(),
+        (
+            7,
+            json!({ "invoiceReference": "F-7", "invoiceAmount": 100.5, "invoiceAmountTTC": 120.6 })
+        )
+    );
+    // N° de BL inconnu de Logiflow : la commande prend le relais.
+    let f8 = facture(&b, frouard, jja, "F-8", &["BL-998"]).await;
+    commande(&b, f8, "CMD-55").await;
+    gmflow_worker::logiflow::rapprocher(&b.ctx, f8)
+        .await
+        .unwrap();
+    let (ok, m, l) = resultat(&b, f8).await;
+    assert!(ok, "{m} {l}");
+    assert_eq!(l.as_array().unwrap().len(), 1, "{l}");
+    assert_eq!(ecrits.lock().unwrap().pop().unwrap().0, 7);
+    // Ni BL ni commande : rien à chercher.
+    let f9 = facture(&b, frouard, jja, "F-9", &[]).await;
+    gmflow_worker::logiflow::rapprocher(&b.ctx, f9)
+        .await
+        .unwrap();
+    let (ok, m, _) = resultat(&b, f9).await;
+    assert!(!ok && m.contains("ni de commande"), "{m}");
+
     // Pas une facture envoyée : ignorée.
     sqlx::query("update document set statut_depot = 'erreur' where id = $1")
         .bind(f1)
@@ -405,8 +459,51 @@ async fn verification_reguliere() {
     .await
     .unwrap();
 
+    // Factures à contrôler (pas encore envoyées) : suivies, rien n'est écrit dans Logiflow.
+    // F-10 sans BL, retrouvée par sa commande ; F-11 cite un BL jamais reçu ; F-12 cite un BL
+    // inconnu, et sa commande aussi.
+    let f10 = facture(&b, frouard, jja, "F-10", &[]).await;
+    commande(&b, f10, "cmd-55 ").await;
+    let f11 = facture(&b, frouard, jja, "F-11", &["BL-402"]).await;
+    commande(&b, f11, "CMD-55").await;
+    let f12 = facture(&b, frouard, jja, "F-12", &["BL-997"]).await;
+    commande(&b, f12, "CMD-00").await;
+    sqlx::query("update document set statut_depot = 'a_verifier' where id = any($1)")
+        .bind(vec![f10, f11, f12])
+        .execute(b.pool())
+        .await
+        .unwrap();
+
     gmflow_worker::logiflow::suivre(&b.ctx).await.unwrap();
     assert!(!gmflow_worker::logiflow::suivi_du(b.pool()).await.unwrap());
+    let suivies = |id: i64| {
+        let pool = b.pool().clone();
+        async move {
+            sqlx::query_as::<_, (String, String, String, Option<i64>)>(
+                "select numero, origine, etat, livraison_id from logiflow_facture
+                 where facture_id = $1 order by origine, numero",
+            )
+            .bind(id)
+            .fetch_all(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    assert_eq!(
+        suivies(f10).await,
+        vec![("cmd-55".into(), "commande".into(), "trouve".into(), Some(7))]
+    );
+    assert_eq!(
+        suivies(f11).await,
+        vec![("BL-402".into(), "bl".into(), "trouve".into(), Some(6))]
+    );
+    assert_eq!(
+        suivies(f12).await,
+        vec![
+            ("BL-997".into(), "bl".into(), "absent".into(), None),
+            ("CMD-00".into(), "commande".into(), "absent".into(), None),
+        ]
+    );
     let suivi = parametre::lire(b.pool(), logiflow::CLE_SUIVI)
         .await
         .unwrap()

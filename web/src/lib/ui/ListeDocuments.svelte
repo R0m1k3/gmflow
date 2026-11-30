@@ -171,8 +171,8 @@
         title: 'Articles manquants, en trop ou à un autre prix entre facture et BL'
       });
     // Le tableau a sa colonne Logiflow : l'étiquette n'y sert qu'au nom lu de la ligne.
-    if (d.type === 'facture' && d.bl_logiflow !== null && d.bl_lies > 0 && d.bl_logiflow < d.bl_lies)
-      l.push({ texte: `Logiflow ${d.bl_logiflow}/${d.bl_lies}`, ton: 'alerte', title: 'BL reconnus dans Logiflow sur les BL liés', lf: true });
+    if (d.type === 'facture' && d.logiflow_trouves !== null && d.logiflow_attendus > 0 && d.logiflow_trouves < d.logiflow_attendus)
+      l.push({ texte: `Logiflow ${d.logiflow_trouves}/${d.logiflow_attendus}`, ton: 'alerte', title: 'Retrouvés dans Logiflow : BL liés, BL cités, sinon n° de commande', lf: true });
     if (blAttente.has(d.id)) l.push({ texte: 'En attente de facture', ton: 'info' });
     if (d.remise_ht && d.remise_ht > 0.005)
       l.push({ texte: `Remise ${formatMontant(d.remise_ht)}`, ton: 'info', title: 'Remise déduite sur la facture : le total ne correspond pas aux BL' });
@@ -225,7 +225,7 @@
   let enTableau = $derived(large && !docId);
   let avecEcheance = $derived(colonnesTri.some((c) => c.cle === 'echeance'));
   /** Factures, Logiflow réglé : BL liés reconnus dans Logiflow (« 1/2 »). */
-  let avecLogiflow = $derived(section === 'Facture' && (lst.elements ?? []).some((d) => d.bl_logiflow !== null));
+  let avecLogiflow = $derived(section === 'Facture' && (lst.elements ?? []).some((d) => d.logiflow_trouves !== null));
   let colonnes = $derived<ColonneTableau[]>([
     { libelle: 'Fournisseur', tri: 'fournisseur' },
     { libelle: 'N°', tri: 'numero' },
@@ -380,8 +380,8 @@
                   {#if avecEcheance}<span class="num">{d.date_echeance ? dateFr(d.date_echeance, true) : ''}</span>{/if}
                   {#if avecLogiflow}
                     <span class="t-lf">
-                      {#if d.bl_logiflow !== null && d.bl_lies > 0}
-                        <Etiquette ton={d.bl_logiflow >= d.bl_lies ? 'ok' : 'alerte'} title="BL reconnus dans Logiflow sur les BL liés">{d.bl_logiflow}/{d.bl_lies}</Etiquette>
+                      {#if d.logiflow_trouves !== null && d.logiflow_attendus > 0}
+                        <Etiquette ton={d.logiflow_trouves >= d.logiflow_attendus ? 'ok' : 'alerte'} title="Retrouvés dans Logiflow : BL liés, BL cités, sinon n° de commande">{d.logiflow_trouves}/{d.logiflow_attendus}</Etiquette>
                       {:else}<span class="t2" title="Aucun BL lié">—</span>{/if}
                     </span>
                   {/if}

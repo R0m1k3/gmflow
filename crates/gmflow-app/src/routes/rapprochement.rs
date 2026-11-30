@@ -324,6 +324,17 @@ pub struct LienVue {
     logiflow: Option<Value>,
 }
 
+/// Facture : n° de BL cité sans BL reçu, ou n° de commande, cherché dans Logiflow.
+#[derive(Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct NumeroLogiflow {
+    numero: String,
+    #[cfg_attr(feature = "ts", ts(as = "v::OrigineNumeroLogiflow"))]
+    origine: String,
+    #[cfg_attr(feature = "ts", ts(as = "super::formes::LivraisonLogiflow"))]
+    livraison: Value,
+}
+
 #[derive(Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 pub struct DetailRapprochement {
@@ -332,6 +343,8 @@ pub struct DetailRapprochement {
     numeros_bl: Vec<String>,
     ignore: bool,
     liens: Vec<LienVue>,
+    /// Facture : n° cherchés dans Logiflow hors BL liés (vérification régulière du worker).
+    logiflow: Vec<NumeroLogiflow>,
     /// Documents du même fournisseur qu'on peut relier à la main.
     candidats: Vec<DocRap>,
 }
@@ -391,6 +404,28 @@ pub async fn detail(
     .into_iter()
     .map(|r| (r.bl_id, r.v))
     .collect();
+    let logiflow = sqlx::query!(
+        r#"select numero, origine,
+                  jsonb_build_object('vu_le', vu_le, 'etat', etat, 'possibles', possibles,
+                                     'livraison_id', livraison_id, 'magasin', magasin,
+                                     'fournisseur', fournisseur, 'bl', bl, 'livree_le', livree_le,
+                                     'montant_bl', montant_bl, 'facture', facture,
+                                     'facture_ht', facture_ht,
+                                     'facture_ttc', facture_ttc, 'echeance', echeance,
+                                     'rapprochee', rapprochee) as "v!"
+           from logiflow_facture where facture_id = $1
+           order by origine, numero"#,
+        id
+    )
+    .fetch_all(&etat.pool)
+    .await?
+    .into_iter()
+    .map(|r| NumeroLogiflow {
+        numero: r.numero,
+        origine: r.origine,
+        livraison: r.v,
+    })
+    .collect();
     let liens = lignes_liens
         .into_iter()
         .filter_map(|l| {
@@ -449,6 +484,7 @@ pub async fn detail(
         numeros_bl: d.numeros_bl,
         ignore: d.rapprochement_ignore,
         liens,
+        logiflow,
         candidats,
     }))
 }

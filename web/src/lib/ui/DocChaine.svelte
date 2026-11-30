@@ -180,9 +180,13 @@
     return v;
   });
 
-  /** BL lié à une facture : reconnu ou non dans Logiflow (vérification horaire du worker). */
+  /** Facture : n° cherchés dans Logiflow hors BL liés (BL cités non reçus, n° de commande). */
+  let lfCommande = $derived(facture && d.logiflow_configure ? (rap?.logiflow.find((n) => n.origine === 'commande') ?? null) : null);
+  let lfCites = $derived(facture && d.logiflow_configure ? (rap?.logiflow.filter((n) => n.origine === 'bl') ?? []) : []);
+
+  /** BL lié, BL cité ou n° de commande d'une facture : reconnu ou non dans Logiflow (vérification horaire du worker). */
   function etatLogiflow(ll: LivraisonLogiflow | null): { ok: boolean; etiquette: string; detail: string } {
-    if (!ll) return { ok: false, etiquette: 'pas dans Logiflow', detail: 'Aucune livraison avec ce n° de BL pour l’instant. GMFlow vérifie toutes les heures.' };
+    if (!ll || ll.etat === 'absent') return { ok: false, etiquette: 'pas dans Logiflow', detail: 'Aucune livraison avec ce n° de BL pour l’instant. GMFlow vérifie toutes les heures.' };
     if (ll.etat === 'ambigu')
       return { ok: false, etiquette: `Logiflow : ${ll.possibles} livraisons`, detail: `${ll.possibles} livraisons portent ce n° de BL : à rapprocher à la main dans Logiflow.` };
     const ou = [ll.magasin, ll.livree_le ? `livrée le ${dateFr(ll.livree_le)}` : ''].filter(Boolean).join(', ');
@@ -352,7 +356,14 @@
     <li class="maillon">
       <div class="tete-m">
         {@render point('creux')}
-        <span class="quoi"><b>Commande {d.numero_commande}</b></span>
+        <span class="quoi">
+          <b>Commande {d.numero_commande}</b>
+          {#if lfCommande}
+            {@const lf = etatLogiflow(lfCommande.livraison)}
+            <span class="etiq-m" class:e-ok={lf.ok} class:e-w={!lf.ok} data-logiflow={lf.ok ? 'reconnu' : 'absent'}>{lf.etiquette}</span>
+            <span class="sous t2">Cherchée comme n° de BL dans Logiflow. {lf.detail}</span>
+          {/if}
+        </span>
         <span class="mt"></span>
       </div>
     </li>
@@ -424,6 +435,21 @@
   {:else}
     {#if facture && rap}
       {#each rap.liens as l (l.id)}{@render maillonBl(l.autre, l)}{/each}
+      {#each lfCites as n (n.numero)}
+        {@const lf = etatLogiflow(n.livraison)}
+        <li class="maillon" data-maillon="cite-{n.numero}">
+          <div class="tete-m">
+            {@render point(lf.ok ? 'ok' : 'alerte')}
+            <span class="quoi">
+              <b class="lib">BL {n.numero}</b>
+              <span class="etiq-m">cité, pas reçu</span>
+              <span class="etiq-m" class:e-ok={lf.ok} class:e-w={!lf.ok} data-logiflow={lf.ok ? 'reconnu' : 'absent'}>{lf.etiquette}</span>
+              <span class="sous t2">{lf.detail}</span>
+            </span>
+            {@render montantCol(n.livraison.montant_bl)}
+          </div>
+        </li>
+      {/each}
       {@render groupeBl()}
     {/if}
     {@render maillonCourant()}
