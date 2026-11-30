@@ -218,6 +218,121 @@ pub fn completer_montants_bl(
     calcules
 }
 
+/// Facture ou avoir qui n'imprime pas tous ses totaux (tableur : total HT et taux de TVA par
+/// ligne, sans TVA ni TTC) : complète ce qui manque, sans rien inventer.
+/// - deux montants sur trois : le troisième est leur somme ou leur différence ;
+/// - HT seul : TVA au taux des lignes, si chaque ligne chiffrée donne son taux et que les
+///   lignes font bien le HT (ou qu'elles ont toutes le même taux), puis TTC = HT + TVA ;
+/// - aucun total : HT = somme des lignes (toutes chiffrées, taux connus), comme ci-dessus.
+///
+/// Rien dans les autres cas (pas de taux par défaut pour une facture). Rend les montants
+/// calculés (« ht », « tva », « ttc »).
+pub fn completer_montants_facture(
+    lignes: &mut [Ligne],
+    ht: &mut Option<Decimal>,
+    tva: &mut Option<Decimal>,
+    ttc: &mut Option<Decimal>,
+) -> Vec<&'static str> {
+    match (*ht, *tva, *ttc) {
+        (Some(_), Some(_), Some(_)) => return Vec::new(),
+        (Some(h), Some(t), None) => {
+            *ttc = Some(centimes(h + t));
+            return vec!["ttc"];
+        }
+        (Some(h), None, Some(c)) => {
+            *tva = Some(centimes(c - h));
+            return vec!["tva"];
+        }
+        (None, Some(t), Some(c)) => {
+            *ht = Some(centimes(c - t));
+            return vec!["ht"];
+        }
+        // Le TTC ou la TVA seuls ne disent pas le HT.
+        (None, _, _) if tva.is_some() || ttc.is_some() => return Vec::new(),
+        _ => {}
+    }
+    // Reste : HT seul, ou aucun total. Il faut les lignes, toutes chiffrées, avec leur taux.
+    for l in lignes.iter_mut().filter(|l| l.montant_ht.is_none()) {
+        if let (Some(q), Some(pu)) = (quantite_ligne(l), l.prix_unitaire_ht) {
+            let remise = l
+                .remise_taux
+                .filter(|r| *r > Decimal::ZERO && *r < Decimal::ONE_HUNDRED)
+                .unwrap_or_default();
+            l.montant_ht =
+                montant::montant(q * pu * (Decimal::ONE - remise / Decimal::ONE_HUNDRED));
+        }
+    }
+    if lignes.is_empty() || lignes.iter().any(|l| l.montant_ht.is_none()) {
+        return Vec::new();
+    }
+    let (mut ht_lignes, mut tva_lignes) = (Decimal::ZERO, Decimal::ZERO);
+    let mut taux_vus: Vec<Decimal> = Vec::new();
+    for l in lignes.iter() {
+        let base = l.montant_ht.unwrap_or_default() + eco_ligne(l);
+        if base.is_zero() {
+            continue;
+        }
+        // Un taux absent ou impossible : pas de calcul.
+        let Some(t) = l
+            .taux_tva
+            .filter(|t| *t >= Decimal::ZERO && *t <= crate::controles::TAUX_TVA_MAX)
+        else {
+            return Vec::new();
+        };
+        if !taux_vus.contains(&t) {
+            taux_vus.push(t);
+        }
+        ht_lignes += base;
+        tva_lignes += base * t / Decimal::ONE_HUNDRED;
+    }
+    if taux_vus.is_empty() {
+        return Vec::new();
+    }
+    let calcules: Vec<&'static str> = if ht.is_none() {
+        vec!["ht", "tva", "ttc"]
+    } else {
+        vec!["tva", "ttc"]
+    };
+    let h = ht.unwrap_or(centimes(ht_lignes));
+    let tolerance =
+        crate::controles::SEUIL_ECART.max(h.abs() * crate::controles::SEUIL_ECART_RELATIF);
+    let lignes_font_le_ht = (ht_lignes.abs() - h.abs()).abs() <= tolerance;
+    let t = if let [taux] = taux_vus.as_slice() {
+        // Un seul taux : il vaut pour tout le HT, même si un port s'ajoute aux lignes.
+        centimes(h * taux / Decimal::ONE_HUNDRED)
+    } else if lignes_font_le_ht && !ht_lignes.is_zero() {
+        centimes(h * tva_lignes / ht_lignes)
+    } else {
+        return Vec::new();
+    };
+    *ht = Some(h);
+    *tva = Some(t);
+    *ttc = Some(centimes(h + t));
+    calcules
+}
+
+impl Extraction {
+    /// Complète les totaux d'une facture ou d'un avoir (`completer_montants_facture`) et note
+    /// ceux qui ont été calculés. Vrai si quelque chose a été complété.
+    pub fn completer_montants(&mut self) -> bool {
+        if !matches!(self.r#type.as_str(), "facture" | "avoir") || self.lignes_tronquees {
+            return false;
+        }
+        let calcules = completer_montants_facture(
+            &mut self.lignes,
+            &mut self.montant_ht,
+            &mut self.montant_tva,
+            &mut self.montant_ttc,
+        );
+        for c in &calcules {
+            if !self.montants_calcules.iter().any(|x| x == c) {
+                self.montants_calcules.push(c.to_string());
+            }
+        }
+        !calcules.is_empty()
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct Confiance {
     pub r#type: f64,
@@ -272,6 +387,10 @@ pub struct Extraction {
     /// Lignes coupées à `LIGNES_MAX` (Claude en rend au plus autant).
     #[serde(skip)]
     pub lignes_tronquees: bool,
+    /// Montants calculés par le code, absents de la pièce (« ht », « tva », « ttc » :
+    /// `Extraction::completer_montants`).
+    #[serde(skip)]
+    pub montants_calcules: Vec<String>,
 }
 
 fn chaine_ou_null() -> Value {
@@ -782,16 +901,19 @@ pub fn anomalies(e: &Extraction, texte: Option<&str>) -> Vec<String> {
 /// TVA des annexes) : seul un montant qui ne vient de nulle part est signalé.
 fn verifier_dans_le_texte(e: &Extraction, n: &[Decimal], a: &mut Vec<String>) {
     let vu = |m: Option<Decimal>| m.is_some_and(|m| figure(m, n));
+    // Un montant calculé (absent de la pièce) n'est pas à chercher dans le texte.
+    let calcule = |nom: &str| e.montants_calcules.iter().any(|c| c == nom);
     let (ht, tva, ttc) = (e.montant_ht, e.montant_tva, e.montant_ttc);
     let coherent = matches!((ht, tva, ttc), (Some(h), Some(t), Some(c))
         if (h + t - c).abs() <= crate::controles::SEUIL_ECART);
-    let ttc_vu = vu(ttc);
+    let ttc_vu = vu(ttc) || calcule("ttc");
     let ht_vu = vu(ht)
+        || calcule("ht")
         || ht
             .zip(e.annexes_ht)
             .is_some_and(|(h, x)| vu(Some(h - x.abs())))
         || (coherent && ttc_vu && vu(tva));
-    let tva_vu = vu(tva) || (coherent && ttc_vu && ht_vu);
+    let tva_vu = vu(tva) || calcule("tva") || (coherent && ttc_vu && ht_vu);
     for (nom, m, ok) in [
         ("TTC", ttc, ttc_vu),
         ("HT", ht, ht_vu),
@@ -997,6 +1119,156 @@ mod tests_montants_bl {
         assert!(completer_montants_bl(&mut l, &mut ht, &mut tva, &mut ttc).is_empty());
         assert_eq!(ht, Some(dec!(11.0)));
         assert!(completer_montants_bl(&mut [], &mut None, &mut None, &mut None).is_empty());
+    }
+    /// Ligne de facture : quantité, prix, taux de TVA.
+    fn ligne_tva(q: Decimal, pu: Decimal, taux: Option<Decimal>) -> Ligne {
+        Ligne {
+            taux_tva: taux,
+            ..ligne(q, Some(pu))
+        }
+    }
+
+    fn completer_facture(
+        l: &mut [Ligne],
+        ht: Option<Decimal>,
+        tva: Option<Decimal>,
+        ttc: Option<Decimal>,
+    ) -> (
+        Vec<&'static str>,
+        Option<Decimal>,
+        Option<Decimal>,
+        Option<Decimal>,
+    ) {
+        let (mut ht, mut tva, mut ttc) = (ht, tva, ttc);
+        let c = completer_montants_facture(l, &mut ht, &mut tva, &mut ttc);
+        (c, ht, tva, ttc)
+    }
+
+    #[test]
+    fn facture_sans_tva_ni_ttc() {
+        // Facture SUD TRADING 261106204 : HT 484,80 imprimé, 20 % sur chaque ligne.
+        let vingt = Some(dec!(20));
+        let mut l = vec![
+            ligne_tva(dec!(54), dec!(2.6), vingt),
+            ligne_tva(dec!(48), dec!(2.4), vingt),
+            ligne_tva(dec!(72), dec!(1.6), vingt),
+            ligne_tva(dec!(12), dec!(4.5), vingt),
+            ligne_tva(dec!(12), dec!(5), vingt),
+            ligne_tva(dec!(0), dec!(0), vingt),
+        ];
+        assert_eq!(
+            completer_facture(&mut l, Some(dec!(484.8)), None, None),
+            (
+                vec!["tva", "ttc"],
+                Some(dec!(484.8)),
+                Some(dec!(96.96)),
+                Some(dec!(581.76))
+            )
+        );
+        // Aucun total imprimé : le HT vient des lignes.
+        assert_eq!(
+            completer_facture(&mut l, None, None, None),
+            (
+                vec!["ht", "tva", "ttc"],
+                Some(dec!(484.80)),
+                Some(dec!(96.96)),
+                Some(dec!(581.76))
+            )
+        );
+        // Un seul taux : il vaut pour tout le HT imprimé, port compris (500 ≠ lignes).
+        assert_eq!(
+            completer_facture(&mut l, Some(dec!(500)), None, None),
+            (
+                vec!["tva", "ttc"],
+                Some(dec!(500)),
+                Some(dec!(100.00)),
+                Some(dec!(600.00))
+            )
+        );
+    }
+
+    #[test]
+    fn facture_deux_montants_sur_trois() {
+        assert_eq!(
+            completer_facture(&mut [], Some(dec!(100)), Some(dec!(20)), None),
+            (
+                vec!["ttc"],
+                Some(dec!(100)),
+                Some(dec!(20)),
+                Some(dec!(120))
+            )
+        );
+        assert_eq!(
+            completer_facture(&mut [], Some(dec!(100)), None, Some(dec!(105.5))),
+            (
+                vec!["tva"],
+                Some(dec!(100)),
+                Some(dec!(5.5)),
+                Some(dec!(105.5))
+            )
+        );
+        assert_eq!(
+            completer_facture(&mut [], None, Some(dec!(20)), Some(dec!(120))),
+            (vec!["ht"], Some(dec!(100)), Some(dec!(20)), Some(dec!(120)))
+        );
+        // Rien à faire, ou rien à déduire.
+        let rien = |ht, tva, ttc| completer_facture(&mut [], ht, tva, ttc).0.is_empty();
+        assert!(rien(Some(dec!(100)), Some(dec!(20)), Some(dec!(120))));
+        assert!(rien(Some(dec!(100)), None, None));
+        assert!(rien(None, None, Some(dec!(120))));
+        assert!(rien(None, None, None));
+    }
+
+    #[test]
+    fn facture_taux_melanges_ou_inconnus() {
+        // Deux taux et des lignes qui font le HT : TVA ligne à ligne.
+        let mut l = vec![
+            ligne_tva(dec!(10), dec!(10), Some(dec!(20))),
+            ligne_tva(dec!(10), dec!(10), Some(dec!(5.5))),
+        ];
+        assert_eq!(
+            completer_facture(&mut l, Some(dec!(200)), None, None),
+            (
+                vec!["tva", "ttc"],
+                Some(dec!(200)),
+                Some(dec!(25.50)),
+                Some(dec!(225.50))
+            )
+        );
+        // Deux taux mais un HT que les lignes n'expliquent pas : pas de calcul.
+        assert!(
+            completer_facture(&mut l, Some(dec!(230)), None, None)
+                .0
+                .is_empty()
+        );
+        // Un taux inconnu sur une ligne chiffrée : pas de taux par défaut pour une facture.
+        let mut l = vec![
+            ligne_tva(dec!(10), dec!(10), Some(dec!(20))),
+            ligne_tva(dec!(1), dec!(5), None),
+        ];
+        assert!(
+            completer_facture(&mut l, Some(dec!(105)), None, None)
+                .0
+                .is_empty()
+        );
+        // Une ligne sans prix : pas de calcul non plus.
+        let mut l = vec![ligne(dec!(3), None)];
+        assert!(
+            completer_facture(&mut l, Some(dec!(105)), None, None)
+                .0
+                .is_empty()
+        );
+        // Avoir en négatif : la TVA suit le signe du HT.
+        let mut l = vec![ligne_tva(dec!(2), dec!(50), Some(dec!(20)))];
+        assert_eq!(
+            completer_facture(&mut l, Some(dec!(-100)), None, None),
+            (
+                vec!["tva", "ttc"],
+                Some(dec!(-100)),
+                Some(dec!(-20.00)),
+                Some(dec!(-120.00))
+            )
+        );
     }
 }
 

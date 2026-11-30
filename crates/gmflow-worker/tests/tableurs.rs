@@ -350,3 +350,353 @@ async fn entete_introuvable_la_voie_texte_reprend() {
     assert!(!appels[1].contains("lignes = []"));
     b.fermer().await;
 }
+
+/// En-tête d'une facture lu par Claude : HT imprimé, ni TVA ni TTC sur la pièce.
+fn facture_ht_seul() -> String {
+    reponse(&json!({
+        "type": "facture", "societe_id": null,
+        "fournisseur": { "nom": "SUD TRADING", "siret": null, "tva": "FR96552100554" },
+        "numero": "261106204", "date": "2026-11-27", "numero_commande": null,
+        "montant_ht": 484.8, "montant_tva": null, "montant_ttc": null,
+        "lignes": [],
+        "confiance": { "type": 0.95, "societe": 0.5, "fournisseur": 0.9, "numero": 1, "date": 1, "montants": 0.9 }
+    }))
+}
+
+/// Facture tableur comme celle de SUD TRADING : « Montant HT » en tête, un taux de TVA par
+/// ligne, ni TVA ni TTC imprimés.
+fn facture_sud_trading() -> Vec<u8> {
+    xlsx(&[
+        v(&["SUD TRADING SAS-34400 VILLETELLE"]),
+        v(&[]),
+        v(&["Pièce Concernée", "", "Date", "Montant HT", "Client"]),
+        v(&["Facture.261106204", "", "27/11/2026", "484.8", "0000026427"]),
+        v(&[]),
+        v(&[
+            "Ref",
+            "Désignation",
+            "Code Barres",
+            "Qte",
+            "P.U Net",
+            "Mt HT",
+            "Tva",
+            "Poids (kg)",
+            "Code douanier",
+        ]),
+        v(&[
+            "CD10850",
+            "DISPLAY FOULARDS 9MODS/ 54PCS",
+            "3609810145924",
+            "54",
+            "2.6",
+            "140.4",
+            "20",
+            "1.89",
+            "6214 30 00 00",
+        ]),
+        v(&[
+            "CD10661",
+            "DISPLAY EVENTAILS LEOPARD 4MODS /24PCS",
+            "3609810133235",
+            "48",
+            "2.4",
+            "115.2",
+            "20",
+            "1.92",
+            "4823908580",
+        ]),
+        v(&[
+            "CD10564",
+            "DISPLAY EVENTAILS PAILLETTES 2MODS /36PCS",
+            "3609810132924",
+            "72",
+            "1.6",
+            "115.2",
+            "20",
+            "3.24",
+            "4823908580",
+        ]),
+        v(&[
+            "CD11004ASS",
+            "ASSORTIMENT TOILES DOREE/PAILLETTES",
+            "3609810150607",
+            "12",
+            "4.5",
+            "54",
+            "20",
+            "3.552",
+            "4911990000",
+        ]),
+        v(&[
+            "CD11005ASS",
+            "ASSORTIMENT TOILES LAQUEES A PAILLETTES",
+            "3609810150614",
+            "12",
+            "5",
+            "60",
+            "20",
+            "3.552",
+            "4911990000",
+        ]),
+        v(&[
+            "B0020",
+            "CADEAU CLIENT CHOCOLAT 2026 2027",
+            "3186730008008",
+            "0",
+            "0",
+            "0",
+            "20",
+            "1.17",
+            "220421421",
+        ]),
+    ])
+}
+
+type Totaux = (
+    Option<Decimal>,
+    Option<Decimal>,
+    Option<Decimal>,
+    Value,
+    Option<String>,
+);
+
+async fn totaux(b: &Banc, id: i64) -> Totaux {
+    sqlx::query_as(
+        "select montant_ht, montant_tva, montant_ttc, confiance, message from document where id = $1",
+    )
+    .bind(id)
+    .fetch_one(b.pool())
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn facture_sans_tva_ni_ttc_calcules_depuis_les_lignes() {
+    let faux = FauxClaude::new(&facture_ht_seul(), "{}");
+    let b = banc(&faux).await;
+    let a = societe(&b).await;
+    let m = mail(
+        &b,
+        a,
+        &fixtures::eml(
+            "tab-fac@test",
+            "Facture",
+            &[("facture.xlsx", "", &facture_sud_trading())],
+            false,
+        ),
+    )
+    .await;
+    let id = lire_le_document(&b, m).await;
+    assert_eq!(nb_lignes(&b, id).await, 6);
+    let (ht, tva, ttc, confiance, message) = totaux(&b, id).await;
+    // 484,80 HT à 20 % : TVA 96,96, TTC 581,76, signalés comme calculés.
+    assert_eq!(
+        (ht, tva, ttc),
+        (Some(dec!(484.80)), Some(dec!(96.96)), Some(dec!(581.76)))
+    );
+    assert_eq!(confiance["montants_calcules"], json!(["tva", "ttc"]));
+    assert_eq!(message, None, "plus de « montant TTC manque »");
+    assert_eq!(
+        faux.appels().len(),
+        1,
+        "pas de nouvel essai pour un TTC que la pièce n'imprime pas"
+    );
+
+    // Facture lue avant ce calcul (TVA et TTC vides, message d'alerte) : rattrapée au
+    // démarrage du worker, sans Claude.
+    sqlx::query(
+        "update document set montant_tva = null, montant_ttc = null,
+            confiance = confiance - 'montants_calcules',
+            message = 'Lecture à vérifier : le montant TTC manque.'
+         where id = $1",
+    )
+    .bind(id)
+    .execute(b.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        lecture::completer_factures_sans_totaux(b.pool())
+            .await
+            .unwrap(),
+        1
+    );
+    let (ht, tva, ttc, confiance, message) = totaux(&b, id).await;
+    assert_eq!(
+        (ht, tva, ttc),
+        (Some(dec!(484.80)), Some(dec!(96.96)), Some(dec!(581.76)))
+    );
+    assert_eq!(confiance["montants_calcules"], json!(["tva", "ttc"]));
+    assert_eq!(message, None);
+    assert_eq!(faux.appels().len(), 1);
+    // Rien à refaire au démarrage suivant.
+    assert_eq!(
+        lecture::completer_factures_sans_totaux(b.pool())
+            .await
+            .unwrap(),
+        0
+    );
+    b.fermer().await;
+}
+
+/// BL Polyflame : en-tête de l'expédition en ligne 1, intitulés des articles en anglais en
+/// ligne 3, décimales écrites « ,25 ».
+fn bl_polyflame() -> Vec<u8> {
+    xlsx(&[
+        v(&[
+            "Grpd PT no",
+            "DC",
+            "Debtor",
+            "Name",
+            "Delivery name",
+            "Delivery city",
+            "Deliv Country",
+            "Shipment date",
+            "Delivery Service",
+            "Nb colis",
+            "Weight",
+            "Forwarder",
+        ]),
+        v(&[
+            "1136888",
+            "RFR3",
+            "413728",
+            "FRODIS LA FOIR FOUILLE-FROUARD DISTR.",
+            "FOIRFOUILLE FROUARD",
+            "FROUARD",
+            "30/11/26",
+            "STD",
+            "74-MAZET",
+            "52",
+            "267",
+            "3",
+        ]),
+        v(&[
+            "",
+            "",
+            "PT",
+            "SO",
+            "Line",
+            "Item",
+            "Description",
+            "Quantity",
+            "Price",
+            "Nb cart",
+            "EAN Product",
+            "EAN Inner",
+        ]),
+        v(&[
+            "",
+            "",
+            "1054366",
+            "798491",
+            "1",
+            "40009708",
+            "PROF TRANSPARENT REFIL ROUND FLINT DL-25",
+            "25",
+            ",25",
+            ",025",
+            "3661075377229",
+            "3661075377236",
+        ]),
+        v(&[
+            "",
+            "",
+            "1054366",
+            "798491",
+            "2",
+            "40804530",
+            "PROF ZEN TRANSPARENT FR - 4PCS",
+            "12",
+            ",79",
+            ",1666666667",
+            "3661075208318",
+            "3661075208325",
+        ]),
+        v(&[
+            "",
+            "",
+            "1054366",
+            "798491",
+            "7",
+            "41430337",
+            "TEKMEE REAL 45W 3 PORT WALL CHARGER DL10",
+            "12",
+            "7,95",
+            ",1666666667",
+            "3661075372354",
+            "3661075412784",
+        ]),
+        v(&[
+            "",
+            "",
+            "1054366",
+            "798491",
+            "16",
+            "40519092",
+            "GOLDORAK 20 PCS CIGARETTE PACK DL-12",
+            "12",
+            "0",
+            ",1",
+            "3661075343484",
+            "3661075343491",
+        ]),
+    ])
+}
+
+#[tokio::test]
+async fn bl_en_anglais_chiffre_meme_avec_une_correspondance_apprise_pauvre() {
+    use gmflow_core::lecture::tableau_articles as ta;
+    let faux = FauxClaude::new(&bl_sans_lignes(), "{}");
+    let b = banc(&faux).await;
+    let a = societe(&b).await;
+    // Une fiche garde, pour la première ligne de ce gabarit, une correspondance sans quantité
+    // ni prix (désignation + nombre de cartons) : elle ne doit pas masquer les intitulés.
+    let fichier = bl_polyflame();
+    let grilles = ta::grilles_classeur(&fichier).unwrap();
+    let empreinte = ta::empreinte(&grilles[0], 0).unwrap();
+    sqlx::query("insert into fournisseur (nom, nom_normalise, colonnes_tableur) values ('Polyflame', 'polyflame', $1)")
+        .bind(json!({ empreinte: { "designation": 6, "colis": 9 } }))
+        .execute(b.pool())
+        .await
+        .unwrap();
+    let m = mail(
+        &b,
+        a,
+        &fixtures::eml("tab-pf@test", "BL", &[("bl.xlsx", "", &fichier)], false),
+    )
+    .await;
+    let id = lire_le_document(&b, m).await;
+    assert_eq!(nb_lignes(&b, id).await, 4);
+    let ligne: (
+        Option<String>,
+        Option<Decimal>,
+        Option<Decimal>,
+        Option<String>,
+    ) = sqlx::query_as(
+        "select reference, quantite, prix_unitaire_ht, gencod from ligne_document
+         where document_id = $1 and rang = 0",
+    )
+    .bind(id)
+    .fetch_one(b.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        ligne,
+        (
+            Some("40009708".into()),
+            Some(dec!(25)),
+            Some(dec!(0.25)),
+            Some("3661075377229".into())
+        )
+    );
+    let (ht, tva, ttc, confiance, _) = totaux(&b, id).await;
+    // 25 × 0,25 + 12 × 0,79 + 12 × 7,95 + 12 × 0 = 111,13 ; TVA 20 %.
+    assert_eq!(
+        (ht, tva, ttc),
+        (Some(dec!(111.13)), Some(dec!(22.23)), Some(dec!(133.36)))
+    );
+    assert_eq!(confiance["colonnes_source"], "entete");
+    assert_eq!(confiance["montants_calcules"], json!(["ht", "tva", "ttc"]));
+    assert_eq!(faux.appels().len(), 1, "aucune question sur les colonnes");
+    b.fermer().await;
+}

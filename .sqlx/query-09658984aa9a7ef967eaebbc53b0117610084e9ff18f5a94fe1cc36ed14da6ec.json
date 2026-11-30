@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update document set montant_ht = $2::numeric(14, 2),\n                   montant_tva = $3::numeric(14, 2), montant_ttc = $4::numeric(14, 2),\n                   message = $6,\n                   confiance = coalesce(confiance, '{}'::jsonb) || jsonb_build_object('montants_calcules', $5::jsonb)\n               where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Numeric",
+        "Numeric",
+        "Numeric",
+        "Jsonb",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "09658984aa9a7ef967eaebbc53b0117610084e9ff18f5a94fe1cc36ed14da6ec"
+}

@@ -387,7 +387,10 @@ async fn facture_sans_ttc_relue_par_sonnet_avec_le_pdf() {
 
 #[tokio::test]
 async fn deux_lectures_incompletes_la_meilleure_est_gardee_et_signalee() {
+    // Ni TVA ni TTC, et pas de lignes : rien à calculer (avec HT et TVA, le TTC serait leur
+    // somme, `extraction::completer_montants_facture`).
     let mut sans_ttc = extraction("facture", None, false);
+    sans_ttc["montant_tva"] = Value::Null;
     sans_ttc["montant_ttc"] = Value::Null;
     let mut sans_rien = sans_ttc.clone();
     sans_rien["numero"] = Value::Null;
