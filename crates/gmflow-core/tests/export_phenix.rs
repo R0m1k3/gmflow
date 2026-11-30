@@ -226,10 +226,13 @@ fn trame_lot_de_vente_et_nouveau_produit() {
     assert_eq!(txt(mere, "Codein"), Some("440088"));
     assert_eq!(txt(mere, "Fournisseur"), Some("R0041"));
     assert_eq!(num(mere, "NUM LOT VENTE"), None);
+    // Quantité du lot (2 colis × 6) sur la ligne mère, pas sur ses composants.
+    assert_eq!(num(mere, "Qté à commander"), Some(dec!(12.0)));
     let c = &e.rangees[3];
     assert_eq!(num(c, "NUMERO LIGNE"), None);
     assert_eq!(num(c, "NUM LOT VENTE"), Some(dec!(1.0)));
     assert_eq!(num(c, "QTE LOT VENTE"), Some(dec!(2.0)));
+    assert_eq!(num(c, "Qté à commander"), None);
     assert_eq!(num(c, "PrixAchat"), Some(dec!(4.0)));
     assert_eq!(num(c, "Prix de Vente"), Some(dec!(5.99)));
     assert_eq!(txt(c, "CodeFamille"), Some("310902"));
@@ -248,6 +251,7 @@ fn trame_lot_de_vente_et_nouveau_produit() {
     assert_eq!(num(n, "Ecomob HT"), Some(dec!(0.0)));
     assert_eq!(num(n, "PV_Conseille"), Some(dec!(19.99)));
     assert_eq!(num(n, "Colisage"), Some(dec!(6.0)));
+    assert_eq!(num(n, "Qté à commander"), Some(dec!(6.0)));
     // Pas un lot : pas cherché au magasin, donc pas d'alerte « inconnu ».
     assert!(
         e.alertes.iter().all(|a| a.rang != Some(1)),

@@ -520,6 +520,9 @@ pub fn trame(lignes: &[LigneBl], fournisseur: Option<&str>, colonnes: Colonnes) 
             ),
         );
         pousser(&mut r, "Colisage", nombre(l.pcb.filter(|p| *p > ZERO)));
+        // Même quantité que la matrice (colis × PCB, sinon la quantité imprimée) ; pour un lot,
+        // sur la ligne mère : ses composants ont leur nombre dans le lot (QTE LOT VENTE).
+        pousser(&mut r, "Qté à commander", nombre(unites(l)));
         pousser(&mut r, "PV_Conseille", nombre(l.pv_conseille));
         let Some(a) = mere else {
             if l.magasin.is_none() && crate::articles_magasin::semble_lot(l.designation.as_deref())

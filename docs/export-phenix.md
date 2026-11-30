@@ -6,7 +6,7 @@ modèles du magasin :
 | Fichier | Sert à | Colonnes remplies |
 |---|---|---|
 | **Matrice d'intégration** (onglet `Feuil1`) | intégrer la commande ; le fournisseur se choisit dans Phénix | `CODEIN`, `GENCOD`, `REFERENCE`, `QTECDE`, `PA`, `REMISE ` (avec l'espace du modèle) |
-| **Trame BO Phénix** (onglet `TRAME MODELE`, en premier) | créer ou mettre à jour les fiches produits | Codein, Fournisseur (code BO Phénix), réf., gencod, libellé, colisage, prix d'achat, DEEE HT, Ecomob HT, PV conseillé ; pour les lots : composants détaillés. N° de ligne et TVA laissés vides : le magasin les saisit |
+| **Trame BO Phénix** (onglet `TRAME MODELE`, en premier) | créer ou mettre à jour les fiches produits | Codein, Fournisseur (code BO Phénix), réf., gencod, libellé, colisage, quantité à commander (comme la matrice ; pour un lot, sur la ligne mère), prix d'achat, DEEE HT, Ecomob HT, PV conseillé ; pour les lots : composants détaillés. N° de ligne et TVA laissés vides : le magasin les saisit |
 
 ## Règles
 
