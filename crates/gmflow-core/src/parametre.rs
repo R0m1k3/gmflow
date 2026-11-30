@@ -10,6 +10,8 @@ pub const CLAUDE_CLE_API: &str = "claude_cle_api";
 /// Secret utilisé pour les appels : `{"mode": "jeton" | "cle_api"}`.
 pub const CLAUDE_ACCES: &str = "claude_acces";
 pub const WORKER_BATTEMENT: &str = "worker_battement";
+/// Version du worker en service (`version::noter_worker`), texte.
+pub const VERSION_WORKER: &str = "version_worker";
 
 pub async fn lire<'e>(db: impl PgExecutor<'e>, cle: &str) -> sqlx::Result<Option<Value>> {
     Ok(

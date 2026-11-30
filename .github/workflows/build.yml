@@ -5,7 +5,8 @@ name: Images
 # - chaque lundi (embarque la dernière Claude CLI et les images de base à jour) et à la main,
 #   pour la tête de `main`, si sa CI a réussi.
 # Un commit qui n'est plus la tête de `main` n'est pas publié : `:latest` ne recule jamais quand
-# deux CI finissent dans le désordre. Tags : `:latest` et `sha-<court>`.
+# deux CI finissent dans le désordre. Tags : `:latest`, `sha-<court>`, le numéro de version du
+# `Cargo.toml` (`0.1.0`) et `0.1` ; le tag git `v0.1.0` est posé sur le commit publié.
 on:
   workflow_run:
     workflows: [CI]
@@ -16,7 +17,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   packages: write
   actions: read
 
@@ -77,6 +78,11 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.verifier.outputs.sha }}
+      - id: version
+        run: |
+          v=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          echo "numero=$v" >> "$GITHUB_OUTPUT"
+          echo "mineure=${v%.*}" >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
@@ -90,10 +96,13 @@ jobs:
           tags: |
             type=raw,value=latest
             type=raw,value=sha-${{ needs.verifier.outputs.court }}
+            type=raw,value=${{ steps.version.outputs.numero }}
+            type=raw,value=${{ steps.version.outputs.mineure }}
       - uses: docker/build-push-action@v6
         with:
           context: .
           target: ${{ matrix.cible }}
+          build-args: GMFLOW_COMMIT=${{ needs.verifier.outputs.court }}
           push: true
           pull: true
           no-cache: ${{ github.event_name == 'schedule' }}
@@ -101,3 +110,26 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha,scope=${{ matrix.cible }}
           cache-to: type=gha,mode=max,scope=${{ matrix.cible }}
+
+  # Tag git `v<version>` sur le commit publié, s'il n'existe pas encore (un numéro = un commit :
+  # le premier publié avec ce numéro).
+  etiqueter:
+    needs: [verifier, publier]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.verifier.outputs.sha }}
+      - env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ needs.verifier.outputs.sha }}
+        run: |
+          set -eu
+          v=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          if gh api "repos/$REPO/git/ref/tags/v$v" >/dev/null 2>&1; then
+            echo "v$v existe déjà"
+          else
+            gh api "repos/$REPO/git/refs" -f ref="refs/tags/v$v" -f sha="$SHA" >/dev/null
+            echo "tag v$v posé sur $SHA"
+          fi

@@ -39,6 +39,7 @@ pub mod stockage;
 pub mod test_utils;
 pub mod traitements;
 pub mod tri;
+pub mod version;
 #[cfg(feature = "ts")]
 pub mod vocabulaire;
 

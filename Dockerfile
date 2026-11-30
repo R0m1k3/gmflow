@@ -20,7 +20,9 @@ WORKDIR /src
 COPY rust-toolchain.toml ./
 RUN rustup toolchain install && rustup target add x86_64-unknown-linux-musl
 COPY . .
-ENV SQLX_OFFLINE=true
+# Commit court gravé dans les binaires (version affichée : `0.1.0 (33e2a69)`).
+ARG GMFLOW_COMMIT=""
+ENV SQLX_OFFLINE=true GMFLOW_COMMIT=${GMFLOW_COMMIT}
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
     cargo build --release --locked --target x86_64-unknown-linux-musl \

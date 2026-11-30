@@ -8,7 +8,7 @@
   import { session } from '#lib/session.svelte.ts';
   import { societe } from '#lib/societe.svelte.ts';
   import { libelleRole } from '#lib/libelles.ts';
-  import type { Moi } from '#lib/types.ts';
+  import type { Moi, Versions } from '#lib/types.ts';
   import { quandCourt } from '#lib/ui/DocOutils.ts';
   import Icone, { type NomIcone } from '#lib/ui/Icone.svelte';
   import AideClavier from '#lib/ui/AideClavier.svelte';
@@ -33,6 +33,18 @@
         /* 401 : api.ts redirige vers /connexion */
       });
   });
+
+  // Versions en service (app et worker), en bas de la barre latérale.
+  let versions = $state<Versions | null>(null);
+  $effect(() => {
+    if (publique || !session.charge || versions) return;
+    api
+      .get<Versions>('/api/version')
+      .then((v) => (versions = v))
+      .catch(() => {});
+  });
+  // Le worker tourne sur une autre version que l'app (un conteneur pas encore mis à jour).
+  let workerDecale = $derived(!!versions?.worker && versions.worker !== versions.app);
 
   // Sociétés du sélecteur (admins seulement : un responsable n'en voit qu'une).
   $effect(() => {
@@ -330,6 +342,11 @@
             </div>
           {/if}
         </div>
+        {#if versions}
+          <div class="version" title="Application {versions.app} · worker {versions.worker ?? 'pas encore démarré'}">
+            GMFlow {versions.numero}{#if workerDecale}<span class="decale">{` · worker ${versions.worker}`}</span>{/if}
+          </div>
+        {/if}
       </div>
     </aside>
 
@@ -697,6 +714,17 @@
     border-radius: 4px;
     background: currentColor;
     flex: none;
+  }
+  .version {
+    padding: var(--e1) var(--e3) 0;
+    font-size: 13px;
+    color: var(--muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .version .decale {
+    color: var(--warn-ink);
   }
   .etat.ok {
     background: var(--ok-p);

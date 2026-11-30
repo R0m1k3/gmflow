@@ -140,6 +140,27 @@ pub async fn moi(acces: Acces) -> Json<Moi> {
     Json(Moi::from(&acces))
 }
 
+/// Versions en service : celle de l'app, et celle notée par le worker à son démarrage.
+#[derive(Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct Versions {
+    /// Numéro seul (ex. `0.1.0`).
+    numero: &'static str,
+    /// Version de l'app avec son commit (ex. `0.1.0 (33e2a69)`).
+    app: String,
+    /// Version du worker, `null` s'il n'a jamais démarré.
+    worker: Option<String>,
+}
+
+/// `GET /api/version` (connecté) : versions de l'app et du worker.
+pub async fn version(_acces: Acces, State(etat): State<Etat>) -> Resultat<Json<Versions>> {
+    Ok(Json(Versions {
+        numero: gmflow_core::version::NUMERO,
+        app: gmflow_core::version::texte(),
+        worker: gmflow_core::version::worker(&etat.pool).await?,
+    }))
+}
+
 #[derive(Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, optional_fields = nullable))]
 pub struct ChangementMdp {
