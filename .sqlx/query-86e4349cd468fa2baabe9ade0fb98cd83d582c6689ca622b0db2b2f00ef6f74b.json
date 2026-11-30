@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select bl_id,\n                  jsonb_build_object('vu_le', vu_le, 'etat', etat, 'possibles', possibles,\n                                     'livraison_id', livraison_id, 'magasin', magasin,\n                                     'fournisseur', fournisseur, 'bl', bl, 'livree_le', livree_le,\n                                     'montant_bl', montant_bl, 'facture', facture,\n                                     'facture_ht', facture_ht,\n                                     'facture_ttc', facture_ttc, 'echeance', echeance,\n                                     'rapprochee', rapprochee) as \"v!\"\n           from logiflow_livraison where bl_id = any($1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "bl_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "logiflow_livraison",
+            "name": "bl_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "v!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "86e4349cd468fa2baabe9ade0fb98cd83d582c6689ca622b0db2b2f00ef6f74b"
+}

@@ -162,7 +162,7 @@
   /** Étiquettes d'une ligne, la plus utile d'abord : l'état, puis ce qui demande un regard. */
   const MAX_ETIQUETTES = 2;
   function etiquettesDe(d: LigneDocument, s: { texte: string; ton: Ton } | null) {
-    const l: { texte: string; ton: Ton; title?: string }[] = [];
+    const l: { texte: string; ton: Ton; title?: string; lf?: boolean }[] = [];
     if (s && !repeteFiltre(s.texte)) l.push({ texte: s.texte, ton: s.ton });
     if (d.articles_ecart)
       l.push({
@@ -170,6 +170,9 @@
         ton: 'alerte',
         title: 'Articles manquants, en trop ou à un autre prix entre facture et BL'
       });
+    // Le tableau a sa colonne Logiflow : l'étiquette n'y sert qu'au nom lu de la ligne.
+    if (d.type === 'facture' && d.bl_logiflow !== null && d.bl_lies > 0 && d.bl_logiflow < d.bl_lies)
+      l.push({ texte: `Logiflow ${d.bl_logiflow}/${d.bl_lies}`, ton: 'alerte', title: 'BL reconnus dans Logiflow sur les BL liés', lf: true });
     if (blAttente.has(d.id)) l.push({ texte: 'En attente de facture', ton: 'info' });
     if (d.remise_ht && d.remise_ht > 0.005)
       l.push({ texte: `Remise ${formatMontant(d.remise_ht)}`, ton: 'info', title: 'Remise déduite sur la facture : le total ne correspond pas aux BL' });
@@ -221,6 +224,8 @@
   });
   let enTableau = $derived(large && !docId);
   let avecEcheance = $derived(colonnesTri.some((c) => c.cle === 'echeance'));
+  /** Factures, Logiflow réglé : BL liés reconnus dans Logiflow (« 1/2 »). */
+  let avecLogiflow = $derived(section === 'Facture' && (lst.elements ?? []).some((d) => d.bl_logiflow !== null));
   let colonnes = $derived<ColonneTableau[]>([
     { libelle: 'Fournisseur', tri: 'fournisseur' },
     { libelle: 'N°', tri: 'numero' },
@@ -228,6 +233,7 @@
     { libelle: section === 'Facture' ? 'Reçue' : 'Reçu', tri: 'recu' },
     { libelle: 'Date', tri: 'date' },
     ...(avecEcheance ? [{ libelle: 'Échéance', tri: 'echeance' }] : []),
+    ...(avecLogiflow ? [{ libelle: 'Logiflow' }] : []),
     { libelle: 'État' },
     { libelle: 'Montant TTC', tri: 'montant', droite: true }
   ]);
@@ -236,6 +242,7 @@
       lotActif ? '44px' : '',
       'minmax(170px, 2fr) minmax(110px, 1.3fr) minmax(80px, 0.8fr) 104px 96px',
       avecEcheance ? '96px' : '',
+      avecLogiflow ? '84px' : '',
       'minmax(150px, 1.6fr) minmax(120px, 0.9fr)'
     ]
       .filter(Boolean)
@@ -348,6 +355,7 @@
             {#if g.titre}<div class="t-jour">{g.titre} <span class="num">{g.elements.length}</span></div>{/if}
             {#each g.elements as d (d.id)}
               {@const etiquettes = etiquettesDe(d, statut(d))}
+              {@const vues = avecLogiflow ? etiquettes.filter((e) => !e.lf) : etiquettes}
               {@const raison = lotActif ? sel.raison(d.id) : ''}
               <div class="t-ligne">
                 {#if lotActif}
@@ -370,10 +378,17 @@
                   <span class="num">{recuDe(d.date_mail)}</span>
                   <span class="num">{dateFr(d.date_document, true)}</span>
                   {#if avecEcheance}<span class="num">{d.date_echeance ? dateFr(d.date_echeance, true) : ''}</span>{/if}
+                  {#if avecLogiflow}
+                    <span class="t-lf">
+                      {#if d.bl_logiflow !== null && d.bl_lies > 0}
+                        <Etiquette ton={d.bl_logiflow >= d.bl_lies ? 'ok' : 'alerte'} title="BL reconnus dans Logiflow sur les BL liés">{d.bl_logiflow}/{d.bl_lies}</Etiquette>
+                      {:else}<span class="t2" title="Aucun BL lié">—</span>{/if}
+                    </span>
+                  {/if}
                   <span class="t-etat">
-                    {#each etiquettes.slice(0, MAX_ETIQUETTES) as e (e.texte)}<Etiquette ton={e.ton} title={e.title}>{e.texte}</Etiquette>{/each}
-                    {#if etiquettes.length > MAX_ETIQUETTES}
-                      {@const reste = etiquettes.slice(MAX_ETIQUETTES)}
+                    {#each vues.slice(0, MAX_ETIQUETTES) as e (e.texte)}<Etiquette ton={e.ton} title={e.title}>{e.texte}</Etiquette>{/each}
+                    {#if vues.length > MAX_ETIQUETTES}
+                      {@const reste = vues.slice(MAX_ETIQUETTES)}
                       <Etiquette ton="pale" title={reste.map((e) => e.texte).join(', ')}>+{reste.length}</Etiquette>
                     {/if}
                     {#if d.notes}<span class="pastille-note" title={bulleNotes(d.notes, d.derniere_note)}><Icone nom="crayon" />{d.notes > 1 ? `${d.notes} notes` : 'Note'}</span>{/if}

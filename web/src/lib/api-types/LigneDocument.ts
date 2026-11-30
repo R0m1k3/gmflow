@@ -23,6 +23,15 @@ export type LigneDocument = {
    * Articles en écart avec les BL liés (manquant, en trop, prix changé).
    */
   articles_ecart: number;
+  /**
+   * Facture : BL liés.
+   */
+  bl_lies: number;
+  /**
+   * Facture : BL liés retrouvés dans Logiflow (une seule livraison) ; null si Logiflow n'est
+   * pas réglé.
+   */
+  bl_logiflow: number | null;
   message: string | null;
   verifie: boolean;
   date_mail: string | null;

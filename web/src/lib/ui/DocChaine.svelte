@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  import type { DetailRapprochement, DocRap, FicheDocument, Ignore, NouveauLien } from '#lib/types.ts';
+  import type { DetailRapprochement, DocRap, FicheDocument, Ignore, LivraisonLogiflow, NouveauLien } from '#lib/types.ts';
   /** Point d'état d'un maillon : vert, ambre ou creux. */
   export type PointChaine = 'ok' | 'alerte' | 'creux';
   /** Facture liée à un BL, lue par ses deux routes (null : lecture en échec). */
@@ -19,7 +19,7 @@
   import { raccourcis } from '#lib/clavier.ts';
   import { libelleMethode, titreEnvoi } from '#lib/libelles.ts';
   import { additionRapprochement, type Addition } from './addition.ts';
-  import { dateFr, phraseEcartLigne, texteRemise, typeNumero } from './DocOutils.ts';
+  import { dateFr, jourHeure, phraseEcartLigne, texteRemise, typeNumero } from './DocOutils.ts';
   import Icone from './Icone.svelte';
   import Kbd from './Kbd.svelte';
   import { formatMontant } from './Montant.svelte';
@@ -180,6 +180,16 @@
     return v;
   });
 
+  /** BL lié à une facture : reconnu ou non dans Logiflow (vérification horaire du worker). */
+  function etatLogiflow(ll: LivraisonLogiflow | null): { ok: boolean; etiquette: string; detail: string } {
+    if (!ll) return { ok: false, etiquette: 'pas dans Logiflow', detail: 'Aucune livraison avec ce n° de BL pour l’instant. GMFlow vérifie toutes les heures.' };
+    if (ll.etat === 'ambigu')
+      return { ok: false, etiquette: `Logiflow : ${ll.possibles} livraisons`, detail: `${ll.possibles} livraisons portent ce n° de BL : à rapprocher à la main dans Logiflow.` };
+    const ou = [ll.magasin, ll.livree_le ? `livrée le ${dateFr(ll.livree_le)}` : ''].filter(Boolean).join(', ');
+    const fac = ll.rapprochee ? 'rapprochée' : ll.facture ? `facture ${ll.facture} saisie` : 'sans facture pour l’instant';
+    return { ok: true, etiquette: 'Logiflow ✓', detail: `Livraison n° ${ll.livraison_id}${ou ? `, ${ou}` : ''} ; ${fac}. Vu le ${jourHeure(ll.vu_le)}.` };
+  }
+
   const signe = (genre: string, v: number | null) =>
     v === null ? '—' : (genre === 'annexes' || genre === 'autres' || genre === 'ecart') && v > 0.005 ? `+${formatMontant(v, '')}` : formatMontant(v, '');
 </script>
@@ -258,14 +268,16 @@
 {/snippet}
 
 <!-- BL lié à la facture affichée (`lien`), ou autre BL de la facture d'un BL (« même facture », sans Délier) -->
-{#snippet maillonBl(b: DocRap, lien: { id: number; methode: string; auteur: string | null } | null)}
+{#snippet maillonBl(b: DocRap, lien: { id: number; methode: string; auteur: string | null; logiflow?: LivraisonLogiflow | null } | null)}
   {@const k = `bl-${b.id}`}
+  {@const lf = lien && facture && d.logiflow_configure ? etatLogiflow(lien.logiflow ?? null) : null}
   <li class="maillon" data-maillon={k}>
     <button type="button" class="tete-m clic" aria-expanded={ouverts.has(k)} onclick={() => plier(k)}>
-      {@render point('ok')}
+      {@render point(lf && !lf.ok ? 'alerte' : 'ok')}
       <span class="quoi">
         <b class="lib">{typeNumero('bl', b.numero)}</b>
         {#if !lien}<span class="etiq-m">même facture</span>{/if}
+        {#if lf}<span class="etiq-m" class:e-ok={lf.ok} class:e-w={!lf.ok} data-logiflow={lf.ok ? 'reconnu' : 'absent'}>{lf.etiquette}</span>{/if}
         <span class="sous t2">{[b.date_document ? dateFr(b.date_document, true) : '', lien ? libelleMethode(lien.methode) + (lien.methode === 'manuel' && lien.auteur ? ` (${lien.auteur})` : '') : ''].filter(Boolean).join(' · ')}</span>
       </span>
       {@render montantCol(b.montant_ht)}
@@ -276,6 +288,7 @@
           <dt>N°</dt><dd class="num">{b.numero ?? b.nom_fichier}</dd>
           <dt>Date</dt><dd class="num">{b.date_document ? dateFr(b.date_document) : '—'}</dd>
           <dt>Total HT</dt><dd class="num">{formatMontant(b.montant_ht)}</dd>
+          {#if lf}<dt>Logiflow</dt><dd>{lf.detail}</dd>{/if}
         </dl>
         <div class="actions-m">
           <a class="btn sm" href="/bl?doc={b.id}"><Icone nom="ouvrir" />Ouvrir le BL</a>
@@ -531,6 +544,14 @@
     .sous {
       flex-basis: 100%;
     }
+  }
+  .etiq-m.e-ok {
+    background: var(--ok-bg);
+    color: var(--ok-ink);
+  }
+  .etiq-m.e-w {
+    background: var(--warn-bg);
+    color: var(--warn-ink);
   }
   .etiq-m {
     font-size: 13px;
