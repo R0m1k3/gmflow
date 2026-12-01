@@ -2,6 +2,14 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.3.1 — 1er décembre 2026
+
+- Lecture des lignes : une quantité imprimée en cartons à côté d'un conditionnement (« Cond. 10 »,
+  « Quantité 2 », comme sur les factures LIDIS) donne maintenant 20 unités, avec 2 colis de 10.
+  La lecture le demande à Claude, puis le vérifie sur le montant de la ligne : si quantité × prix
+  ne donne pas le montant mais quantité × conditionnement × prix le donne, la quantité est
+  recalculée. Les pièces déjà lues gardent leurs anciennes quantités : « Relire en détail ».
+
 ## 0.3.0 — 1er décembre 2026
 
 - Pièce ouverte : une frise en haut, sur la fiche et l'aperçu, montre le cheminement
