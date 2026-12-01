@@ -246,6 +246,8 @@
     background: var(--sunk);
     color: var(--text2);
     white-space: nowrap;
+    /* pas de rétrécissement : une étiquette trop longue pour la ligne passe dessous, entière */
+    flex: none;
     max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
