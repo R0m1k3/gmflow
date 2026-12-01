@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select id from boite_mail where active and not pause_auto\n           and (portail is null or derniere_tentative is null\n                or derniere_tentative < now() - make_interval(mins => $1))\n         order by id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "boite_mail",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "6c5985ab57563aa76c908df696cbc76ff9b69b42039d99976053e255789d8590"
+}

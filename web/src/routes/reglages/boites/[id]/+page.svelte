@@ -114,6 +114,10 @@
       .then((v) => (societes = v))
       .catch(() => {});
     charger()
+      .then(() => {
+        // Portail tout juste créé : essai de la connexion lancé d'office (liste des magasins).
+        if (page.url.searchParams.has('essai') && b?.portail && !b.dernier_test) void tester();
+      })
       .then(suivreReleve)
       .catch((e) => (erreur = message(e)));
     return () => {
@@ -136,6 +140,10 @@
 
   let vus = $derived(compteurs.reduce((s, c) => s + c.mails_uniques, 0));
   let nouvelle = $derived(page.url.searchParams.has('nouvelle'));
+  // Portail fournisseur (EasyRé@) : pas de serveur ni de réponses ; les « dossiers » sont les magasins du compte.
+  let portail = $derived(b?.portail ?? null);
+  const NOMS_PORTAIL: Record<string, string> = { easyrea: 'EasyRé@' };
+  let nomPortail = $derived(portail ? (NOMS_PORTAIL[portail] ?? 'portail') : '');
 
   async function action(fn: () => Promise<unknown>, ok?: string) {
     erreur = '';
@@ -158,16 +166,16 @@
       const v = await api.put<Boite>(`/api/admin/boites/${id}`, {
         societe_id: Number(f.societe_id),
         libelle: f.libelle.trim(),
-        serveur: f.serveur.trim(),
-        port: Number(f.port) || 993,
+        serveur: portail ? '' : f.serveur.trim(),
+        port: portail ? 443 : Number(f.port) || 993,
         identifiant: f.identifiant.trim(),
         mot_de_passe: f.mot_de_passe || null,
         reprise_mois: Number(f.reprise_mois),
         dossiers: f.dossiers,
-        smtp_serveur: smtp || null,
-        smtp_port: smtp ? Number(f.smtp_port) || null : null,
-        smtp_securite: smtp ? f.smtp_securite : null,
-        dossier_envoyes: f.dossier_envoyes || null
+        smtp_serveur: (!portail && smtp) || null,
+        smtp_port: !portail && smtp ? Number(f.smtp_port) || null : null,
+        smtp_securite: !portail && smtp ? f.smtp_securite : null,
+        dossier_envoyes: (!portail && f.dossier_envoyes) || null
       } satisfies EntreeBoite);
       remplir(v);
       await chargerCompteurs();
@@ -216,7 +224,7 @@
     action(async () => {
       remplir(await api.post<Boite>(`/api/admin/boites/${id}/activer`));
       suivreReleve();
-    }, 'Surveillance reprise : nouveaux mails cherchés toutes les 5 minutes.');
+    }, b?.portail ? 'Surveillance reprise : nouvelles pièces cherchées toutes les 30 minutes.' : 'Surveillance reprise : nouveaux mails cherchés toutes les 5 minutes.');
   const relever = () =>
     action(async () => {
       await api.post(`/api/admin/boites/${id}/relever`);
@@ -277,7 +285,7 @@
   ];
 </script>
 
-<svelte:head><title>{b ? `${b.libelle} · ` : ''}Boîte mail · GMFlow</title></svelte:head>
+<svelte:head><title>{b ? `${b.libelle} · ` : ''}{b?.portail ? 'Portail fournisseur' : 'Boîte mail'} · GMFlow</title></svelte:head>
 
 {#if admin}
   <div class="page etroite">
@@ -300,18 +308,18 @@
         <Etiquette ton={etat.ton} point>{etat.texte}</Etiquette>
       </div>
       <p class="lead meta">
-        {nomSociete}{#if b.libelle !== b.identifiant}{' '}· {b.identifiant}{/if}
+        {#if portail}Portail {nomPortail} ·{' '}{/if}{nomSociete}{#if b.libelle !== b.identifiant}{' '}· {b.identifiant}{/if}
         · {b.derniere_releve ? `dernière relève le ${quand(b.derniere_releve)}` : 'pas encore relevée'}
       </p>
 
       {#if nouvelle && b.active && !b.pause_auto}
         <Bandeau ton="ok" role="status" titre={b.derniere_releve ? 'Surveillance démarrée.' : 'Surveillance démarrée, relève en cours :'}>
-          <span class="num">{vus}</span> mails vus{b.derniere_releve ? ' sur la période choisie.' : '.'}
+          <span class="num">{vus}</span> {portail ? 'pièces relevées' : 'mails vus'}{b.derniere_releve ? ' sur la période choisie.' : '.'}
         </Bandeau>
       {/if}
       {#if b.pause_auto}
         <Bandeau ton="erreur" titre="Surveillance arrêtée après {n(b.echecs_auth, 'refus')} de connexion.">
-          Vérifiez le mot de passe d’application ci-dessous, essayez la connexion, puis reprenez la surveillance.
+          Vérifiez le mot de passe{portail ? '' : ' d’application'} ci-dessous, essayez la connexion, puis reprenez la surveillance.
         </Bandeau>
       {:else if b.derniere_erreur}
         <Bandeau titre="Dernière erreur{b.erreur_depuis ? `, depuis le ${quand(b.erreur_depuis)}` : ''} :">{b.derniere_erreur}</Bandeau>
@@ -342,7 +350,7 @@
               onclick={tester}>Essayer la connexion</button
             >
             {#if b.active && !b.pause_auto}
-              <button type="button" class="btn sm" onclick={relever}><Icone nom="rafraichir" />{RUBRIQUES.releve}</button>
+              <button type="button" class="btn sm" onclick={relever}><Icone nom="rafraichir" />{portail ? 'Chercher les nouvelles pièces' : RUBRIQUES.releve}</button>
               <button type="button" class="btn sm fantome" onclick={() => (dlgPause = true)}>Mettre en pause</button>
             {:else}
               <button type="button" class="btn sm" disabled={!b.dernier_test?.ok || modifie} title={modifie ? 'Enregistrez d’abord les changements' : undefined} onclick={() => (dlgReprise = true)}>
@@ -356,38 +364,54 @@
       <form onsubmit={enregistrer}>
         <h2 class="titre-bloc">Connexion</h2>
         <div class="formulaire">
-          <Champ libelle="Nom de la boîte" bind:valeur={f.libelle} requis aide="Tel qu’il apparaît dans GMFlow ; l’adresse par défaut." />
-          <Champ libelle="Société" type="select" options={optionsSocietes} bind:valeur={f.societe_id} requis />
-          <Champ libelle="Adresse (identifiant)" bind:valeur={f.identifiant} requis autocomplete="off" />
           <Champ
-            libelle="Nouveau mot de passe d’application"
+            libelle={portail ? 'Nom du portail' : 'Nom de la boîte'}
+            bind:valeur={f.libelle}
+            requis
+            aide={portail ? 'Tel qu’il apparaît dans GMFlow.' : 'Tel qu’il apparaît dans GMFlow ; l’adresse par défaut.'}
+          />
+          <Champ libelle="Société" type="select" options={optionsSocietes} bind:valeur={f.societe_id} requis />
+          <Champ libelle={portail ? `Identifiant ${nomPortail}` : 'Adresse (identifiant)'} bind:valeur={f.identifiant} requis autocomplete="off" />
+          <Champ
+            libelle={portail ? 'Nouveau mot de passe' : 'Nouveau mot de passe d’application'}
             type="password"
             bind:valeur={f.mot_de_passe}
             autocomplete="new-password"
             placeholder="Laisser vide pour le garder"
           />
-          <div class="deux">
-            <Champ libelle="Serveur de réception" bind:valeur={f.serveur} requis mono aide="Serveur IMAP." />
-            <Champ libelle="Port" bind:valeur={f.port} requis mono inputmode="numeric" />
-          </div>
+          {#if !portail}
+            <div class="deux">
+              <Champ libelle="Serveur de réception" bind:valeur={f.serveur} requis mono aide="Serveur IMAP." />
+              <Champ libelle="Port" bind:valeur={f.port} requis mono inputmode="numeric" />
+            </div>
+          {/if}
           <Champ
             libelle="Historique à relever (mois)"
             bind:valeur={f.reprise_mois}
             mono
             inputmode="numeric"
-            aide="De 0 à 24 mois, compté depuis aujourd’hui."
+            aide={portail ? 'De 0 à 24 mois, compté depuis le 1er du mois en cours (0 : ce mois-ci).' : 'De 0 à 24 mois, compté depuis aujourd’hui.'}
           />
-          <p class="plein petit t2">Changer l’adresse, le serveur ou le mot de passe demande un nouvel essai de la connexion.</p>
+          <p class="plein petit t2">
+            {portail ? 'Changer l’identifiant ou le mot de passe demande un nouvel essai de la connexion.' : 'Changer l’adresse, le serveur ou le mot de passe demande un nouvel essai de la connexion.'}
+          </p>
         </div>
 
-        <h2 class="titre-bloc">Dossiers lus</h2>
-        {#if !b.dernier_test?.ok}<p class="petit t2">Essayez la connexion pour voir tous les dossiers du serveur.</p>{/if}
+        <h2 class="titre-bloc">{portail ? 'Magasins relevés' : 'Dossiers lus'}</h2>
+        {#if portail}
+          <p class="petit t2">
+            {b.dernier_test?.ok
+              ? 'Cochez le ou les magasins de cette société : leurs factures, avoirs et BL entrent dans GMFlow comme des mails reçus.'
+              : 'Essayez la connexion pour voir les magasins de ce compte.'}
+          </p>
+        {:else if !b.dernier_test?.ok}<p class="petit t2">Essayez la connexion pour voir tous les dossiers du serveur.</p>{/if}
         <div class="dossiers">
           {#each proposes as d (d)}
             <label class="case"><input type="checkbox" value={d} bind:group={f.dossiers} /> {affiche(d)}</label>
           {/each}
         </div>
 
+        {#if !portail}
         <h2 class="titre-bloc">Réponses</h2>
         <p class="petit t2">
           Envoyées depuis cette boîte, avec la même adresse et le même mot de passe. Sans serveur d’envoi, les réponses sont proposées mais ne
@@ -421,6 +445,7 @@
             </div>
           {/if}
         </div>
+        {/if}
 
         <div class="form-f">
           <button class="btn principal" class:en-cours={enregistrement} disabled={enregistrement || !modifie || f.dossiers.length === 0}>Enregistrer</button>
@@ -428,20 +453,27 @@
             <button type="button" class="btn fantome" onclick={() => b && remplir(b)}>Annuler les changements</button>
             <span class="petit flag w" role="status">Modifications non enregistrées</span>
           {/if}
-          {#if f.dossiers.length === 0}<span class="petit flag w">Cochez au moins un dossier</span>{/if}
+          {#if f.dossiers.length === 0}<span class="petit flag w">Cochez au moins un {portail ? 'magasin' : 'dossier'}</span>{/if}
         </div>
       </form>
 
       <h2 class="titre-bloc">
-        {#if b.reprise_depuis}Relève depuis la réinitialisation du <span class="num">{dateSimple(b.reprise_depuis)}</span>{:else}Relève sur la période ({n(b.reprise_mois, 'mois', 'mois')}){/if}
+        {#if portail}Pièces relevées{:else if b.reprise_depuis}Relève depuis la réinitialisation du <span class="num">{dateSimple(b.reprise_depuis)}</span>{:else}Relève sur la période ({n(b.reprise_mois, 'mois', 'mois')}){/if}
       </h2>
-      <p class="petit t2">À comparer au nombre de messages du webmail, dossier par dossier.</p>
+      <p class="petit t2">{portail ? `Factures, avoirs et BL relevés sur ${nomPortail}, magasin par magasin.` : 'À comparer au nombre de messages du webmail, dossier par dossier.'}</p>
       <table>
         <thead>
-          <tr><th>Dossier</th><th class="n">Messages vus</th><th class="n">Mails uniques</th><th class="n">Vus en tout</th><th class="n">Dernier n°</th></tr>
+          {#if portail}
+            <tr><th>Magasin</th><th class="n">Pièces relevées</th></tr>
+          {:else}
+            <tr><th>Dossier</th><th class="n">Messages vus</th><th class="n">Mails uniques</th><th class="n">Vus en tout</th><th class="n">Dernier n°</th></tr>
+          {/if}
         </thead>
         <tbody>
           {#each compteurs as c (c.dossier)}
+            {#if portail}
+              <tr><td>{affiche(c.dossier)}</td><td class="n num">{c.messages_vus_total}</td></tr>
+            {:else}
             <tr>
               <td>{affiche(c.dossier)}</td>
               <td class="n num">{c.messages_vus}</td>
@@ -449,8 +481,9 @@
               <td class="n num">{c.messages_vus_total}</td>
               <td class="n num">{c.dernier_uid}</td>
             </tr>
+            {/if}
           {:else}
-            <tr><td colspan="5" class="muted">Rien de relevé pour l’instant.</td></tr>
+            <tr><td colspan={portail ? 2 : 5} class="muted">Rien de relevé pour l’instant.</td></tr>
           {/each}
         </tbody>
       </table>
@@ -461,10 +494,12 @@
     Plus aucun mail n’est relevé jusqu’à la reprise. Rien n’est effacé.
   </Confirmation>
   <Confirmation bind:ouvert={dlgReprise} titre="{b?.derniere_releve ? 'Reprendre' : 'Démarrer'} la surveillance ?" libelle={b?.derniere_releve ? 'Reprendre' : 'Démarrer'} onconfirmer={reprendre}>
-    GMFlow cherche les nouveaux mails toutes les 5 minutes{b && !b.derniere_releve
+    GMFlow cherche {portail ? `les nouvelles pièces sur ${nomPortail} toutes les 30 minutes` : 'les nouveaux mails toutes les 5 minutes'}{b && !b.derniere_releve
       ? b.reprise_depuis
         ? `, en commençant par les mails reçus depuis le ${dateSimple(b.reprise_depuis)}`
-        : `, et relève d’abord l’historique (${n(b.reprise_mois, 'mois', 'mois')})`
+        : portail
+          ? `, en commençant par celles datées du 1er du mois${b.reprise_mois ? ` (${n(b.reprise_mois, 'mois', 'mois')} plus tôt)` : ''}`
+          : `, et relève d’abord l’historique (${n(b.reprise_mois, 'mois', 'mois')})`
       : ''}.
   </Confirmation>
 {:else if session.moi}

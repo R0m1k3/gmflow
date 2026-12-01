@@ -56,6 +56,8 @@ vocabulaire! {
     MethodeRapprochement { Commande, NumeroBl, FactureCitee, Manuel }
     /// `boite_mail.smtp_securite` (`clair` : serveur de test seulement).
     SecuriteSmtp { Tls, Starttls, Clair }
+    /// `boite_mail.portail` (portail fournisseur au lieu d'un serveur IMAP).
+    Portail { Easyrea }
     /// `fournisseur_iban.origine`.
     OrigineIban { Validation, Confirmation }
     /// `seance_claude.etat`.

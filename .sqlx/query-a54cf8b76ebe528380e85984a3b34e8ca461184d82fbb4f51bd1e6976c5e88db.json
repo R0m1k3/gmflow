@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select id, societe_id, libelle, serveur, port, identifiant, dossiers, reprise_mois,\n             case when reprise_depuis > (now() - make_interval(months => reprise_mois))::date\n                  then reprise_depuis::text end as reprise_depuis,\n             active, pause_auto,\n             echecs_auth, derniere_releve, derniere_erreur, erreur_depuis, dernier_test,\n             smtp_serveur, smtp_port, smtp_securite, dossier_envoyes\n         from boite_mail where id = $1",
+  "query": "select id, societe_id, libelle, serveur, port, identifiant, dossiers, reprise_mois,\n             case when reprise_depuis > (now() - make_interval(months => reprise_mois))::date\n                  then reprise_depuis::text end as reprise_depuis,\n             active, pause_auto,\n             echecs_auth, derniere_releve, derniere_erreur, erreur_depuis, dernier_test,\n             smtp_serveur, smtp_port, smtp_securite, dossier_envoyes, portail\n         from boite_mail order by libelle",
   "describe": {
     "columns": [
       {
@@ -217,12 +217,21 @@
             "name": "dossier_envoyes"
           }
         }
+      },
+      {
+        "ordinal": 20,
+        "name": "portail",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "boite_mail",
+            "name": "portail"
+          }
+        }
       }
     ],
     "parameters": {
-      "Left": [
-        "Int8"
-      ]
+      "Left": []
     },
     "nullable": [
       false,
@@ -244,8 +253,9 @@
       true,
       true,
       true,
+      true,
       true
     ]
   },
-  "hash": "52d4e60e038f5f5a577e0a055a5db5d4e0022b28370ca8adf35780ad3bf9a66a"
+  "hash": "a54cf8b76ebe528380e85984a3b34e8ca461184d82fbb4f51bd1e6976c5e88db"
 }

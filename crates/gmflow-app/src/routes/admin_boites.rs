@@ -40,6 +40,9 @@ pub struct Boite {
     #[cfg_attr(feature = "ts", ts(as = "Option<v::SecuriteSmtp>"))]
     smtp_securite: Option<String>,
     dossier_envoyes: Option<String>,
+    /// Portail fournisseur (`easyrea`) : `dossiers` = codes magasin relevés.
+    #[cfg_attr(feature = "ts", ts(as = "Option<v::Portail>"))]
+    portail: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -80,6 +83,11 @@ pub struct EntreeBoite {
     #[serde(default)]
     #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
     activer: bool,
+    /// Portail fournisseur au lieu d'un serveur IMAP (création seulement ; ignoré en
+    /// modification). Serveur et port sont alors fixés, les magasins se cochent après le test.
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(as = "Option<v::Portail>"))]
+    portail: Option<String>,
 }
 
 fn vide(v: Option<String>) -> Option<String> {
@@ -98,6 +106,16 @@ fn trois() -> i32 {
 
 impl EntreeBoite {
     fn nettoyer(mut self) -> Resultat<Self> {
+        self.portail = vide(self.portail);
+        if let Some(p) = &self.portail {
+            if !gmflow_core::portail::PORTAILS.contains(&p.as_str()) {
+                return Err(ErreurApi::Donnees("portail inconnu".into()));
+            }
+            self.serveur = gmflow_core::portail::serveur(p).to_string();
+            self.port = 443;
+            self.smtp_serveur = None;
+            self.dossier_envoyes = None;
+        }
         self.libelle = self.libelle.trim().to_string();
         self.serveur = self.serveur.trim().to_string();
         self.identifiant = self.identifiant.trim().to_string();
@@ -120,7 +138,7 @@ impl EntreeBoite {
             .collect();
         self.dossiers.sort();
         self.dossiers.dedup();
-        if self.dossiers.is_empty() {
+        if self.dossiers.is_empty() && self.portail.is_none() {
             return Err(ErreurApi::Donnees(
                 "au moins un dossier à surveiller".into(),
             ));
@@ -159,7 +177,7 @@ impl EntreeBoite {
                 "identifiant": self.identifiant, "dossiers": self.dossiers, "reprise_mois": self.reprise_mois,
                 "mot_de_passe_change": self.mot_de_passe.is_some(), "smtp_serveur": self.smtp_serveur,
                 "smtp_port": self.smtp_port, "smtp_securite": self.smtp_securite, "dossier_envoyes": self.dossier_envoyes,
-                "essai_id": self.essai_id })
+                "essai_id": self.essai_id, "portail": self.portail })
     }
 }
 
@@ -171,7 +189,7 @@ async fn lire(etat: &Etat, id: i64) -> Resultat<Boite> {
                   then reprise_depuis::text end as reprise_depuis,
              active, pause_auto,
              echecs_auth, derniere_releve, derniere_erreur, erreur_depuis, dernier_test,
-             smtp_serveur, smtp_port, smtp_securite, dossier_envoyes
+             smtp_serveur, smtp_port, smtp_securite, dossier_envoyes, portail
          from boite_mail where id = $1",
         id
     )
@@ -247,7 +265,7 @@ pub async fn lister(_a: AccesAdmin, State(etat): State<Etat>) -> Resultat<Json<V
                   then reprise_depuis::text end as reprise_depuis,
              active, pause_auto,
              echecs_auth, derniere_releve, derniere_erreur, erreur_depuis, dernier_test,
-             smtp_serveur, smtp_port, smtp_securite, dossier_envoyes
+             smtp_serveur, smtp_port, smtp_securite, dossier_envoyes, portail
          from boite_mail order by libelle"
     )
     .fetch_all(&etat.pool)
@@ -279,6 +297,11 @@ pub async fn creer(
     let Some(mdp) = &e.mot_de_passe else {
         return Err(ErreurApi::Donnees("mot de passe obligatoire".into()));
     };
+    if e.portail.is_some() && (e.essai_id.is_some() || e.activer) {
+        return Err(ErreurApi::Donnees(
+            "portail : essayez la connexion et cochez les magasins avant d'activer".into(),
+        ));
+    }
     let test = match e.essai_id {
         Some(essai) => Some(test_de_l_essai(&etat, essai, &e, mdp).await?),
         None if e.activer => {
@@ -293,8 +316,8 @@ pub async fn creer(
     let mut tx = etat.pool.begin().await?;
     let id = sqlx::query_scalar!(
         "insert into boite_mail (societe_id, libelle, serveur, port, identifiant, mot_de_passe_chiffre, dossiers, reprise_mois,
-                                 smtp_serveur, smtp_port, smtp_securite, dossier_envoyes, dernier_test, active)
-         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) returning id",
+                                 smtp_serveur, smtp_port, smtp_securite, dossier_envoyes, dernier_test, active, portail)
+         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) returning id",
         e.societe_id,
         e.libelle,
         e.serveur,
@@ -308,7 +331,8 @@ pub async fn creer(
         e.smtp_securite,
         e.dossier_envoyes,
         test,
-        e.activer
+        e.activer,
+        e.portail
     )
     .fetch_one(&mut *tx)
     .await?;
@@ -344,9 +368,17 @@ pub async fn modifier(
     AccesAdmin(a): AccesAdmin,
     State(etat): State<Etat>,
     Path(id): Path<i64>,
-    Json(e): Json<EntreeBoite>,
+    Json(mut e): Json<EntreeBoite>,
 ) -> Resultat<Json<Boite>> {
+    // Le type (boîte mail ou portail) ne change pas après la création.
+    let avant = lire(&etat, id).await?;
+    e.portail = avant.portail;
     let e = e.nettoyer()?;
+    if e.portail.is_some() && e.dossiers.is_empty() && avant.active {
+        return Err(ErreurApi::Conflit(
+            "un portail surveillé relève au moins un magasin : mettez-le en pause d'abord".into(),
+        ));
+    }
     societe_existe(&etat, e.societe_id).await?;
     let chiffre = e
         .mot_de_passe
@@ -428,6 +460,11 @@ pub async fn activer(
     {
         return Err(ErreurApi::Conflit(
             "testez la connexion avec succès avant d'activer la boîte".into(),
+        ));
+    }
+    if b.portail.is_some() && b.dossiers.is_empty() {
+        return Err(ErreurApi::Conflit(
+            "cochez au moins un magasin avant d'activer le portail".into(),
         ));
     }
     sqlx::query!(

@@ -2,7 +2,7 @@ mod commun;
 
 use axum::http::StatusCode;
 use commun::{Appli, fixture};
-use serde_json::json;
+use serde_json::{Value, json};
 
 const MDP: &str = "un mot de passe solide";
 
@@ -269,5 +269,71 @@ async fn administration_des_boites() {
     assert!(r.json["total"].as_i64().unwrap() >= 4);
     assert_eq!(r.json["elements"][0]["auteur"], "admin");
     let _ = m.mail_a;
+    m.app.fermer().await;
+}
+
+#[tokio::test]
+async fn portail_fournisseur() {
+    let m = monde().await;
+    let app = &m.app;
+    let c = Some(m.c_admin.as_str());
+    let soc: i64 = sqlx::query_scalar("select id from societe limit 1")
+        .fetch_one(app.pool())
+        .await
+        .unwrap();
+    // Création sans magasin, sans serveur : fixés par le portail.
+    let r = app
+        .requete("POST", "/api/admin/boites", Some(json!({"societe_id": soc, "libelle": "JJA", "serveur": "", "identifiant": "COMPTE", "mot_de_passe": "secret", "dossiers": [], "portail": "easyrea", "smtp_serveur": "smtp.x"})), c)
+        .await;
+    assert_eq!(r.code, StatusCode::OK, "{:?}", r.json);
+    assert_eq!(r.json["portail"], "easyrea");
+    assert_eq!(r.json["serveur"], "easyrea.com");
+    assert_eq!(r.json["dossiers"], json!([]));
+    assert_eq!(r.json["smtp_serveur"], Value::Null);
+    let id = r.json["id"].as_i64().unwrap();
+    // Portail inconnu refusé ; activation à la création refusée.
+    let r = app
+        .requete("POST", "/api/admin/boites", Some(json!({"societe_id": soc, "libelle": "X", "serveur": "", "identifiant": "C", "mot_de_passe": "s", "portail": "autre"})), c)
+        .await;
+    assert_eq!(r.code, StatusCode::BAD_REQUEST, "{:?}", r.json);
+    // Test réussi mais aucun magasin coché : activation refusée.
+    sqlx::query("update boite_mail set dernier_test = '{\"ok\": true}' where id = $1")
+        .bind(id)
+        .execute(app.pool())
+        .await
+        .unwrap();
+    let r = app
+        .requete("POST", &format!("/api/admin/boites/{id}/activer"), None, c)
+        .await;
+    assert_eq!(r.code, StatusCode::CONFLICT);
+    // Magasin coché en modification (le type reste « portail » même si le client l'omet).
+    let r = app
+        .requete("PUT", &format!("/api/admin/boites/{id}"), Some(json!({"societe_id": soc, "libelle": "JJA", "serveur": "", "identifiant": "COMPTE", "dossiers": ["26662-1"]})), c)
+        .await;
+    assert_eq!(r.code, StatusCode::OK, "{:?}", r.json);
+    assert_eq!(r.json["portail"], "easyrea");
+    assert_eq!(r.json["dossiers"], json!(["26662-1"]));
+    let r = app
+        .requete("POST", &format!("/api/admin/boites/{id}/activer"), None, c)
+        .await;
+    assert_eq!(r.code, StatusCode::OK, "{:?}", r.json);
+
+    // Un mail du portail n'apparaît pas dans la liste des mails.
+    let avant = app.requete("GET", "/api/mails", None, c).await.json["total"].clone();
+    let mail: i64 = sqlx::query_scalar(
+        "insert into mail (message_id, empreinte_contenu, expediteur, destinataires, objet, corps_texte, chemin_eml, sha256, taille)
+         values ('easyrea.26662-1.F1@portail.gmflow', '\\x01', 'portail@easyrea.com', '{}', 'Facture F1', '', 'x.eml', '\\x01', 1) returning id",
+    )
+    .fetch_one(app.pool())
+    .await
+    .unwrap();
+    sqlx::query("insert into mail_boite (mail_id, boite_id, dossier) values ($1, $2, '26662-1')")
+        .bind(mail)
+        .bind(id)
+        .execute(app.pool())
+        .await
+        .unwrap();
+    let apres = app.requete("GET", "/api/mails", None, c).await.json["total"].clone();
+    assert_eq!(avant, apres);
     m.app.fermer().await;
 }

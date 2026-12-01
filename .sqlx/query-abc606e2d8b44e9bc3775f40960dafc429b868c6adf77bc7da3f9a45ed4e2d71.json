@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select min(vu_le) from mail_boite where boite_id = $1 and dossier = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "min",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "abc606e2d8b44e9bc3775f40960dafc429b868c6adf77bc7da3f9a45ed4e2d71"
+}

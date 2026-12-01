@@ -170,6 +170,7 @@ export type * from './PieceEcartee.ts';
 export type * from './PieceVue.ts';
 export type * from './PlageDecoupage.ts';
 export type * from './PlusVieille.ts';
+export type * from './Portail.ts';
 export type * from './Priorite.ts';
 export type * from './Proposition.ts';
 export type * from './Qualite.ts';
