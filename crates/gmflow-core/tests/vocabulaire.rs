@@ -26,6 +26,15 @@ async fn contrainte(pool: &sqlx::PgPool, table: &str, colonne: &str) -> BTreeSet
     .fetch_all(pool)
     .await
     .unwrap();
+    // Une seule valeur : PostgreSQL écrit `((colonne = 'a'::text))`.
+    let seule = format!("CHECK (({colonne} = '");
+    if let Some(d) = defs
+        .iter()
+        .find(|d| d.starts_with(&seule) && d.ends_with("::text))"))
+    {
+        let reste = &d[d.find(&seule).unwrap() + seule.len()..];
+        return BTreeSet::from([reste[..reste.find('\'').unwrap()].to_string()]);
+    }
     let debut = format!("(({colonne} = ANY (ARRAY[");
     let def = defs
         .iter()
@@ -71,6 +80,7 @@ async fn vocabulaire_comme_la_base() {
             valeurs::<v::MethodeRapprochement>(),
         ),
         ("boite_mail", "smtp_securite", valeurs::<v::SecuriteSmtp>()),
+        ("boite_mail", "portail", valeurs::<v::Portail>()),
         ("fournisseur_iban", "origine", valeurs::<v::OrigineIban>()),
         ("seance_claude", "etat", valeurs::<v::EtatSeance>()),
     ];

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into mail_boite (mail_id, boite_id, dossier)\n         select $1, $2, $3\n         where not exists (select 1 from mail_boite where mail_id = $1 and boite_id = $2 and dossier = $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "24c9e9a6ed66dac47ffb24d5dbc5978cae07fc197d3c7fc610232e3c17607ea3"
+}

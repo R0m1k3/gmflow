@@ -26,11 +26,13 @@
     <h2>{RUBRIQUES.boites}</h2>
     <span class="sp"></span>
     {#if possible}
+      <a class="btn sm fantome" href="/reglages/boites/portail"><Icone nom="plus" />Ajouter un portail fournisseur</a>
       <a class="btn sm" href="/reglages/boites/nouvelle"><Icone nom="plus" />Ajouter une boîte</a>
     {/if}
   </div>
   <p class="lead">
-    GMFlow y cherche les nouveaux mails, lit les factures jointes et propose les réponses.
+    GMFlow y cherche les nouveaux mails, lit les factures jointes et propose les réponses. Les portails fournisseurs (EasyRé@) donnent
+    les factures, avoirs et BL déposés sur le site du fournisseur.
     {#if !possible}<br /><a href="#societes">Ajoutez d’abord une société</a> : chaque boîte en dépend.{/if}
   </p>
 
@@ -41,7 +43,7 @@
         <a class="rang" href="/reglages/boites/{b.id}">
           <div class="g">
             <span class="t">{b.libelle}</span>
-            <span class="s">{nomSociete(b.societe_id)}{' '}· {b.identifiant}</span>
+            <span class="s">{#if b.portail}Portail EasyRé@ ·{' '}{/if}{nomSociete(b.societe_id)}{' '}· {b.identifiant}{#if b.portail && b.dossiers.length}{' '}· magasin {b.dossiers.join(', ')}{/if}</span>
             {#if b.pause_auto || b.derniere_erreur}
               <span class="alerte-l" class:ko={b.pause_auto}><Icone nom="alerte" />{b.derniere_erreur ?? 'Mot de passe refusé'}</span>
             {/if}

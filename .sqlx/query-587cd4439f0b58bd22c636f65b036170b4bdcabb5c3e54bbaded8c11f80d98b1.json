@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update mail set categorie = 'document_seul', categorie_par = 'regle',\n                 tri_etat = 'trie', trie_le = now()\n             where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "587cd4439f0b58bd22c636f65b036170b4bdcabb5c3e54bbaded8c11f80d98b1"
+}

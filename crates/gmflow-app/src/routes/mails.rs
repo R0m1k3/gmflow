@@ -189,7 +189,8 @@ pub async fn lister(
                          where mb.mail_id = m.id
                            and ($1::bigint is null or b.societe_id = $1)
                            and ($2::bigint is null or b.societe_id = $2)
-                           and ($3::bigint is null or b.id = $3))
+                           and ($3::bigint is null or b.id = $3)
+                           and b.portail is null)
              and ($4::date is null or coalesce(m.date_mail, m.recu_le) >= ($4::date::timestamp at time zone 'Europe/Paris'))
              and ($5::date is null or coalesce(m.date_mail, m.recu_le) < (($5::date + 1)::timestamp at time zone 'Europe/Paris'))
              and ($6::text is null or m.expediteur ilike $6 or m.objet ilike $6)
@@ -222,7 +223,8 @@ pub async fn lister(
                          where mb.mail_id = m.id
                            and ($1::bigint is null or b.societe_id = $1)
                            and ($2::bigint is null or b.societe_id = $2)
-                           and ($3::bigint is null or b.id = $3))
+                           and ($3::bigint is null or b.id = $3)
+                           and b.portail is null)
              and ($4::date is null or coalesce(m.date_mail, m.recu_le) >= ($4::date::timestamp at time zone 'Europe/Paris'))
              and ($5::date is null or coalesce(m.date_mail, m.recu_le) < (($5::date + 1)::timestamp at time zone 'Europe/Paris'))
              and ($6::text is null or m.expediteur ilike $6 or m.objet ilike $6)
