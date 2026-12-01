@@ -350,7 +350,7 @@
               onclick={tester}>Essayer la connexion</button
             >
             {#if b.active && !b.pause_auto}
-              <button type="button" class="btn sm" onclick={relever}><Icone nom="rafraichir" />{RUBRIQUES.releve}</button>
+              <button type="button" class="btn sm" onclick={relever}><Icone nom="rafraichir" />{portail ? 'Chercher les nouvelles pièces' : RUBRIQUES.releve}</button>
               <button type="button" class="btn sm fantome" onclick={() => (dlgPause = true)}>Mettre en pause</button>
             {:else}
               <button type="button" class="btn sm" disabled={!b.dernier_test?.ok || modifie} title={modifie ? 'Enregistrez d’abord les changements' : undefined} onclick={() => (dlgReprise = true)}>
@@ -458,15 +458,22 @@
       </form>
 
       <h2 class="titre-bloc">
-        {#if b.reprise_depuis}Relève depuis la réinitialisation du <span class="num">{dateSimple(b.reprise_depuis)}</span>{:else}Relève sur la période ({n(b.reprise_mois, 'mois', 'mois')}){/if}
+        {#if portail}Pièces relevées{:else if b.reprise_depuis}Relève depuis la réinitialisation du <span class="num">{dateSimple(b.reprise_depuis)}</span>{:else}Relève sur la période ({n(b.reprise_mois, 'mois', 'mois')}){/if}
       </h2>
-      <p class="petit t2">{portail ? `Pièces relevées sur ${nomPortail}, magasin par magasin.` : 'À comparer au nombre de messages du webmail, dossier par dossier.'}</p>
+      <p class="petit t2">{portail ? `Factures, avoirs et BL relevés sur ${nomPortail}, magasin par magasin.` : 'À comparer au nombre de messages du webmail, dossier par dossier.'}</p>
       <table>
         <thead>
-          <tr><th>{portail ? 'Magasin' : 'Dossier'}</th><th class="n">{portail ? 'Pièces vues' : 'Messages vus'}</th><th class="n">Mails uniques</th><th class="n">Vus en tout</th><th class="n">Dernier n°</th></tr>
+          {#if portail}
+            <tr><th>Magasin</th><th class="n">Pièces relevées</th></tr>
+          {:else}
+            <tr><th>Dossier</th><th class="n">Messages vus</th><th class="n">Mails uniques</th><th class="n">Vus en tout</th><th class="n">Dernier n°</th></tr>
+          {/if}
         </thead>
         <tbody>
           {#each compteurs as c (c.dossier)}
+            {#if portail}
+              <tr><td>{affiche(c.dossier)}</td><td class="n num">{c.messages_vus_total}</td></tr>
+            {:else}
             <tr>
               <td>{affiche(c.dossier)}</td>
               <td class="n num">{c.messages_vus}</td>
@@ -474,8 +481,9 @@
               <td class="n num">{c.messages_vus_total}</td>
               <td class="n num">{c.dernier_uid}</td>
             </tr>
+            {/if}
           {:else}
-            <tr><td colspan="5" class="muted">Rien de relevé pour l’instant.</td></tr>
+            <tr><td colspan={portail ? 2 : 5} class="muted">Rien de relevé pour l’instant.</td></tr>
           {/each}
         </tbody>
       </table>
