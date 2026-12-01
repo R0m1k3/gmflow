@@ -8,7 +8,7 @@ Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.
   EasyRé@ (Réglages > Boîtes mail > « Ajouter un portail fournisseur »). Un même compte EasyRé@
   couvre plusieurs magasins : on ajoute le portail une fois par société et on coche son magasin
   (Houdemont 26662-1, Frouard 12425-0). Relève toutes les 30 minutes, à partir du 1er du mois
-  (réglable). Factures et avoirs arrivent en PDF, les BL en Excel (lignes exactes) ; chaque pièce
+  (réglable). Factures et avoirs arrivent en PDF, chaque BL en Excel (lignes exactes) ; chaque pièce
   entre comme un mail reçu de « JJA (EasyRé@) » et suit le circuit habituel (lecture, rapprochement,
   Dext, Logiflow). Ces mails n'apparaissent pas dans la liste des mails. Les BL des commandes
   facturées avant la première relève ne sont pas repris.

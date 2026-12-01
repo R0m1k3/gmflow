@@ -371,8 +371,14 @@ pub async fn modifier(
     Json(mut e): Json<EntreeBoite>,
 ) -> Resultat<Json<Boite>> {
     // Le type (boîte mail ou portail) ne change pas après la création.
-    e.portail = lire(&etat, id).await?.portail;
+    let avant = lire(&etat, id).await?;
+    e.portail = avant.portail;
     let e = e.nettoyer()?;
+    if e.portail.is_some() && e.dossiers.is_empty() && avant.active {
+        return Err(ErreurApi::Conflit(
+            "un portail surveillé relève au moins un magasin : mettez-le en pause d'abord".into(),
+        ));
+    }
     societe_existe(&etat, e.societe_id).await?;
     let chiffre = e
         .mot_de_passe

@@ -190,7 +190,7 @@ pub(crate) struct Boite {
 async fn prendre_bail(pool: &PgPool, id: i64) -> sqlx::Result<Option<Boite>> {
     sqlx::query_as!(
         Boite,
-        "update boite_mail set releve_jusqu_a = now() + interval '15 minutes'
+        "update boite_mail set releve_jusqu_a = now() + interval '15 minutes', derniere_tentative = now()
          where id = $1 and active and not pause_auto
            and (releve_jusqu_a is null or releve_jusqu_a < now())
          returning id, serveur, port, identifiant, mot_de_passe_chiffre, dossiers, reprise_mois, reprise_depuis, portail",

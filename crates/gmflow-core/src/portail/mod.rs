@@ -132,19 +132,13 @@ pub fn eml(portail: &str, expediteur: &str, p: &PiecePortail, contenu: Vec<u8>) 
         p.magasin
     );
     let ct = ContentType::parse(p.type_mime()).expect("type fixe valide");
-    let mut b = lettre::Message::builder()
+    let b = lettre::Message::builder()
         .from(de)
         .to(a)
         .subject(objet)
         .message_id(Some(message_id(portail, p)));
-    if let Some(d) = p.date
-        && let Ok(t) = time::PrimitiveDateTime::new(d, time::Time::from_hms(12, 0, 0).unwrap())
-            .assume_utc()
-            .try_into()
-    {
-        let t: std::time::SystemTime = t;
-        b = b.date(t);
-    }
+    // Date du mail = jour de la relève (comme un mail reçu) : la date de la pièce est lue dans
+    // la pièce ; celle d'un BL (date de commande) déclencherait trop tôt « BL sans facture ».
     let m = b
         .multipart(
             MultiPart::mixed()
@@ -197,6 +191,12 @@ mod tests {
         assert_eq!(d.pieces.len(), 1);
         assert_eq!(d.pieces[0].nom, "Facture JJASA26FAC0154971.pdf");
         assert_eq!(d.pieces[0].type_mime, "application/pdf");
-        assert!(d.date.is_some());
+        let jour = d.date.unwrap();
+        assert!(
+            (time::OffsetDateTime::now_utc() - jour)
+                .whole_minutes()
+                .abs()
+                < 5
+        );
     }
 }

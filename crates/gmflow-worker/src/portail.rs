@@ -61,18 +61,25 @@ pub(crate) async fn relever(
             erreurs.push(format!("magasin {magasin} absent du compte EasyRé@"));
             continue;
         }
-        let deja = sqlx::query_scalar!(
-            "select exists (select 1 from mail_boite where boite_id = $1 and dossier = $2) as \"x!\"",
+        // Jour de la première relève du magasin : la période de reprise choisie compte depuis lui,
+        // et les relèves suivantes (60 derniers jours) ne remontent jamais avant.
+        let premiere = sqlx::query_scalar!(
+            "select min(vu_le) from mail_boite where boite_id = $1 and dossier = $2",
             boite.id,
             magasin
         )
         .fetch_one(&ctx.pool)
         .await
         .map_err(base)?;
-        let depuis = if deja {
-            aujourd_hui - time::Duration::days(FENETRE_JOURS)
+        let plancher = debut_reprise(
+            premiere.map_or(aujourd_hui, |t| t.date()),
+            boite.reprise_mois,
+            boite.reprise_depuis,
+        );
+        let depuis = if premiere.is_some() {
+            (aujourd_hui - time::Duration::days(FENETRE_JOURS)).max(plancher)
         } else {
-            debut_reprise(aujourd_hui, boite.reprise_mois, boite.reprise_depuis)
+            plancher
         };
         let pieces = match c.pieces(magasin, depuis).await {
             Ok(v) => v,

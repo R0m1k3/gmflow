@@ -1,12 +1,12 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select exists (select 1 from mail_boite where boite_id = $1 and dossier = $2) as \"x!\"",
+  "query": "select min(vu_le) from mail_boite where boite_id = $1 and dossier = $2",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "x!",
-        "type_info": "Bool",
+        "name": "min",
+        "type_info": "Timestamptz",
         "origin": "Expression"
       }
     ],
@@ -20,5 +20,5 @@
       null
     ]
   },
-  "hash": "94c5823d222c3417dd3e65753cdf8ac0e1cdd4ee698c613deb242f1d8c48a09b"
+  "hash": "abc606e2d8b44e9bc3775f40960dafc429b868c6adf77bc7da3f9a45ed4e2d71"
 }

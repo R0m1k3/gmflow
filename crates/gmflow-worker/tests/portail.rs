@@ -57,6 +57,14 @@ fn aujourd_hui() -> String {
 
 async fn login(Form(f): Form<HashMap<String, String>>) -> Response {
     let l = f.get("login").cloned().unwrap_or_default();
+    if l.starts_with("bloque") {
+        return (
+            StatusCode::FORBIDDEN,
+            [(header::CONTENT_TYPE, "text/html")],
+            "<html>Access denied</html>",
+        )
+            .into_response();
+    }
     if l.starts_with("refus") || f.get("password").map(String::as_str) != Some("secret") {
         return StatusCode::UNAUTHORIZED.into_response();
     }
@@ -92,10 +100,11 @@ async fn liste(Path((c, s)): Path<(String, String)>, axum::Json(f): axum::Json<V
     let jour = format!("{}T00:00:00", aujourd_hui());
     let ref_client = format!("REA{}FX", aujourd_hui().replace('-', ""));
     let r = match (f["statut"].as_str(), f["page"].as_i64()) {
-        (Some("FACTUREE"), Some(0)) => json!({"nbResult": 4, "results": [
+        (Some("FACTUREE"), Some(0)) => json!({"nbResult": 5, "results": [
             {"numeroFacture": format!("FAC{c}{s}1"), "dateFacture": jour, "avoir": false},
             {"numeroFacture": format!("ABSENTE{c}"), "dateFacture": jour, "avoir": false},
             {"numeroFacture": format!("AVO{c}{s}1"), "dateFacture": jour, "avoir": true},
+            {"numeroFacture": "MOISDERNIER", "dateFacture": format!("{}T00:00:00", time::OffsetDateTime::now_utc().date() - time::Duration::days(45)), "avoir": false},
             {"numeroFacture": "ANCIENNE", "dateFacture": "2020-01-01T00:00:00", "avoir": false}
         ]}),
         (Some("BON_TRANSPORT"), Some(0)) => json!({"nbResult": 2, "results": [
@@ -314,6 +323,58 @@ async fn page_web_au_lieu_des_donnees() {
     let (err, echecs, _) = erreur(&banc, boite).await;
     assert!(err.unwrap().contains("anti-robot"));
     assert_eq!(echecs, 0);
+    banc.fermer().await;
+}
+
+#[tokio::test]
+async fn page_anti_robot_au_login_pas_un_refus() {
+    let banc = Banc::new().await;
+    let boite = boite_portail(&banc, "bloque-1", &["26662-1"]).await;
+    for _ in 0..3 {
+        assert!(releve::relever(&banc.ctx, boite).await.is_err());
+    }
+    let (err, echecs, pause) = erreur(&banc, boite).await;
+    assert!(err.unwrap().contains("anti-robot"));
+    assert_eq!((echecs, pause), (0, false));
+    banc.fermer().await;
+}
+
+#[tokio::test]
+async fn reprise_gardee_apres_la_premiere_releve() {
+    let banc = Banc::new().await;
+    let boite = boite_portail(&banc, "ok-reprise", &["26662-1"]).await;
+    // Première relève il y a 10 jours, avec la reprise « ce mois-ci » : rien d'avant ce mois-là.
+    releve::relever(&banc.ctx, boite).await.unwrap();
+    sqlx::query("update mail_boite set vu_le = now() - interval '10 days'")
+        .execute(banc.pool())
+        .await
+        .unwrap();
+    sqlx::query("delete from mail where objet like 'Facture%'")
+        .execute(banc.pool())
+        .await
+        .unwrap();
+    releve::relever(&banc.ctx, boite).await.unwrap();
+    // La facture du jour revient ; celle d'il y a 45 jours (avant le début de la reprise) jamais.
+    assert_eq!(
+        banc.compter("select count(*) from mail where objet like '%MOISDERNIER%'")
+            .await,
+        0
+    );
+    assert_eq!(
+        banc.compter("select count(*) from mail where objet like 'Facture%'")
+            .await,
+        1
+    );
+    banc.fermer().await;
+}
+
+#[tokio::test]
+async fn portail_en_erreur_pas_relance_toutes_les_5_minutes() {
+    let banc = Banc::new().await;
+    let boite = boite_portail(&banc, "ok-espace", &["99999-0"]).await;
+    assert!(releve::relever(&banc.ctx, boite).await.is_err());
+    // Relève en échec il y a une minute : le tour suivant ne la repousse pas.
+    assert_eq!(gmflow_worker::planif::tour(banc.pool()).await.unwrap(), 0);
     banc.fermer().await;
 }
 

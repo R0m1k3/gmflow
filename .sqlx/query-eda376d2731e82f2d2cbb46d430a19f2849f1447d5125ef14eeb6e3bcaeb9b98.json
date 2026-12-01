@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "update boite_mail set releve_jusqu_a = now() + interval '15 minutes'\n         where id = $1 and active and not pause_auto\n           and (releve_jusqu_a is null or releve_jusqu_a < now())\n         returning id, serveur, port, identifiant, mot_de_passe_chiffre, dossiers, reprise_mois, reprise_depuis, portail",
+  "query": "update boite_mail set releve_jusqu_a = now() + interval '15 minutes', derniere_tentative = now()\n         where id = $1 and active and not pause_auto\n           and (releve_jusqu_a is null or releve_jusqu_a < now())\n         returning id, serveur, port, identifiant, mot_de_passe_chiffre, dossiers, reprise_mois, reprise_depuis, portail",
   "describe": {
     "columns": [
       {
@@ -120,5 +120,5 @@
       true
     ]
   },
-  "hash": "8dc390853ab21765f1206f8b90f7e36ac98afb78329c130248dfa645f96ef54d"
+  "hash": "eda376d2731e82f2d2cbb46d430a19f2849f1447d5125ef14eeb6e3bcaeb9b98"
 }

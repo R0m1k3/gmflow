@@ -11,9 +11,10 @@ société, le rapprochement, Dext et Logiflow fonctionnent sans rien changer.
   magasins du compte dans `dernier_test.dossiers_detail`, comme des dossiers IMAP.
 - Une boîte appartient à une société (droits des responsables) : un compte qui couvre deux sociétés
   s'ajoute deux fois, chaque boîte avec son magasin.
-- Relève (`worker/src/portail.rs`) : au plus toutes les 30 min (`planif::PORTAIL_MINUTES`).
-  Première relève d'un magasin : pièces datées du 1er du mois courant moins `reprise_mois`, jamais
-  avant `reprise_depuis` ; ensuite les 60 derniers jours. Une pièce déjà vue (même Message-ID
+- Relève (`worker/src/portail.rs`) : au plus toutes les 30 min, en erreur comme en succès
+  (`planif::PORTAIL_MINUTES`, colonne `derniere_tentative`). Période : pièces datées du 1er du mois
+  de la première relève du magasin moins `reprise_mois`, jamais avant `reprise_depuis` ; les relèves
+  suivantes regardent les 60 derniers jours sans passer sous ce plancher. Une pièce déjà vue (même Message-ID
   `<portail.magasin.numero@portail.gmflow>`) n'est pas retéléchargée.
 - Mails rangés `document_seul` par `regle`, `tri_etat = trie` : ni tri par Claude ni réponse ;
   absents de `GET /api/mails`. `mail_boite.dossier` = code magasin, `uid` nul.
@@ -27,7 +28,8 @@ société, le rapprochement, Dext et Logiflow fonctionnent sans rien changer.
 - Factures et avoirs : `POST /magasins/{code}/{suffixe}/commandes/commandesX3` statut `FACTUREE`
   (`avoir` vrai pour un avoir), puis `verifier/FACTUREE/{n}` → `archiveTicket` et
   `fichier/agice/FACTUREE/{n}/{ticket}` (PDF).
-- BL : même liste, statut `BON_TRANSPORT` ; export Excel `/fo/commande/export/xls/…` (xlsx).
+- BL : même liste, statut `BON_TRANSPORT` ; une pièce par numéro de BL, export Excel
+  `/fo/commande/export/xls/…?numBonLivraisons=<un BL>` (xlsx).
   La liste n'a pas de date : un BL est daté par la date de commande de sa référence client
   (`REA20261128FX`), et retenu jusqu'à 31 jours avant le début de la période.
 - Essai réel (lecture seule) : `EASYREA_LOGIN=… EASYREA_MDP=… cargo test -p gmflow-core vrai_portail -- --ignored --nocapture`.

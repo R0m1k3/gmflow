@@ -11,8 +11,10 @@ use serde_json::json;
 use sqlx::PgPool;
 
 pub const PERIODE: Duration = Duration::from_secs(300);
-/// Une boîte portail est relevée toutes les 30 minutes au plus (le portail n'est pas un serveur
-/// de mail : on le ménage ; la surveillance des relèves arrêtées alerte après 60 min).
+/// Une boîte portail est relevée toutes les 30 minutes au plus, en erreur comme en succès (le
+/// portail n'est pas un serveur de mail : on le ménage ; la surveillance des relèves arrêtées
+/// alerte après 60 min). 25 et non 30 : les tours tombent toutes les 5 min, un tour à 29 min 59 s
+/// d'écart sauterait sinon jusqu'à 35 min.
 pub const PORTAIL_MINUTES: i32 = 25;
 /// Délai après le démarrage avant de surveiller les relèves arrêtées.
 const SURVEILLANCE_APRES: Duration = Duration::from_secs(15 * 60);
@@ -28,8 +30,8 @@ pub async fn tour(pool: &PgPool) -> anyhow::Result<usize> {
     .await?;
     let boites = sqlx::query_scalar!(
         "select id from boite_mail where active and not pause_auto
-           and (portail is null or derniere_releve is null
-                or derniere_releve < now() - make_interval(mins => $1))
+           and (portail is null or derniere_tentative is null
+                or derniere_tentative < now() - make_interval(mins => $1))
          order by id",
         PORTAIL_MINUTES
     )

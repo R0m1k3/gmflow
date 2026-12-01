@@ -27,11 +27,37 @@ fn autre(m: impl Into<String>) -> ErreurPortail {
 }
 
 fn reseau(e: reqwest::Error) -> ErreurPortail {
+    // Sans l'adresse : celle d'un export porte le jeton de session.
+    let e = e.without_url();
     if e.is_timeout() {
         autre("EasyRé@ ne répond pas (délai dépassé)")
     } else {
         autre(format!("EasyRé@ injoignable : {e}"))
     }
+}
+
+/// Segment d'adresse ou valeur de paramètre venue du portail, encodée.
+fn enc(s: &str) -> String {
+    let mut v = String::new();
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            v.push(b as char);
+        } else {
+            v.push_str(&format!("%{b:02X}"));
+        }
+    }
+    v
+}
+
+fn est_html(r: &reqwest::Response) -> bool {
+    r.headers()
+        .get(reqwest::header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|t| t.contains("html"))
+}
+
+fn anti_robot() -> ErreurPortail {
+    autre("EasyRé@ refuse l'accès (page web au lieu des données : protection anti-robot ?)")
 }
 
 pub struct EasyRea {
@@ -94,12 +120,14 @@ pub fn factures(magasin: &str, page: &Value) -> Vec<PiecePortail> {
 /// pas d'autre date.
 fn date_dans_reference(r: &Value) -> Option<time::Date> {
     let s = texte(r, "numeroCommandeClient")?;
-    let i = s.find("20")?;
-    let d = s.get(i..i + 8)?;
-    if !d.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    time::Date::parse(d, time::macros::format_description!("[year][month][day]")).ok()
+    let b = s.as_bytes();
+    (0..b.len().saturating_sub(7)).find_map(|i| {
+        let d = s.get(i..i + 8)?;
+        if !d.starts_with("20") || !d.bytes().all(|x| x.is_ascii_digit()) {
+            return None;
+        }
+        time::Date::parse(d, time::macros::format_description!("[year][month][day]")).ok()
+    })
 }
 
 /// BL d'une page de la liste « BON_TRANSPORT » (commandes expédiées).
@@ -121,20 +149,21 @@ pub fn bons(magasin: &str, page: &Value) -> Vec<PiecePortail> {
         {
             nums.push(n);
         }
-        if nums.is_empty() {
-            continue;
+        // Une pièce par BL (l'export accepte un seul numéro) : un BL ajouté plus tard à la
+        // commande ne fait pas rentrer une deuxième fois ceux déjà relevés.
+        let jour = date(&r["dateExpedition"])
+            .or_else(|| date(&r["dateLivraison"]))
+            .or_else(|| date_dans_reference(r));
+        for numero in nums {
+            v.push(PiecePortail {
+                magasin: magasin.to_string(),
+                genre: Genre::Bl,
+                nom_fichier: format!("BL {numero}.xlsx"),
+                numero,
+                date: jour,
+                cle: commande.clone(),
+            });
         }
-        let numero = nums.join(",");
-        v.push(PiecePortail {
-            magasin: magasin.to_string(),
-            genre: Genre::Bl,
-            nom_fichier: format!("BL {}.xlsx", nums.join(" ")),
-            numero,
-            date: date(&r["dateExpedition"])
-                .or_else(|| date(&r["dateLivraison"]))
-                .or_else(|| date_dans_reference(r)),
-            cle: commande,
-        });
     }
     v
 }
@@ -185,6 +214,10 @@ impl EasyRea {
             .map_err(reseau)?;
         s.garder_cookies(&r);
         let statut = r.status();
+        // Une page web (protection anti-robot) n'est pas un refus du mot de passe : pas de pause.
+        if est_html(&r) {
+            return Err(anti_robot());
+        }
         if statut == reqwest::StatusCode::UNAUTHORIZED || statut == reqwest::StatusCode::FORBIDDEN {
             return Err(ErreurPortail::Refus(
                 "EasyRé@ refuse l'identifiant ou le mot de passe".into(),
@@ -192,8 +225,9 @@ impl EasyRea {
         }
         let corps = Self::json(r).await?;
         if !s.cookies.contains_key("token") {
-            let message = texte(&corps, "message").unwrap_or_else(|| "connexion refusée".into());
-            return Err(ErreurPortail::Refus(format!("EasyRé@ : {message}")));
+            let message =
+                texte(&corps, "message").unwrap_or_else(|| "pas de session ouverte".into());
+            return Err(autre(format!("EasyRé@ : connexion impossible ({message})")));
         }
         Ok(s)
     }
@@ -233,11 +267,7 @@ impl EasyRea {
 
     async fn json(r: reqwest::Response) -> Result<Value, ErreurPortail> {
         let statut = r.status();
-        let html = r
-            .headers()
-            .get(reqwest::header::CONTENT_TYPE)
-            .and_then(|v| v.to_str().ok())
-            .is_some_and(|t| t.contains("html"));
+        let html = est_html(&r);
         if statut == reqwest::StatusCode::UNAUTHORIZED {
             return Err(autre("EasyRé@ a fermé la session"));
         }
@@ -245,9 +275,7 @@ impl EasyRea {
             return Err(autre(format!("EasyRé@ répond {statut}")));
         }
         if html {
-            return Err(autre(
-                "EasyRé@ refuse l'accès (page web au lieu des données : protection anti-robot ?)",
-            ));
+            return Err(anti_robot());
         }
         r.json()
             .await
@@ -294,7 +322,7 @@ impl EasyRea {
 
     fn base(magasin: &str) -> String {
         let (code, suffixe) = magasin.split_once('-').unwrap_or((magasin, "0"));
-        format!("/magasins/{code}/{suffixe}/commandes")
+        format!("/magasins/{}/{}/commandes", enc(code), enc(suffixe))
     }
 
     /// Factures et avoirs datés de `depuis` ou après, puis tous les BL en cours d'expédition.
@@ -356,7 +384,7 @@ impl EasyRea {
             Genre::Facture | Genre::Avoir => {
                 let base = Self::base(&p.magasin);
                 let v = self
-                    .get(&format!("{base}/verifier/FACTUREE/{}", p.cle))
+                    .get(&format!("{base}/verifier/FACTUREE/{}", enc(&p.cle)))
                     .await?;
                 let (Some(true), Some(ticket)) =
                     (v["factureExist"].as_bool(), v["archiveTicket"].as_str())
@@ -364,7 +392,11 @@ impl EasyRea {
                     return Ok(None);
                 };
                 let b = self
-                    .fichier(&format!("{base}/fichier/agice/FACTUREE/{}/{ticket}", p.cle))
+                    .fichier(&format!(
+                        "{base}/fichier/agice/FACTUREE/{}/{}",
+                        enc(&p.cle),
+                        enc(ticket)
+                    ))
                     .await?;
                 if !b.starts_with(b"%PDF") {
                     return Err(autre(format!(
@@ -379,8 +411,12 @@ impl EasyRea {
                 let jeton = self.cookies.get("xsrf-token").cloned().unwrap_or_default();
                 let b = self
                     .fichier(&format!(
-                        "/fo/commande/export/xls/{code}/{suffixe}/{}/GESTION_PAR_ENTREPOT/BON_TRANSPORT?lang=fr&numBonLivraisons={}&token={jeton}",
-                        p.cle, p.numero
+                        "/fo/commande/export/xls/{}/{}/{}/GESTION_PAR_ENTREPOT/BON_TRANSPORT?lang=fr&numBonLivraisons={}&token={}",
+                        enc(code),
+                        enc(suffixe),
+                        enc(&p.cle),
+                        enc(&p.numero),
+                        enc(&jeton)
                     ))
                     .await?;
                 if !b.starts_with(b"PK") {
@@ -422,15 +458,33 @@ mod tests {
             {"numeroCommande": "FR26STD0216002", "numBonLivraisons": []}
         ]});
         let v = bons("26662-1", &page);
-        assert_eq!(v.len(), 1);
+        // Une pièce par BL : un BL ajouté plus tard à la commande n'en refait pas entrer un autre.
+        assert_eq!(v.len(), 2);
         assert_eq!(v[0].genre, Genre::Bl);
-        assert_eq!(v[0].numero, "FX2600088048-0216001,FX2600088049-0216001");
-        assert_eq!(v[0].cle, "FR26STD0216001");
-        assert_eq!(
-            v[0].nom_fichier,
-            "BL FX2600088048-0216001 FX2600088049-0216001.xlsx"
-        );
+        assert_eq!(v[0].numero, "FX2600088048-0216001");
+        assert_eq!(v[1].numero, "FX2600088049-0216001");
+        assert_eq!(v[1].cle, "FR26STD0216001");
+        assert_eq!(v[1].nom_fichier, "BL FX2600088049-0216001.xlsx");
         assert_eq!(v[0].date, Some(time::macros::date!(2026 - 11 - 28)));
+    }
+
+    #[test]
+    fn segments_encodes() {
+        assert_eq!(enc("JJASA26FAC0154971"), "JJASA26FAC0154971");
+        assert_eq!(enc("a/b?c&d e"), "a%2Fb%3Fc%26d%20e");
+    }
+
+    #[test]
+    fn date_valide_dans_la_reference() {
+        let r = json!({"numeroCommandeClient": "X2099REA20261128FX"});
+        assert_eq!(
+            date_dans_reference(&r),
+            Some(time::macros::date!(2026 - 11 - 28))
+        );
+        assert_eq!(
+            date_dans_reference(&json!({"numeroCommandeClient": "WEB995989"})),
+            None
+        );
     }
 
     #[test]
