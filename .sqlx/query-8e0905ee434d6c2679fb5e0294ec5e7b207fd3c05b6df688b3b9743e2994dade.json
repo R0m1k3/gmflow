@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update document d set verifie_le = null, verifie_par = null\n           where d.type = 'bl' and d.id in (\n               select j.objet_id::bigint from journal j\n               where j.action = 'verification' and j.objet_type = 'document'\n                 and j.details->>'par' = 'facture'\n                 and (j.details->>'envoi_prevu')::bigint = $1)\n           returning d.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "document",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8e0905ee434d6c2679fb5e0294ec5e7b207fd3c05b6df688b3b9743e2994dade"
+}

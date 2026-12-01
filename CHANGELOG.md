@@ -2,6 +2,12 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.4.0 — 1er décembre 2026
+
+- Valider une facture valide aussi ses BL liés (lus et pas encore validés) : ils passent dans
+  « Export Phénix » sans les ouvrir un par un. Un lien défait à la main ne compte pas. Le journal
+  note « validé avec la facture ». « Annuler » pendant les 10 s remet aussi ces BL à valider.
+
 ## 0.3.1 — 1er décembre 2026
 
 - Lecture des lignes : une quantité imprimée en cartons à côté d'un conditionnement (« Cond. 10 »,

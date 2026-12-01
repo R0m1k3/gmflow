@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update document d set verifie_le = now(), verifie_par = $2\n         where d.type = 'bl' and d.etat = 'lu' and d.verifie_le is null\n           and d.id in (select r.bl_id from rapprochement r\n                        where r.facture_id = $1 and not r.rejete)\n         returning d.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "document",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "f0414a07efaf7bd9e41ae9d2ac2fcbb96ddf332543e72e7f353c453e0aba1fa7"
+}
