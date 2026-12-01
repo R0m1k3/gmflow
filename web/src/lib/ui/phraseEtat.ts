@@ -78,10 +78,12 @@ export function horsFrise(aussi: readonly Phrase[]): Phrase[] {
   return aussi.filter((p) => !DANS_LA_FRISE.includes(p.code));
 }
 
-/** Phrase de la liste « Aussi » : titre et texte à la suite, sans majuscule (sauf sigle : « IBAN »). */
-export function phraseCourte(p: Phrase): string {
-  const t = `${p.titre} ${p.texte}`.replace(/\s+/g, ' ').trim();
-  return /^[A-ZÀ-Ý][a-zà-ÿ’' ]/.test(t) ? t[0].toLowerCase() + t.slice(1) : t;
+/**
+ * Titre de la carte qui réunit la phrase en tête et les autres : « À régler » tant que la pièce
+ * est à contrôler, « À regarder » quand son état passe devant (envoyée, écartée, en lecture…).
+ */
+export function titreCarteEtat(principale: Phrase): string {
+  return HORS_CONTROLE.includes(principale.code) ? 'À regarder' : 'À régler';
 }
 
 const JOUR = 86_400_000;

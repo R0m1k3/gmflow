@@ -743,7 +743,7 @@
     flex-wrap: wrap;
     gap: var(--e3);
     font-size: 15px;
-    color: var(--muted);
+    color: var(--text2);
   }
   .tete p {
     margin: 0;
@@ -785,7 +785,7 @@
     align-items: center;
     gap: var(--e1);
     font-size: 15px;
-    color: var(--muted);
+    color: var(--text2);
   }
   .lien {
     font-size: 16px;
@@ -980,7 +980,7 @@
   .p-nom,
   .p-montant {
     font-size: 17px;
-    font-weight: 500;
+    font-weight: 650;
   }
   .p-nom {
     text-transform: uppercase;
@@ -990,6 +990,7 @@
   .p-montant {
     flex: none;
     white-space: nowrap;
+    font-variant-numeric: tabular-nums;
   }
   .p-b {
     font-size: 15px;
@@ -1001,6 +1002,7 @@
     gap: var(--e2);
     font-size: 15px;
     color: var(--warn);
+    font-weight: 500;
   }
   .p-raison.e {
     color: var(--err);
@@ -1019,6 +1021,7 @@
     gap: var(--e2);
     font-size: 15px;
     color: var(--warn);
+    font-weight: 500;
   }
   .p-alerte.e {
     color: var(--err);
@@ -1072,7 +1075,7 @@
   }
   .groupe h3 span {
     font-weight: 400;
-    color: var(--muted);
+    color: var(--text);
   }
   .mail {
     display: flex;
@@ -1107,7 +1110,7 @@
   }
   .m-nom {
     font-size: 16px;
-    font-weight: 500;
+    font-weight: 650;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

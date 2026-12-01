@@ -462,7 +462,7 @@
   }
   code {
     font-family: var(--mono);
-    font-size: 13px;
+    font-size: 14px;
   }
   @media (max-width: 760px) {
     .parcours {

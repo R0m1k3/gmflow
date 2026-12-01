@@ -243,7 +243,7 @@ kbd {
   border-bottom-width: 2px;
   border-radius: var(--r1);
   background: var(--white);
-  font: 500 12px/16px var(--sans);
+  font: 500 13px/16px var(--sans);
   color: var(--muted);
 }
 .touches {
@@ -665,7 +665,7 @@ input.num {
   border: 1px solid var(--line);
   border-radius: var(--r3);
   padding: var(--e3) 14px;
-  margin-bottom: var(--e3);
+  margin-bottom: var(--e4);
   background: var(--surface);
 }
 .carte-fiche > .titre-carte {
@@ -674,12 +674,12 @@ input.num {
   justify-content: space-between;
   gap: var(--e2);
   margin: 0 0 var(--e2);
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--muted);
+  font-size: 16px;
+  font-weight: 650;
+  color: var(--text);
 }
 .titre-carte .etiquette-carte {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 400;
   color: var(--text2);
   background: var(--sunk);
@@ -769,7 +769,7 @@ input.num {
 }
 .champ-tuile .indice,
 .champ-tuile .doc-petit {
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 400;
   color: var(--muted);
 }
@@ -1058,8 +1058,8 @@ input.num {
   background: var(--sunk);
 }
 .ligne .a {
-  font-size: 16px;
-  font-weight: 600;
+  font-size: 17px;
+  font-weight: 650;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -1070,7 +1070,7 @@ input.num {
   display: flex;
   align-items: center;
   gap: 6px;
-  color: var(--text2);
+  color: var(--text);
   font-size: 15px;
   line-height: 1.45;
   white-space: nowrap;
@@ -1085,8 +1085,8 @@ input.num {
   grid-row: 1;
   grid-column: 2;
   text-align: right;
-  font-size: 16px;
-  font-weight: 600;
+  font-size: 17px;
+  font-weight: 650;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -1094,7 +1094,7 @@ input.num {
   grid-row: 2;
   grid-column: 2;
   text-align: right;
-  color: var(--text2);
+  color: var(--text);
   font-size: 15px;
   line-height: 1.45;
   font-variant-numeric: tabular-nums;
@@ -1348,7 +1348,7 @@ tr.cliquable:hover td {
   gap: 8px 16px;
   padding: 10px var(--e4);
   border-top: 1px solid var(--line);
-  color: var(--muted);
+  color: var(--text2);
   font-size: 14px;
 }
 .liste-f > span {
@@ -1437,19 +1437,19 @@ tr.cliquable:hover td {
   min-width: 0;
 }
 .titre-fiche h1 {
-  font-size: 22px;
+  font-size: 26px;
   line-height: 1.2;
-  font-weight: 500;
+  font-weight: 650;
   min-width: 0;
   overflow-wrap: anywhere;
 }
 .titre-fiche .num {
   flex: none;
   font-size: 15px;
-  color: var(--text2);
+  color: var(--text);
 }
 .meta-fiche {
-  color: var(--text2);
+  color: var(--text);
   font-size: 15px;
   margin-bottom: var(--e4);
 }
@@ -1694,7 +1694,7 @@ tr.cliquable:hover td {
 }
 .barre-action .ensuite {
   flex: 1;
-  color: var(--muted);
+  color: var(--text2);
   font-size: 14px;
   display: block;
   min-width: 0;
@@ -1889,7 +1889,7 @@ dialog.confirmation .dlg-pied {
    Seuils en largeur de fenêtre, barre latérale (232 px) comprise au-dessus de 1024 px. */
 @media (max-width: 1400px) {
   :root {
-    --larg-lateral: 232px;
+    --larg-lateral: 246px; /* « Bons de livraison » entier avec son compteur */
   }
   /* min() : une page peut fixer sa propre largeur de liste (Volets, style en ligne). */
   .volet-liste:not(.choisie) {
@@ -2236,7 +2236,7 @@ dialog.confirmation .dlg-pied {
 }
 .t-th {
   padding: 10px 12px;
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
   color: var(--text2);
   white-space: nowrap;
@@ -2261,11 +2261,12 @@ a.t-th:hover {
 .t-jour {
   grid-column: 1 / -1;
   padding: 6px 12px;
-  background: var(--bg);
+  background: var(--sunk);
   border-bottom: 1px solid var(--line);
   color: var(--text);
-  font-size: 14.5px;
+  font-size: 15px;
   font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 .t-jour .num {
   margin-left: 4px;
@@ -2283,6 +2284,7 @@ a.t-th:hover {
   min-height: 50px;
   color: var(--text2);
   font-size: 15.5px;
+  font-variant-numeric: tabular-nums;
   text-decoration: none;
 }
 .t-lien:hover {
@@ -2295,20 +2297,26 @@ a.t-th:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* trois niveaux : qui (fournisseur) et combien (montant) en 17 px gras, le reste en gris foncé */
 .t-lien > .t-f {
   color: var(--text);
-  font-size: 16px;
-  font-weight: 600;
+  font-size: 17px;
+  font-weight: 650;
 }
+/* les étiquettes passent à la ligne plutôt que d'être coupées (« Remise 56,01 € » entier) */
 .t-lien > .t-etat {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 4px 6px;
+  padding-block: 8px;
+  white-space: normal;
+  overflow: visible;
 }
 .t-lien > .t-m {
   color: var(--text);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
+  font-size: 17px;
+  font-weight: 650;
 }
 .t-case + .t-lien {
   grid-column: 2 / -1;

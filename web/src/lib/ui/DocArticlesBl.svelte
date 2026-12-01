@@ -151,7 +151,7 @@
   }
   .ref {
     display: block;
-    font-size: 13px;
+    font-size: 14px;
   }
   .ecart {
     white-space: nowrap;

@@ -594,9 +594,9 @@
   }
   .sous-titre {
     margin: var(--e3) 0 var(--e1);
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--text2);
+    font-size: 15px;
+    font-weight: 650;
+    color: var(--text);
   }
   a.lib {
     text-decoration: none;
@@ -672,7 +672,8 @@
     font-weight: 600;
   }
   .sous {
-    font-size: 14px;
+    font-size: 15px;
+    color: var(--text2);
   }
   @container chaine (max-width: 360px) {
     .sous {
@@ -688,7 +689,7 @@
     color: var(--warn-ink);
   }
   .etiq-m {
-    font-size: 13px;
+    font-size: 14px;
     color: var(--text2);
     background: var(--sunk);
     border-radius: var(--r-etiq);

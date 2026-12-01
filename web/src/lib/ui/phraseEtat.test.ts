@@ -1,7 +1,7 @@
 // Tests de la phrase d'état : `npm test` (node --test).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { horsFrise, ORDRE, phraseCourte, phraseEcheance, rangerPhrases, type CodePhrase, type Phrase, type TonPhrase } from './phraseEtat.ts';
+import { horsFrise, ORDRE, phraseEcheance, titreCarteEtat, rangerPhrases, type CodePhrase, type Phrase, type TonPhrase } from './phraseEtat.ts';
 
 const p = (code: CodePhrase, ton: TonPhrase = 'attention', id?: string): Phrase => ({ code, ton, titre: `${code}.`, texte: '', id });
 const codes = (l: Phrase[]) => l.map((x) => x.code);
@@ -54,11 +54,11 @@ test('pièce hors contrôle : son état passe devant ses alertes', () => {
   assert.equal(rangerPhrases([p('lecture_incomplete'), p('validee', 'info')]).principale?.code, 'validee');
 });
 
-test('phrase courte de la liste « Aussi »', () => {
-  assert.equal(phraseCourte({ code: 'articles', ton: 'attention', titre: '2 articles en écart avec le BL.', texte: 'PL130 : prix.' }), '2 articles en écart avec le BL. PL130 : prix.');
-  assert.equal(phraseCourte({ code: 'lecture_incomplete', ton: 'attention', titre: 'Lecture incomplète.', texte: 'Pages 4 à 6 non lues.' }), 'lecture incomplète. Pages 4 à 6 non lues.');
-  assert.equal(phraseCourte({ code: 'iban', ton: 'erreur', titre: 'IBAN changé :', texte: 'autre compte.' }), 'IBAN changé : autre compte.');
-  assert.equal(phraseCourte({ code: 'echeance', ton: 'attention', titre: 'À payer demain (28/11).', texte: '' }), 'à payer demain (28/11).');
+test('titre de la carte : à régler tant que la pièce est à contrôler', () => {
+  assert.equal(titreCarteEtat(p('sans_adresse', 'erreur')), 'À régler');
+  assert.equal(titreCarteEtat(p('articles')), 'À régler');
+  assert.equal(titreCarteEtat(p('envoyee', 'ok')), 'À regarder');
+  assert.equal(titreCarteEtat(p('ecartee', 'neutre')), 'À regarder');
 });
 
 test('échéance : 7 jours au plus', () => {

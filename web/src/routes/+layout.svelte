@@ -599,7 +599,7 @@
     border-radius: 50%;
     background: var(--accent-weak);
     color: var(--accent-ink);
-    font-size: 13px;
+    font-size: 14px;
     font-weight: 700;
   }
   .g-titre {
@@ -607,7 +607,7 @@
     align-items: center;
     gap: var(--e2);
     padding: 0 var(--e3) var(--e1);
-    font-size: 13px;
+    font-size: 14px;
     font-weight: 600;
     letter-spacing: 0.02em;
     color: var(--text2);
@@ -666,7 +666,7 @@
     border: 1px solid var(--line);
     background: var(--white);
     color: var(--text);
-    font-size: 13px;
+    font-size: 14px;
     font-weight: 600;
   }
   .lien.cur .compteur {
@@ -717,8 +717,8 @@
   }
   .version {
     padding: var(--e1) var(--e3) 0;
-    font-size: 13px;
-    color: var(--muted);
+    font-size: 14px;
+    color: var(--text2);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -951,7 +951,7 @@
       align-items: center;
       justify-content: center;
       gap: 2px;
-      font-size: 13px;
+      font-size: 14px;
       color: var(--text2);
       text-decoration: none;
     }
@@ -960,7 +960,7 @@
       font-weight: 500;
     }
     .onglets .compteur {
-      font-size: 12px;
+      font-size: 13px;
     }
     .contenu {
       padding-bottom: calc(56px + env(safe-area-inset-bottom));
