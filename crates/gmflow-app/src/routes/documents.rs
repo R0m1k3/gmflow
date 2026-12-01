@@ -1327,8 +1327,8 @@ fn refus(code: Refus, message: &str) -> ErreurApi {
 
 /// « Valider » en un appel : corrections éventuelles, vérification, puis pour une facture ou un
 /// avoir, contrôles, doublon et demande d'envoi à Dext/Yooz, le tout dans une transaction (rien
-/// n'est gardé si l'envoi est refusé). Un BL (ou un autre type) est seulement vérifié. Rend le
-/// document suivant de la file.
+/// n'est gardé si l'envoi est refusé) ; ses BL liés, lus, sont validés avec elle. Un BL (ou un
+/// autre type) est seulement vérifié. Rend le document suivant de la file.
 pub async fn valider(
     acces: Acces,
     State(etat): State<Etat>,
@@ -1486,6 +1486,11 @@ pub async fn valider(
     gmflow_core::rapprochement::recalculer(&etat.pool, id)
         .await
         .map_err(ErreurApi::Interne)?;
+    // Facture validée : ses BL liés le sont avec elle (liens à jour, après le recalcul).
+    if let Some(p) = &prevu {
+        gmflow_core::envoi_prevu::valider_bl_lies(&etat.pool, id, p.id, acces.utilisateur_id)
+            .await?;
+    }
     let suivant = super::a_traiter::suivant(&etat, &acces, f.societe, id, place).await?;
     Ok(Json(Validation {
         id,

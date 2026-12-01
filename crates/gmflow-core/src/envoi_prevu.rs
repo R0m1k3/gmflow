@@ -46,6 +46,42 @@ pub async fn photo_avant(c: &mut PgConnection, document_id: i64) -> sqlx::Result
     .await
 }
 
+/// BL liés à une facture qui vient d'être validée (liens non défaits), lus et pas encore
+/// validés : validés avec elle, au nom de la même personne. Chacun est noté au journal avec
+/// l'envoi prévu, pour que « Annuler » ([`annuler`]) les remette à valider. Rend leurs id.
+pub async fn valider_bl_lies(
+    pool: &PgPool,
+    facture_id: i64,
+    prevu_id: i64,
+    auteur_id: i64,
+) -> sqlx::Result<Vec<i64>> {
+    let mut tx = pool.begin().await?;
+    let ids = sqlx::query_scalar!(
+        "update document d set verifie_le = now(), verifie_par = $2
+         where d.type = 'bl' and d.etat = 'lu' and d.verifie_le is null
+           and d.id in (select r.bl_id from rapprochement r
+                        where r.facture_id = $1 and not r.rejete)
+         returning d.id",
+        facture_id,
+        auteur_id
+    )
+    .fetch_all(&mut *tx)
+    .await?;
+    for id in &ids {
+        journal::ecrire(
+            &mut *tx,
+            Some(auteur_id),
+            "verification",
+            "document",
+            Some(id.to_string()),
+            json!({ "par": "facture", "facture": facture_id, "envoi_prevu": prevu_id }),
+        )
+        .await?;
+    }
+    tx.commit().await?;
+    Ok(ids)
+}
+
 #[derive(Debug, Clone)]
 pub struct Prevu {
     pub id: i64,
@@ -236,6 +272,19 @@ pub async fn annuler(
     )
     .execute(&mut *tx)
     .await?;
+    // BL validés avec la facture (`valider_bl_lies`) : remis à valider.
+    let bl_remis = sqlx::query_scalar!(
+        r#"update document d set verifie_le = null, verifie_par = null
+           where d.type = 'bl' and d.id in (
+               select j.objet_id::bigint from journal j
+               where j.action = 'verification' and j.objet_type = 'document'
+                 and j.details->>'par' = 'facture'
+                 and (j.details->>'envoi_prevu')::bigint = $1)
+           returning d.id"#,
+        prevu_id
+    )
+    .fetch_all(&mut *tx)
+    .await?;
     // Premier IBAN du fournisseur appris par cette validation (`iban::retenir_premier`, dans
     // la même transaction : même `now()` que `cree_le`) : il n'est plus « connu ». Un IBAN
     // appris avant (vérification plus ancienne) ou confirmé par un administrateur reste.
@@ -259,7 +308,7 @@ pub async fn annuler(
         "validation_annulee",
         "document",
         Some(document_id.to_string()),
-        json!({ "envoi_prevu": prevu_id, "ibans_oublies": ibans_oublies }),
+        json!({ "envoi_prevu": prevu_id, "ibans_oublies": ibans_oublies, "bl_remis": bl_remis }),
     )
     .await?;
     tx.commit().await?;

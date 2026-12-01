@@ -535,3 +535,59 @@ async fn origine_et_partie_d_un_pdf_decoupe() {
     assert_eq!(r.json["modifiable"], true, "{}", r.json);
     m.app.fermer().await;
 }
+
+#[tokio::test]
+async fn valider_la_facture_valide_ses_bl_lies() {
+    let m = monde().await;
+    let app = &m.app;
+    let resp = Some(m.c_resp_a.as_str());
+    let f = facture(&m, m.boite_a, m.sa, "F-BL", true).await;
+    let mut bls = Vec::new();
+    for numero in ["BL-A", "BL-B"] {
+        let bl = facture(&m, m.boite_a, m.sa, numero, true).await;
+        sqlx::query("update document set type = 'bl', statut_depot = null where id = $1")
+            .bind(bl)
+            .execute(app.pool())
+            .await
+            .unwrap();
+        bls.push(bl);
+    }
+    // BL-A lié ; BL-B lié puis délié par un humain (lien rejeté) : laissé à valider.
+    sqlx::query(
+        "insert into rapprochement (facture_id, bl_id, methode, rejete)
+         values ($1, $2, 'manuel', false), ($1, $3, 'manuel', true)",
+    )
+    .bind(f)
+    .bind(bls[0])
+    .bind(bls[1])
+    .execute(app.pool())
+    .await
+    .unwrap();
+
+    let r = app
+        .requete(
+            "POST",
+            &format!("/api/documents/{f}/valider"),
+            Some(json!({})),
+            resp,
+        )
+        .await;
+    assert_eq!(r.code, StatusCode::OK, "{}", r.json);
+    assert_eq!(doc(app, bls[0]).await["verifie"], true);
+    assert_eq!(doc(app, bls[1]).await["verifie"], false);
+
+    // « Annuler » : la facture et son BL redeviennent à valider.
+    let lot = r.json["annulation"]["lot"].as_str().unwrap().to_string();
+    let r = app
+        .requete(
+            "POST",
+            "/api/documents/annuler-envoi",
+            Some(json!({ "lot": lot })),
+            resp,
+        )
+        .await;
+    assert_eq!(r.json["annulees"], 1, "{}", r.json);
+    assert_eq!(doc(app, f).await["verifie"], false);
+    assert_eq!(doc(app, bls[0]).await["verifie"], false);
+    m.app.fermer().await;
+}
