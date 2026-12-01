@@ -1,7 +1,7 @@
 // Tests de la phrase d'état : `npm test` (node --test).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ORDRE, phraseCourte, phraseEcheance, rangerPhrases, type CodePhrase, type Phrase, type TonPhrase } from './phraseEtat.ts';
+import { horsFrise, ORDRE, phraseCourte, phraseEcheance, rangerPhrases, type CodePhrase, type Phrase, type TonPhrase } from './phraseEtat.ts';
 
 const p = (code: CodePhrase, ton: TonPhrase = 'attention', id?: string): Phrase => ({ code, ton, titre: `${code}.`, texte: '', id });
 const codes = (l: Phrase[]) => l.map((x) => x.code);
@@ -71,4 +71,12 @@ test('échéance : 7 jours au plus', () => {
   assert.equal(phraseEcheance('2026-12-05', J), null);
   assert.equal(phraseEcheance(null, J), null);
   assert.equal(phraseEcheance('n’importe quoi', J), null);
+});
+
+test('« Aussi » sans ce que la frise montre (BL rattaché, Logiflow), le reste gardé', () => {
+  const r = rangerPhrases([p('controle', 'attention', 'a'), p('logiflow_bl'), p('sans_bl_info', 'info'), p('echeance')]);
+  assert.equal(r.principale?.code, 'controle');
+  assert.deepEqual(codes(horsFrise(r.aussi)), ['echeance']);
+  // seule, la phrase Logiflow reste en tête : horsFrise ne touche qu'à « Aussi »
+  assert.equal(rangerPhrases([p('logiflow_bl')]).principale?.code, 'logiflow_bl');
 });

@@ -70,6 +70,14 @@ export function rangerPhrases(phrases: readonly Phrase[]): PhraseEtat {
   return { principale: gardees[0] ?? null, aussi: gardees.slice(1) };
 }
 
+/** Phrases que la frise du cheminement montre déjà (BL rattaché, livraison dans Logiflow). */
+export const DANS_LA_FRISE: readonly CodePhrase[] = ['sans_bl_info', 'logiflow_bl'];
+
+/** Liste « Aussi » sans ce que la frise montre déjà ; la phrase principale, elle, reste toujours. */
+export function horsFrise(aussi: readonly Phrase[]): Phrase[] {
+  return aussi.filter((p) => !DANS_LA_FRISE.includes(p.code));
+}
+
 /** Phrase de la liste « Aussi » : titre et texte à la suite, sans majuscule (sauf sigle : « IBAN »). */
 export function phraseCourte(p: Phrase): string {
   const t = `${p.titre} ${p.texte}`.replace(/\s+/g, ' ').trim();
