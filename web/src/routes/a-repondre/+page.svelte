@@ -184,8 +184,8 @@
     align-items: center;
     flex-wrap: wrap;
     gap: var(--e2);
-    font-size: 13px;
-    color: var(--muted);
+    font-size: 14px;
+    color: var(--text2);
   }
   .brouillon {
     display: inline-flex;

@@ -89,9 +89,10 @@
     position: relative;
     min-width: 0;
     padding-right: 14px;
-    font-size: 14px;
+    font-size: 15px;
     line-height: 1.35;
-    color: var(--text2);
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
   }
   /* le trait qui relie le rond au suivant */
   .etape::before {
@@ -162,8 +163,9 @@
     background: none;
     padding: 0;
     font: inherit;
-    font-size: 13px;
-    color: var(--muted);
+    font-size: 15px;
+    font-weight: 600;
+    color: var(--text);
     cursor: pointer;
     text-align: left;
     white-space: nowrap;
@@ -189,7 +191,7 @@
   }
   .ici-m {
     flex: none;
-    font-size: 12px;
+    font-size: 13px;
     font-weight: 600;
     color: var(--white);
     background: var(--accent);
@@ -223,6 +225,7 @@
   .l {
     margin-top: 1px;
     overflow-wrap: anywhere;
+    color: var(--text2);
   }
   .alerte .l1 {
     color: var(--warn-ink);
@@ -235,7 +238,7 @@
   }
   .etiq {
     font: inherit;
-    font-size: 13px;
+    font-size: 14px;
     line-height: 1.5;
     border: 0;
     border-radius: var(--r-etiq);
@@ -243,6 +246,8 @@
     background: var(--sunk);
     color: var(--text2);
     white-space: nowrap;
+    /* pas de rétrécissement : une étiquette trop longue pour la ligne passe dessous, entière */
+    flex: none;
     max-width: 100%;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -297,7 +302,7 @@
   }
   @container frise (max-width: 820px) {
     .etape {
-      font-size: 13px;
+      font-size: 14px;
     }
     .l2 {
       display: none;

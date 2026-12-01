@@ -2,6 +2,17 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.4.1 — 1er décembre 2026
+
+- Lecture plus facile dans toute l'application : plus aucun texte sous 14 px (frise, en-têtes de
+  colonnes, barre latérale, onglets du téléphone), moins de gris pâle, montants alignés en colonne.
+- Tableaux : le fournisseur et le montant ressortent en gras, les jours sont mieux séparés, et
+  les étiquettes d'état passent à la ligne au lieu d'être coupées (« Remise 56,01 € » entier).
+- Fiche d'une pièce : quand il y a plusieurs choses à voir, elles sont réunies dans une carte
+  « À régler · N points », une par ligne avec son titre en gras et son bouton à droite (au lieu
+  de « Aussi : … » sous le bandeau).
+- « Bons de livraison » entier dans la barre latérale sur les écrans de 1366 px.
+
 ## 0.4.0 — 1er décembre 2026
 
 - Valider une facture valide aussi ses BL liés (lus et pas encore validés) : ils passent dans

@@ -82,7 +82,7 @@
     type CleChamp
   } from './DocOutils.ts';
   import Etiquette from './Etiquette.svelte';
-  import { horsFrise, jourParis, phraseCourte, phraseEcheance, rangerPhrases, type CodePhrase, type Phrase, type TonPhrase } from './phraseEtat.ts';
+  import { horsFrise, jourParis, phraseEcheance, rangerPhrases, titreCarteEtat, type CodePhrase, type Phrase, type TonPhrase } from './phraseEtat.ts';
   import Icone from './Icone.svelte';
   import Kbd from './Kbd.svelte';
   import Montant, { formatMontant } from './Montant.svelte';
@@ -1328,38 +1328,47 @@
         {/snippet}
         {#if phraseEtat.principale}
           {@const p = phraseEtat.principale}
-          <Bandeau ton={p.ton} titre={p.titre}>
-            {p.texte}
-            {#if p.code === 'attente'}
-              {#if d.attente?.dernier_essai}<span class="dernier-essai">Dernier essai : {phrase(d.attente.dernier_essai)}</span>{/if}
-              <span class="dernier-essai">La fiche se met à jour toute seule.</span>
-            {:else if p.code === 'decoupe'}
-              {#each d.parties as partie, i (partie.id)}{i > 0 ? ', ' : ' '}<a href="/documents/{partie.id}">{pagesPartie(partie)}</a>{/each}.
-            {:else if p.code === 'societe'}
-              Choisissez la bonne société, ou écartez la pièce si elle n’est pas pour vous.
-              <span class="choix-societe">
-                {#each societe.liste as s (s.id)}
-                  <button
-                    type="button"
-                    class="btn sm"
-                    class:principal={choix.societe === String(s.id)}
-                    aria-pressed={choix.societe === String(s.id)}
-                    disabled={!editable}
-                    onclick={() => (choix.societe = String(s.id))}>{nomCourtSociete(s.raison_sociale)}</button
-                  >
-                {/each}
-                <button type="button" class="btn sm danger" disabled={!editable} onclick={() => (dlgEcarterSociete = true)}>Écarter</button>
-              </span>
-            {/if}
-            {#snippet action()}{@render actionPhrase(p)}{/snippet}
-          </Bandeau>
           {@const aussi = avecChaine ? horsFrise(phraseEtat.aussi) : phraseEtat.aussi}
+          {#snippet enTete(doc: FicheDocument)}
+            <Bandeau ton={p.ton} titre={p.titre}>
+              {p.texte}
+              {#if p.code === 'attente'}
+                {#if doc.attente?.dernier_essai}<span class="dernier-essai">Dernier essai : {phrase(doc.attente.dernier_essai)}</span>{/if}
+                <span class="dernier-essai">La fiche se met à jour toute seule.</span>
+              {:else if p.code === 'decoupe'}
+                {#each doc.parties as partie, i (partie.id)}{i > 0 ? ', ' : ' '}<a href="/documents/{partie.id}">{pagesPartie(partie)}</a>{/each}.
+              {:else if p.code === 'societe'}
+                Choisissez la bonne société, ou écartez la pièce si elle n’est pas pour vous.
+                <span class="choix-societe">
+                  {#each societe.liste as s (s.id)}
+                    <button
+                      type="button"
+                      class="btn sm"
+                      class:principal={choix.societe === String(s.id)}
+                      aria-pressed={choix.societe === String(s.id)}
+                      disabled={!editable}
+                      onclick={() => (choix.societe = String(s.id))}>{nomCourtSociete(s.raison_sociale)}</button
+                    >
+                  {/each}
+                  <button type="button" class="btn sm danger" disabled={!editable} onclick={() => (dlgEcarterSociete = true)}>Écarter</button>
+                </span>
+              {/if}
+              {#snippet action()}{@render actionPhrase(p)}{/snippet}
+            </Bandeau>
+          {/snippet}
+          <!-- Plusieurs phrases : une carte « À régler · N points », la phrase en tête puis une ligne par point. -->
           {#if aussi.length}
-            <ul class="aussi">
-              {#each aussi as a (a.code + (a.id ?? ''))}
-                <li>Aussi : {phraseCourte(a)} {@render actionPhrase(a)}</li>
-              {/each}
-            </ul>
+            <section class="regler" aria-labelledby="regler-titre">
+              <h2 class="regler-t" id="regler-titre">{titreCarteEtat(p)} <span>{aussi.length + 1} points</span></h2>
+              {@render enTete(d)}
+              <ul class="aussi">
+                {#each aussi as a (a.code + (a.id ?? ''))}
+                  <li class="ton-{a.ton}"><span class="aussi-txt"><b>{a.titre}</b> {a.texte}</span>{@render actionPhrase(a)}</li>
+                {/each}
+              </ul>
+            </section>
+          {:else}
+            {@render enTete(d)}
           {/if}
         {/if}
         {#if !phrasesEtat.some((p) => p.code === 'societe') && change('societe') && lu.societe === '' && choix.societe !== '' && d.etat === 'lu' && !fige}
@@ -1859,19 +1868,73 @@
     gap: var(--e2) var(--e4);
     font-size: 15px;
   }
-  /* Sous la phrase d'état : les autres alertes, une par ligne. */
-  .aussi {
-    margin: calc(-1 * var(--e4) + 8px) 0 var(--e4);
-    padding-left: 44px;
-    color: var(--text2);
-    font-size: 15px;
+  /* Plusieurs phrases d'état : une carte titrée, la phrase en tête (bandeau) puis un point par ligne. */
+  .regler {
+    flex: none;
+    margin: 0 0 var(--e5);
+    border: 1px solid var(--line);
+    border-radius: var(--r-carte);
+    background: var(--white);
+    overflow: hidden;
   }
-  .aussi li + li {
-    margin-top: 4px;
+  .regler-t {
+    display: flex;
+    align-items: baseline;
+    gap: var(--e2);
+    margin: 0;
+    padding: 14px 18px 10px;
+    font-size: 16px;
+    font-weight: 650;
+  }
+  .regler-t span {
+    color: var(--text2);
+    font-weight: 500;
+  }
+  .regler > :global(.bandeau) {
+    margin: 0;
+    border-radius: 0;
+    padding: 12px 18px;
+  }
+  .aussi {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    font-size: 15.5px;
+  }
+  .aussi li {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    padding: 11px 18px;
+    border-top: 1px solid var(--line-faint);
+    line-height: 1.4;
+  }
+  /* pastille du ton : ambre à vérifier, rouge bloquant, gris pour le reste */
+  .aussi li::before {
+    content: '';
+    flex: none;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--champ);
+    transform: translateY(-2px);
+  }
+  .aussi li.ton-attention::before {
+    background: var(--warn-line);
+  }
+  .aussi li.ton-erreur::before {
+    background: var(--err);
+  }
+  .aussi-txt {
+    flex: 1;
+    min-width: 0;
+  }
+  .aussi b {
+    font-weight: 650;
   }
   .aussi .btn {
-    margin-left: 4px;
-    vertical-align: baseline;
+    flex: none;
+    margin: -6px 0;
   }
   .dernier-essai {
     display: block;

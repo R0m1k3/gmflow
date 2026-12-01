@@ -342,8 +342,8 @@
     display: flex;
     align-items: center;
     gap: var(--e2);
-    font-size: 13px;
-    color: var(--muted);
+    font-size: 14px;
+    color: var(--text2);
   }
   .ligne.pub .de {
     font-weight: 400;

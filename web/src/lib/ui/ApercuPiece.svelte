@@ -175,7 +175,7 @@
     border-radius: 4px 4px 0 0;
     background: var(--pane);
     color: var(--text2);
-    font-size: 12px;
+    font-size: 14px;
     white-space: nowrap;
   }
   .feuilles button[aria-selected='true'] {
@@ -192,7 +192,7 @@
   }
   table {
     border-collapse: collapse;
-    font-size: 12px;
+    font-size: 14px;
   }
   td,
   th {
