@@ -7,17 +7,18 @@
 </script>
 
 <script lang="ts">
-  // Chaîne de la fiche document (proposition C « Récit ») : commande → BL → facture → Phénix /
-  // Dext → Logiflow, un point d'état par maillon et les montants dans une même colonne à droite.
-  // Un clic sur un maillon le déplie juste dessous (rien ne se referme : `ouverts` est un Set de
-  // clés) ; le maillon de la pièce affichée est toujours déplié et porte ses champs de montants
-  // (snippet `montantsPiece` de DocFiche) et, sur une facture, l'addition face à ses BL.
+  // Détail du cheminement, dans la colonne de la fiche document : une carte par case de la frise
+  // (DocFrise, en haut de la pièce), dans le même ordre (BL, Logiflow, facture, Dext / Yooz ;
+  // avoir : facture d'origine, avoir, envoi), `data-carte` = clé de la case. Dans une carte, un
+  // clic sur une pièce liée la déplie juste dessous (rien ne se referme : `ouverts` est un Set de
+  // clés) ; la pièce affichée porte ses champs de montants (snippet `montantsPiece` de DocFiche)
+  // et, sur une facture, l'addition face à ses BL.
   // Lier (L pour le premier candidat), délier, « Pas de correspondance attendue » : endpoints de
   // rapprochement existants.
   import type { Snippet } from 'svelte';
   import { api, message } from '#lib/api.ts';
   import { raccourcis } from '#lib/clavier.ts';
-  import { libelleMethode, titreEnvoi } from '#lib/libelles.ts';
+  import { libelleMethode, libelleStatutEnvoi, nomOutil, titreEnvoi } from '#lib/libelles.ts';
   import { additionRapprochement, type Addition } from './addition.ts';
   import { dateFr, jourHeure, phraseEcartLigne, texteRemise, typeNumero } from './DocOutils.ts';
   import Icone from './Icone.svelte';
@@ -33,9 +34,6 @@
     onchange,
     onerreur,
     lu,
-    resumes,
-    points,
-    onphenix,
     montantsPiece,
     envoi,
     logiflow
@@ -45,7 +43,7 @@
     rap: DetailRapprochement | null;
     /** BL : chacune de ses factures liées (absente : en cours de lecture) ; vide sur une facture. */
     factures: Map<number, FactureLiee>;
-    /** Maillons dépliés : `bl-<id>`, `facture-<id>`, `envoi`, `logiflow`, `candidats`. */
+    /** Pièces liées dépliées : `bl-<id>`, `facture-<id>`, `candidats`. */
     ouverts: Set<string>;
     /** Raccourci L posé (fiche affichée). */
     actif?: boolean;
@@ -53,20 +51,15 @@
     onerreur: (m: string) => void;
     /** HT lu (celui du serveur) ; `corrige` : l'utilisateur l'a changé dans la fiche. */
     lu: { ht: number | null; corrige: boolean };
-    resumes: { phenix: string; envoi: string; logiflow: string };
-    points: { envoi: PointChaine; logiflow: PointChaine };
-    /** Clic sur Phénix : la fiche défile jusqu'à la carte Export Phénix. */
-    onphenix: () => void;
     montantsPiece: Snippet;
-    /** Contenu du maillon Dext/Yooz (absent : pas de maillon). */
+    /** Contenu de la carte Dext/Yooz d'une facture ou d'un avoir (absent : pas de carte). */
     envoi?: Snippet;
-    /** Contenu du maillon Logiflow (absent : pas de maillon). */
+    /** Contenu de la carte Logiflow : livraison du BL, report de la facture (absent : pas de carte). */
     logiflow?: Snippet;
   } = $props();
 
   let facture = $derived(d.type === 'facture');
   let bl = $derived(d.type === 'bl');
-  let courantValide = $derived(!!(d.verifie_le || d.valide_le));
 
   // ---------- Lier, délier, ignorer (repris de l'ancien DocRapprochement) ----------
   let occupe = $state<number | 'ignore' | null>(null);
@@ -150,6 +143,19 @@
     if (!f?.fiche || !a) return 'creux';
     if (a.causes.length || a.verdict === 'article' || a.verdict === 'reste') return 'alerte';
     return f.fiche.statut_depot === 'depose' ? 'ok' : 'creux';
+  }
+  /** BL : outil d'envoi de ses factures. */
+  let outilFactures = $derived([...factures.values()].find((f) => f.fiche)?.fiche?.societe_outil_depot ?? d.societe_outil_depot);
+  /** Carte Dext/Yooz d'un BL : où en est l'envoi de chacune de ses factures. */
+  function envoiFacture(f: FicheDocument): string {
+    const s = f.statut_depot;
+    if (s === 'depose') {
+      const q = f.envois.find((e) => e.etat === 'envoye')?.quand;
+      return q ? `envoyée le ${jourHeure(q)}` : 'envoyée';
+    }
+    if (s === 'erreur' || s === 'en_envoi' || s === 'doublon') return libelleStatutEnvoi(s, f.societe_outil_depot).toLowerCase();
+    if (f.etat === 'ignore') return 'écartée, pas envoyée';
+    return f.valide_le ? 'envoi demandé' : 'pas encore envoyée : elle part quand elle est validée';
   }
   function etatFacture(f: FicheDocument): string {
     if (f.statut_depot === 'depose') return 'envoyée';
@@ -245,11 +251,9 @@
 
 {#snippet maillonCourant()}
   <li class="maillon courant" data-maillon="courant">
-    <div class="tete-m">
-      {@render point(courantValide ? 'ok' : 'alerte')}
+    <div class="tete-m sans-pt">
       <span class="quoi">
         <b>{typeNumero(d.type, d.numero)}</b>
-        <span class="etiq-m">{bl ? 'ce BL' : 'cette pièce'}</span>
         <span class="sous t2">
           {[d.date_document ? dateFr(d.date_document, true) : '', bl && rap?.lignes.length ? `${rap.lignes.length} article${rap.lignes.length > 1 ? 's' : ''}` : '', d.date_echeance ? `échéance ${dateFr(d.date_echeance, true)}` : '']
             .filter(Boolean)
@@ -274,14 +278,12 @@
 <!-- BL lié à la facture affichée (`lien`), ou autre BL de la facture d'un BL (« même facture », sans Délier) -->
 {#snippet maillonBl(b: DocRap, lien: { id: number; methode: string; auteur: string | null; logiflow?: LivraisonLogiflow | null } | null)}
   {@const k = `bl-${b.id}`}
-  {@const lf = lien && facture && d.logiflow_configure ? etatLogiflow(lien.logiflow ?? null) : null}
   <li class="maillon" data-maillon={k}>
     <button type="button" class="tete-m clic" aria-expanded={ouverts.has(k)} onclick={() => plier(k)}>
-      {@render point(lf && !lf.ok ? 'alerte' : 'ok')}
+      {@render point('ok')}
       <span class="quoi">
         <b class="lib">{typeNumero('bl', b.numero)}</b>
         {#if !lien}<span class="etiq-m">même facture</span>{/if}
-        {#if lf}<span class="etiq-m" class:e-ok={lf.ok} class:e-w={!lf.ok} data-logiflow={lf.ok ? 'reconnu' : 'absent'}>{lf.etiquette}</span>{/if}
         <span class="sous t2">{[b.date_document ? dateFr(b.date_document, true) : '', lien ? libelleMethode(lien.methode) + (lien.methode === 'manuel' && lien.auteur ? ` (${lien.auteur})` : '') : ''].filter(Boolean).join(' · ')}</span>
       </span>
       {@render montantCol(b.montant_ht)}
@@ -292,7 +294,6 @@
           <dt>N°</dt><dd class="num">{b.numero ?? b.nom_fichier}</dd>
           <dt>Date</dt><dd class="num">{b.date_document ? dateFr(b.date_document) : '—'}</dd>
           <dt>Total HT</dt><dd class="num">{formatMontant(b.montant_ht)}</dd>
-          {#if lf}<dt>Logiflow</dt><dd>{lf.detail}</dd>{/if}
         </dl>
         <div class="actions-m">
           <a class="btn sm" href="/bl?doc={b.id}"><Icone nom="ouvrir" />Ouvrir le BL</a>
@@ -351,136 +352,239 @@
   {/if}
 {/snippet}
 
-<ol class="chaine" aria-label="Chaîne de la pièce">
-  {#if d.numero_commande}
-    <li class="maillon">
-      <div class="tete-m">
-        {@render point('creux')}
-        <span class="quoi">
-          <b>Commande {d.numero_commande}</b>
-          {#if lfCommande}
-            {@const lf = etatLogiflow(lfCommande.livraison)}
-            <span class="etiq-m" class:e-ok={lf.ok} class:e-w={!lf.ok} data-logiflow={lf.ok ? 'reconnu' : 'absent'}>{lf.etiquette}</span>
-            <span class="sous t2">Cherchée comme n° de BL dans Logiflow. {lf.detail}</span>
-          {/if}
-        </span>
-        <span class="mt"></span>
-      </div>
-    </li>
-  {/if}
-
+<!-- Une carte par case de la frise (DocFrise), dans le même ordre ; `data-carte` = clé de la case. -->
+<div class="chaine">
   {#if bl}
-    {@render maillonCourant()}
-    {#each memeFacture as b (b.id)}{@render maillonBl(b, null)}{/each}
-    {@render groupeBl()}
-    {#if rap}
-      {#each rap.liens as l (l.id)}
-        {@const k = `facture-${l.autre.id}`}
-        {@const f = factures.get(l.autre.id)}
-        {@const a = f ? additionFacture(f) : null}
-        <li class="maillon" data-maillon={k}>
-          <button type="button" class="tete-m clic" aria-expanded={ouverts.has(k)} onclick={() => plier(k)}>
-            {@render point(pointFacture(f, a))}
-            <span class="quoi">
-              <b class="lib">{typeNumero(l.autre.type, l.autre.numero)}</b>
-              <span class="sous t2">
-                {#if !f}…{:else}{[l.autre.date_document ? dateFr(l.autre.date_document, true) : '', f.fiche ? etatFacture(f.fiche) : '', a ? verdictCourt(a) : ''].filter(Boolean).join(' · ')}{/if}
-              </span>
-            </span>
-            {@render montantCol(f?.fiche ? f.fiche.montant_ht : l.autre.montant_ht)}
-          </button>
-          {#if ouverts.has(k)}
-            <div class="depli">
-              {#if !f}
-                <p class="t2 petit note">Lecture de la facture…</p>
-              {:else if a && f.fiche && f.rap}
-                {@render additionVue(a, f.rap, false)}
-                <p class="t2 petit note">
-                  {[f.fiche.montant_tva !== null ? `TVA ${formatMontant(f.fiche.montant_tva)}` : '', f.fiche.montant_ttc !== null ? `TTC ${formatMontant(f.fiche.montant_ttc)}` : '', f.fiche.date_echeance ? `échéance ${dateFr(f.fiche.date_echeance)}` : '', etatFacture(f.fiche)]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </p>
-              {:else}
-                <p class="t2 petit note">Détail indisponible.</p>
-                <dl class="paires">
-                  <dt>N°</dt><dd class="num">{l.autre.numero ?? l.autre.nom_fichier}</dd>
-                  <dt>Date</dt><dd class="num">{l.autre.date_document ? dateFr(l.autre.date_document) : '—'}</dd>
-                  <dt>Total HT</dt><dd class="num">{formatMontant(l.autre.montant_ht)}</dd>
-                </dl>
-              {/if}
-              <div class="actions-m">
-                <a class="btn sm" href="/factures?doc={l.autre.id}"><Icone nom="ouvrir" />Ouvrir la facture</a>
-                <button type="button" class="btn sm fantome" class:en-cours={occupe === l.id} disabled={occupe !== null} onclick={() => delier(l.id, l.autre)}>Délier</button>
-              </div>
-            </div>
-          {/if}
-        </li>
-      {:else}
-        <li class="maillon sans-facture">
-          <div class="tete-m">
-            {@render point('creux')}
-            <span class="quoi t2">{rap.ignore ? 'Pas de facture attendue' : 'Pas encore de facture'}</span>
-            <span class="mt"></span>
-          </div>
-        </li>
-      {/each}
+    <section class="carte-fiche carte-ch ici" data-carte="bl">
+      <h3 class="titre-carte">{memeFacture.length ? `Ce BL et les autres BL de la facture` : 'Ce BL'}</h3>
+      <ul class="rangs">
+        {@render maillonCourant()}
+        {#each memeFacture as b (b.id)}{@render maillonBl(b, null)}{/each}
+      </ul>
+    </section>
+    {#if logiflow}
+      <section class="carte-fiche carte-ch" data-carte="logiflow">
+        <h3 class="titre-carte">Logiflow</h3>
+        {@render logiflow()}
+      </section>
     {/if}
-    <li class="maillon">
-      <button type="button" class="tete-m clic" onclick={onphenix}>
-        {@render point('creux')}
-        <span class="quoi"><b class="lib">Phénix</b>{#if resumes.phenix}<span class="sous t2">{resumes.phenix}</span>{/if}</span>
-        <span class="mt"></span>
-      </button>
-    </li>
+    {#if rap}
+      <section class="carte-fiche carte-ch" data-carte="facture">
+        <h3 class="titre-carte">{rap.liens.length > 1 ? 'Factures' : 'Facture'}</h3>
+        <ul class="rangs">
+          {#each rap.liens as l (l.id)}
+            {@const k = `facture-${l.autre.id}`}
+            {@const f = factures.get(l.autre.id)}
+            {@const a = f ? additionFacture(f) : null}
+            <li class="maillon" data-maillon={k}>
+              <button type="button" class="tete-m clic" aria-expanded={ouverts.has(k)} onclick={() => plier(k)}>
+                {@render point(pointFacture(f, a))}
+                <span class="quoi">
+                  <b class="lib">{typeNumero(l.autre.type, l.autre.numero)}</b>
+                  <span class="sous t2">
+                    {#if !f}…{:else}{[l.autre.date_document ? dateFr(l.autre.date_document, true) : '', f.fiche ? etatFacture(f.fiche) : '', a ? verdictCourt(a) : ''].filter(Boolean).join(' · ')}{/if}
+                  </span>
+                </span>
+                {@render montantCol(f?.fiche ? f.fiche.montant_ht : l.autre.montant_ht)}
+              </button>
+              {#if ouverts.has(k)}
+                <div class="depli">
+                  {#if !f}
+                    <p class="t2 petit note">Lecture de la facture…</p>
+                  {:else if a && f.fiche && f.rap}
+                    {@render additionVue(a, f.rap, false)}
+                    <p class="t2 petit note">
+                      {[f.fiche.montant_tva !== null ? `TVA ${formatMontant(f.fiche.montant_tva)}` : '', f.fiche.montant_ttc !== null ? `TTC ${formatMontant(f.fiche.montant_ttc)}` : '', f.fiche.date_echeance ? `échéance ${dateFr(f.fiche.date_echeance)}` : '', etatFacture(f.fiche)]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </p>
+                  {:else}
+                    <p class="t2 petit note">Détail indisponible.</p>
+                    <dl class="paires">
+                      <dt>N°</dt><dd class="num">{l.autre.numero ?? l.autre.nom_fichier}</dd>
+                      <dt>Date</dt><dd class="num">{l.autre.date_document ? dateFr(l.autre.date_document) : '—'}</dd>
+                      <dt>Total HT</dt><dd class="num">{formatMontant(l.autre.montant_ht)}</dd>
+                    </dl>
+                  {/if}
+                  <div class="actions-m">
+                    <a class="btn sm" href="/factures?doc={l.autre.id}"><Icone nom="ouvrir" />Ouvrir la facture</a>
+                    <button type="button" class="btn sm fantome" class:en-cours={occupe === l.id} disabled={occupe !== null} onclick={() => delier(l.id, l.autre)}>Délier</button>
+                  </div>
+                </div>
+              {/if}
+            </li>
+          {:else}
+            <li class="maillon sans-facture">
+              <div class="tete-m">
+                {@render point('creux')}
+                <span class="quoi t2">{rap.ignore ? 'Pas de facture attendue' : 'Pas encore de facture'}</span>
+                <span class="mt"></span>
+              </div>
+            </li>
+          {/each}
+          {@render groupeBl()}
+        </ul>
+      </section>
+      {#if rap.liens.length}
+        <section class="carte-fiche carte-ch" data-carte="envoi">
+          <h3 class="titre-carte">{titreEnvoi(outilFactures)}</h3>
+          <ul class="rangs">
+            {#each rap.liens as l (l.id)}
+              {@const f = factures.get(l.autre.id)?.fiche}
+              <li class="maillon">
+                <div class="tete-m">
+                  {@render point(f?.statut_depot === 'depose' ? 'ok' : f?.statut_depot === 'erreur' || f?.statut_depot === 'doublon' ? 'alerte' : 'creux')}
+                  <span class="quoi">
+                    <a class="lib" href="/factures?doc={l.autre.id}">{typeNumero(l.autre.type, l.autre.numero)}</a>
+                    <span class="sous t2">{f ? envoiFacture(f) : '…'}</span>
+                  </span>
+                  <span class="mt"></span>
+                </div>
+              </li>
+            {/each}
+          </ul>
+        </section>
+      {/if}
+    {/if}
   {:else}
     {#if facture && rap}
-      {#each rap.liens as l (l.id)}{@render maillonBl(l.autre, l)}{/each}
-      {#each lfCites as n (n.numero)}
-        {@const lf = etatLogiflow(n.livraison)}
-        <li class="maillon" data-maillon="cite-{n.numero}">
-          <div class="tete-m">
-            {@render point(lf.ok ? 'ok' : 'alerte')}
-            <span class="quoi">
-              <b class="lib">BL {n.numero}</b>
-              <span class="etiq-m">cité, pas reçu</span>
-              <span class="etiq-m" class:e-ok={lf.ok} class:e-w={!lf.ok} data-logiflow={lf.ok ? 'reconnu' : 'absent'}>{lf.etiquette}</span>
-              <span class="sous t2">{lf.detail}</span>
-            </span>
-            {@render montantCol(n.livraison.montant_bl)}
-          </div>
-        </li>
-      {/each}
-      {@render groupeBl()}
+      <section class="carte-fiche carte-ch" data-carte="bl">
+        <h3 class="titre-carte">{rap.liens.length > 1 ? `BL de la facture` : 'BL'}</h3>
+        <ul class="rangs">
+          {#each rap.liens as l (l.id)}{@render maillonBl(l.autre, l)}{/each}
+          {#each lfCites as n (n.numero)}
+            {@const lf = etatLogiflow(n.livraison)}
+            <li class="maillon" data-maillon="cite-{n.numero}">
+              <div class="tete-m">
+                {@render point(lf.ok ? 'ok' : 'alerte')}
+                <span class="quoi">
+                  <b>BL {n.numero}</b>
+                  <span class="etiq-m">cité, pas reçu</span>
+                  <span class="etiq-m" class:e-ok={lf.ok} class:e-w={!lf.ok} data-logiflow={lf.ok ? 'reconnu' : 'absent'}>{lf.etiquette}</span>
+                </span>
+                {@render montantCol(n.livraison.montant_bl)}
+              </div>
+            </li>
+          {/each}
+          {@render groupeBl()}
+        </ul>
+      </section>
+      {#if d.logiflow_configure || logiflow}
+        <section class="carte-fiche carte-ch" data-carte="logiflow">
+          <h3 class="titre-carte">Logiflow</h3>
+          {#if d.logiflow_configure}
+            <ul class="rangs">
+              {#if lfCommande}
+                {@const lf = etatLogiflow(lfCommande.livraison)}
+                <li class="maillon">
+                  <div class="tete-m">
+                    {@render point(lf.ok ? 'ok' : 'alerte')}
+                    <span class="quoi">
+                      <b>Commande {lfCommande.numero}</b>
+                      <span class="etiq-m" class:e-ok={lf.ok} class:e-w={!lf.ok} data-logiflow={lf.ok ? 'reconnu' : 'absent'}>{lf.etiquette}</span>
+                      <span class="sous t2">Cherchée comme n° de BL. {lf.detail}</span>
+                    </span>
+                    <span class="mt"></span>
+                  </div>
+                </li>
+              {/if}
+              {#each rap.liens as l (l.id)}
+                {@const lf = etatLogiflow(l.logiflow ?? null)}
+                <li class="maillon">
+                  <div class="tete-m">
+                    {@render point(lf.ok ? 'ok' : 'alerte')}
+                    <span class="quoi">
+                      <b>{typeNumero('bl', l.autre.numero)}</b>
+                      <span class="etiq-m" class:e-ok={lf.ok} class:e-w={!lf.ok}>{lf.etiquette}</span>
+                      <span class="sous t2">{lf.detail}</span>
+                    </span>
+                    <span class="mt"></span>
+                  </div>
+                </li>
+              {/each}
+              {#each lfCites as n (n.numero)}
+                {@const lf = etatLogiflow(n.livraison)}
+                <li class="maillon">
+                  <div class="tete-m">
+                    {@render point(lf.ok ? 'ok' : 'alerte')}
+                    <span class="quoi">
+                      <b>BL {n.numero}</b>
+                      <span class="etiq-m" class:e-ok={lf.ok} class:e-w={!lf.ok}>{lf.etiquette}</span>
+                      <span class="sous t2">{lf.detail}</span>
+                    </span>
+                    <span class="mt"></span>
+                  </div>
+                </li>
+              {/each}
+              {#if !lfCommande && !rap.liens.length && !lfCites.length}
+                <li class="pied"><p class="t2 petit">Aucun n° de BL ni de commande à chercher dans Logiflow.</p></li>
+              {/if}
+            </ul>
+          {/if}
+          {#if logiflow}
+            <h4 class="sous-titre">Report de la facture</h4>
+            {@render logiflow()}
+          {:else if d.logiflow_configure}
+            <p class="t2 petit note">La facture sera reportée dans Logiflow après son envoi à {nomOutil(d.societe_outil_depot)}.</p>
+          {/if}
+        </section>
+      {/if}
+    {:else if rap}
+      <section class="carte-fiche carte-ch" data-carte="facture">
+        <h3 class="titre-carte">Facture d’origine</h3>
+        <ul class="rangs">
+          {#each rap.liens as l (l.id)}
+            <li class="maillon">
+              <div class="tete-m">
+                {@render point('ok')}
+                <span class="quoi">
+                  <a class="lib" href="/factures?doc={l.autre.id}">{typeNumero(l.autre.type, l.autre.numero)}</a>
+                  <span class="sous t2">{[l.autre.date_document ? dateFr(l.autre.date_document, true) : '', libelleMethode(l.methode)].filter(Boolean).join(' · ')}</span>
+                </span>
+                {@render montantCol(l.autre.montant_ht)}
+              </div>
+            </li>
+          {/each}
+          {@render groupeBl()}
+        </ul>
+      </section>
     {/if}
-    {@render maillonCourant()}
+    <section class="carte-fiche carte-ch ici" data-carte={d.type ?? 'facture'}>
+      <h3 class="titre-carte">{facture ? 'Cette facture' : d.type === 'avoir' ? 'Cet avoir' : 'Cette pièce'}</h3>
+      <ul class="rangs">{@render maillonCourant()}</ul>
+    </section>
+    {#if envoi}
+      <section class="carte-fiche carte-ch" data-carte="envoi">
+        <h3 class="titre-carte">{titreEnvoi(d.societe_outil_depot)}</h3>
+        {@render envoi()}
+      </section>
+    {/if}
   {/if}
-
-  {#if envoi}
-    <li class="maillon" data-maillon="envoi">
-      <button type="button" class="tete-m clic" aria-expanded={ouverts.has('envoi')} onclick={() => plier('envoi')}>
-        {@render point(points.envoi)}
-        <span class="quoi"><b class="lib">{titreEnvoi(d.societe_outil_depot)}</b><span class="sous t2">{resumes.envoi}</span></span>
-        <span class="mt"></span>
-      </button>
-      {#if ouverts.has('envoi')}<div class="depli">{@render envoi()}</div>{/if}
-    </li>
-  {/if}
-  {#if logiflow}
-    <li class="maillon" data-maillon="logiflow">
-      <button type="button" class="tete-m clic" aria-expanded={ouverts.has('logiflow')} onclick={() => plier('logiflow')}>
-        {@render point(points.logiflow)}
-        <span class="quoi"><b class="lib">Logiflow</b><span class="sous t2">{resumes.logiflow}</span></span>
-        <span class="mt"></span>
-      </button>
-      {#if ouverts.has('logiflow')}<div class="depli">{@render logiflow()}</div>{/if}
-    </li>
-  {/if}
-</ol>
+</div>
 
 <style>
   .chaine {
     container: chaine / inline-size;
-    position: relative;
+    display: flex;
+    flex-direction: column;
+  }
+  /* carte de la pièce affichée : filet vert, comme sa case « ici » dans la frise */
+  .carte-ch.ici {
+    border-color: var(--accent);
+    box-shadow: inset 3px 0 0 var(--accent);
+  }
+  .carte-ch {
+    scroll-margin-top: var(--e3);
+  }
+  .carte-ch:global(.signalee) {
+    animation: signal 1.2s ease-out;
+  }
+  @keyframes signal {
+    from {
+      background: var(--accent-clair);
+    }
+  }
+  .rangs {
     list-style: none;
     margin: 0;
     padding: 0;
@@ -488,15 +592,20 @@
     flex-direction: column;
     gap: 2px;
   }
-  /* filet vertical qui relie les points */
-  .chaine::before {
-    content: '';
-    position: absolute;
-    left: 8px;
-    top: 14px;
-    bottom: 14px;
-    width: 2px;
-    background: #d5dbd7;
+  .sous-titre {
+    margin: var(--e3) 0 var(--e1);
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--text2);
+  }
+  a.lib {
+    text-decoration: none;
+  }
+  a.lib:hover {
+    text-decoration: underline;
+  }
+  .tete-m.sans-pt {
+    grid-template-columns: minmax(0, 1fr) 7rem;
   }
   .maillon {
     position: relative;
@@ -540,7 +649,6 @@
     margin: 5px 0 0 4px;
     border-radius: 50%;
     box-sizing: border-box;
-    box-shadow: 0 0 0 3px var(--white);
   }
   .pt.ok {
     background: var(--accent);
@@ -593,22 +701,12 @@
     font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
-  /* pièce affichée : toujours dépliée, sur fond vert clair */
-  .courant {
-    background: var(--accent-clair);
-    border-radius: var(--r2);
-    margin: 2px -8px;
-    padding: 0 8px 8px;
-  }
-  .courant .pt {
-    box-shadow: 0 0 0 3px var(--accent-clair);
-  }
-  .courant .etiq-m {
-    background: var(--white);
-  }
   .depli {
     margin: 0 0 var(--e2) 28px;
     font-size: 15px;
+  }
+  .courant-depli {
+    margin-left: 0;
   }
   .depli:not(.courant-depli) {
     border: 1.5px solid var(--accent);

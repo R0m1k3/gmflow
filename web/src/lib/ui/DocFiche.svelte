@@ -60,7 +60,9 @@
   import DocArticlesBl from './DocArticlesBl.svelte';
   import LignesEdition from './LignesEdition.svelte';
   import NotesInternes from './NotesInternes.svelte';
-  import DocChaine, { type FactureLiee, type PointChaine } from './DocChaine.svelte';
+  import DocChaine, { type FactureLiee } from './DocChaine.svelte';
+  import DocFrise from './DocFrise.svelte';
+  import { frise, type CleEtape } from './frise.ts';
   import DocExportPhenix, { resumeExport } from './DocExportPhenix.svelte';
   import type { EtatExportPhenix } from '#lib/types.ts';
   import {
@@ -80,7 +82,7 @@
     type CleChamp
   } from './DocOutils.ts';
   import Etiquette from './Etiquette.svelte';
-  import { jourParis, phraseCourte, phraseEcheance, rangerPhrases, type CodePhrase, type Phrase, type TonPhrase } from './phraseEtat.ts';
+  import { horsFrise, jourParis, phraseCourte, phraseEcheance, rangerPhrases, type CodePhrase, type Phrase, type TonPhrase } from './phraseEtat.ts';
   import Icone from './Icone.svelte';
   import Kbd from './Kbd.svelte';
   import Montant, { formatMontant } from './Montant.svelte';
@@ -1046,13 +1048,22 @@
     const ll = d.logiflow_livraison;
     return !ll ? 'pas encore' : ll.etat === 'ambigu' ? `${ll.possibles} livraisons possibles` : ll.facture ? `livraison n° ${ll.livraison_id}, facture ${ll.facture}` : `livraison n° ${ll.livraison_id}, sans facture`;
   });
-  let pointEnvoi = $derived<PointChaine>(d?.statut_depot === 'depose' ? 'ok' : d?.statut_depot === 'erreur' ? 'alerte' : 'creux');
-  let pointLogiflow = $derived.by((): PointChaine => {
-    if (!d) return 'creux';
-    if (d.type === 'facture') return d.logiflow ? (d.logiflow.ok ? 'ok' : 'alerte') : 'creux';
-    const ll = d.logiflow_livraison;
-    return !ll ? 'creux' : ll.etat === 'ambigu' ? 'alerte' : 'ok';
-  });
+  /** Frise du cheminement (en haut de la pièce) : la même sur un BL et sur sa facture. */
+  let etapesFrise = $derived(
+    avecChaine && d ? frise({ d, rap, factures, phenix: exportPhenix ? resumeExport(exportPhenix) : '', attenteLogiflow }) : []
+  );
+  /** Clic sur une case de la frise : sa carte de détail, dépliée, amenée dans la fiche. */
+  async function voirEtape(cle: CleEtape) {
+    if (!d || !rap) return;
+    if (cle === 'facture' && d.type === 'bl') for (const l of rap.liens) ouverts.add(`facture-${l.autre.id}`);
+    await tick();
+    const el = ficheEl?.querySelector<HTMLElement>(`[data-carte="${cle}"]`);
+    if (!el) return;
+    el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    el.classList.remove('signalee');
+    void el.offsetWidth; // relance l'animation
+    el.classList.add('signalee');
+  }
 
   /** « Voir » du bandeau d'écart d'articles : sur un BL, déplie ses factures qui en ont ; amène la vue dessus. */
   async function voirEcarts() {
@@ -1256,6 +1267,8 @@
   {/if}
 {/snippet}
 
+<div class="doc-cadre">
+{#if etapesFrise.length}<DocFrise etapes={etapesFrise} onetape={voirEtape} onphenix={voirPhenix} />{/if}
 <div class="volet-b doc-corps">
   <!-- Fiche au milieu (champs, cheminement, actions en bas), aperçu PDF ou tableur à droite : il prend le reste. -->
   <section bind:this={ficheEl} class="doc-fiche" class:choisie={ficheChoisie} style:--larg-choisie="{largFiche}px" aria-label={estBl ? 'Détails du BL' : 'Détails de la pièce'}>
@@ -1340,9 +1353,10 @@
             {/if}
             {#snippet action()}{@render actionPhrase(p)}{/snippet}
           </Bandeau>
-          {#if phraseEtat.aussi.length}
+          {@const aussi = avecChaine ? horsFrise(phraseEtat.aussi) : phraseEtat.aussi}
+          {#if aussi.length}
             <ul class="aussi">
-              {#each phraseEtat.aussi as a (a.code + (a.id ?? ''))}
+              {#each aussi as a (a.code + (a.id ?? ''))}
                 <li>Aussi : {phraseCourte(a)} {@render actionPhrase(a)}</li>
               {/each}
             </ul>
@@ -1361,9 +1375,6 @@
             onchange={apresLien}
             onerreur={(m) => (erreur = m)}
             lu={{ ht: d.montant_ht, corrige: change('ht') }}
-            resumes={{ phenix: exportPhenix ? resumeExport(exportPhenix) : '', envoi: resumeEnvoi, logiflow: resumeLogiflow }}
-            points={{ envoi: pointEnvoi, logiflow: pointLogiflow }}
-            onphenix={voirPhenix}
             montantsPiece={champsMontants}
             envoi={avecEnvoi ? contenuEnvoi : undefined}
             logiflow={avecLogiflow ? contenuLogiflow : undefined}
@@ -1638,6 +1649,7 @@
     {#if d}<ApercuPiece id={d.piece_id} typeMime={d.type_mime} nom={d.nom_fichier} outils={false} carte {zoom} bind:pages bind:zoomable />{/if}
   </section>
 </div>
+</div>
 
 <Confirmation bind:ouvert={dlgEcarter} titre="Écarter ce document ?" libelle="Écarter" danger desactive={!motifEcart} onconfirmer={() => ecarter(motifEcart, texteEcart)}>
   <p>{titreDoc} sera marqué « {libelleEtat('ignore')} » : {deposable ? `pas d’envoi à ${nomOutil(outil)}, ` : ''}il quitte la liste. Il reste visible dans la recherche.</p>
@@ -1706,6 +1718,14 @@
       min-height: 44px;
       align-items: center;
     }
+  }
+  /* frise du cheminement en haut, sur la fiche et l'aperçu ; dessous, fiche | aperçu */
+  .doc-cadre {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    min-width: 0;
   }
   /* liste | fiche (560 px, pied d'action compris) | aperçu, qui prend le reste à droite */
   .doc-corps {

@@ -2,6 +2,20 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.3.0 — 1er décembre 2026
+
+- Pièce ouverte : une frise en haut, sur la fiche et l'aperçu, montre le cheminement
+  BL → Logiflow → Facture → Dext / Yooz (avoir : Facture d'origine → Avoir → Dext / Yooz). La même
+  frise s'affiche sur un BL et sur sa facture ; seule la case « ici » change. Chaque case a une
+  pastille (vert : fait, orange : à voir, vide : pas encore), les n° des pièces (un clic ouvre la
+  pièce sur sa page), une ou deux lignes, et des étiquettes : n° de commande, écart avec les BL,
+  Phénix (un clic amène la carte Export Phénix).
+- Un clic sur une case amène son détail dans la fiche : la colonne montre maintenant une carte
+  par case (BL avec Lier / Délier, Logiflow, la pièce avec ses montants et l'addition, Dext / Yooz),
+  à la place de l'ancienne chaîne verticale.
+- La liste « Aussi » ne répète plus ce que la frise montre déjà (aucun BL rattaché, n° pas encore
+  dans Logiflow).
+
 ## 0.2.0 — 30 novembre 2026
 
 - Factures et avoirs qui n'impriment pas tous leurs totaux (tableur avec le HT et un taux de TVA
