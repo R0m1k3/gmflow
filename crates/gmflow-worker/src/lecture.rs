@@ -185,6 +185,10 @@ async fn enregistrer(pool: &PgPool, id: i64, mut lu: Lu) -> anyhow::Result<()> {
     {
         c.insert(extraction::LIGNES_TRONQUEES.into(), json!(true));
     }
+    // Montants de ligne qui sont en fait le prix unitaire : recalculés sur le HT de la pièce.
+    if lu.etat == "lu" && !lu.lignes_tronquees {
+        extraction::recaler_montants_lignes(&mut lu.lignes, lu.ht, lu.remise_ht, lu.annexes_ht);
+    }
     // BL sans totaux imprimés : calculés depuis les lignes, et signalés comme tels. Pas
     // depuis des lignes incomplètes : le total serait faux.
     if lu.etat == "lu" && lu.type_doc.as_deref() == Some("bl") && !lu.lignes_tronquees {

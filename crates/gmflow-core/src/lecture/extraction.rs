@@ -123,6 +123,43 @@ impl Ligne {
         b(&mut self.deee_ht, montant::prix);
         b(&mut self.ecomob_ht, montant::prix);
         b(&mut self.pv_conseille, montant::prix);
+        self.recaler_quantite_en_colis();
+    }
+
+    /// Quantité imprimée en colis à côté d'un conditionnement (« Cond. 10 | Quantité 2 »,
+    /// facture LIDIS) : si quantité × prix unitaire ne donne pas le montant de la ligne mais
+    /// quantité × conditionnement × prix unitaire le donne, la quantité lue est un nombre de
+    /// colis ; la quantité devient colis × conditionnement.
+    fn recaler_quantite_en_colis(&mut self) {
+        let (Some(q), Some(p), Some(pu), Some(m)) = (
+            self.quantite,
+            self.pcb,
+            self.prix_unitaire_ht,
+            self.montant_ht,
+        ) else {
+            return;
+        };
+        if q <= Decimal::ZERO || p <= Decimal::ONE || pu <= Decimal::ZERO || m <= Decimal::ZERO {
+            return;
+        }
+        if self.colis.is_some_and(|c| c != q) {
+            return;
+        }
+        let net = Decimal::ONE
+            - self
+                .remise_taux
+                .filter(|r| *r > Decimal::ZERO && *r < Decimal::ONE_HUNDRED)
+                .unwrap_or_default()
+                / Decimal::ONE_HUNDRED;
+        let tolerance = (m * dec!(0.005)).max(dec!(0.02));
+        let colle = |qte: Decimal| (qte * pu * net - m).abs() <= tolerance;
+        if !colle(q)
+            && colle(q * p)
+            && let Some(total) = montant::quantite(q * p)
+        {
+            self.colis = Some(q);
+            self.quantite = Some(total);
+        }
     }
 }
 
@@ -150,6 +187,61 @@ fn quantite_ligne(l: &Ligne) -> Option<Decimal> {
         (Some(c), Some(p)) => Some(c * p),
         _ => None,
     })
+}
+
+/// Montants de ligne qui sont en fait le prix unitaire (une colonne « net » ou « majoré » prise
+/// pour le montant, facture Le Nappage) : si la somme des montants lus ne donne pas le HT de la
+/// pièce mais que Σ prix unitaire × quantité (moins la remise de la ligne) le donne, chaque
+/// montant devient prix × quantité ; une ligne sans prix unitaire prend son « montant » comme
+/// prix. HT comparé tel quel, sans les annexes, et remise de pied rajoutée (lignes avant
+/// remise). Rien si une ligne n'a ni quantité ni prix. Rend vrai si les lignes ont changé.
+pub fn recaler_montants_lignes(
+    lignes: &mut [Ligne],
+    ht: Option<Decimal>,
+    remise_ht: Option<Decimal>,
+    annexes_ht: Option<Decimal>,
+) -> bool {
+    let Some(ht) = ht.filter(|h| *h > Decimal::ZERO) else {
+        return false;
+    };
+    if lignes.is_empty() {
+        return false;
+    }
+    let annexes = annexes_ht.unwrap_or_default();
+    let remise = remise_ht.unwrap_or_default();
+    let cibles = [ht, ht - annexes, ht + remise, ht + remise - annexes];
+    let colle = |total: Decimal| {
+        let tolerance = (ht * dec!(0.005)).max(dec!(0.05));
+        cibles.iter().any(|c| (total - c).abs() <= tolerance)
+    };
+    let net = |l: &Ligne| {
+        Decimal::ONE
+            - l.remise_taux
+                .filter(|r| *r > Decimal::ZERO && *r < Decimal::ONE_HUNDRED)
+                .unwrap_or_default()
+                / Decimal::ONE_HUNDRED
+    };
+    let mut recalcules = Vec::with_capacity(lignes.len());
+    for l in lignes.iter() {
+        let (Some(q), Some(pu)) = (
+            quantite_ligne(l).filter(|q| *q > Decimal::ZERO),
+            l.prix_unitaire_ht
+                .or(l.montant_ht)
+                .filter(|p| *p > Decimal::ZERO),
+        ) else {
+            return false;
+        };
+        recalcules.push((pu, centimes(q * pu * net(l))));
+    }
+    let lus = lignes.iter().map(|l| l.montant_ht).sum::<Option<Decimal>>();
+    if lus.is_some_and(colle) || !colle(recalcules.iter().map(|(_, m)| *m).sum()) {
+        return false;
+    }
+    for (l, (pu, m)) in lignes.iter_mut().zip(recalcules) {
+        l.prix_unitaire_ht = Some(pu);
+        l.montant_ht = montant::montant(m);
+    }
+    true
 }
 
 /// Éco-participations HT d'une ligne (DEEE et éco-mobilier par unité × quantité).
@@ -452,7 +544,10 @@ pub const DETAIL_LIGNES: &str = "Pour chaque ligne, recopie aussi ce que le docu
      null sinon : gencod = le code-barres EAN/GTIN de l'article (8, 12, 13 ou 14 chiffres, \
      colonne EAN, Gencod, Code barre ; jamais la référence fournisseur) ; colis = le nombre de \
      colis ou cartons livrés ; pcb = le nombre d'unités par colis (PCB, colisage, « par », \
-     « x 6 ») ; quantite = la quantité imprimée dans la colonne quantité ; prix_unitaire_ht = le \
+     « x 6 », Cond., Cond', conditionnement) ; quantite = la quantité en unités : quand le \
+     document imprime un conditionnement et, à côté, une quantité qui est un nombre de colis \
+     (quantité × prix unitaire ne donne pas le montant de la ligne, quantité × conditionnement \
+     × prix unitaire le donne), colis = ce nombre et quantite = colis × conditionnement ; prix_unitaire_ht = le \
      prix unitaire brut HT avant remise, tel qu'imprimé ; remise_taux = la remise de la ligne en % \
      (5 pour 5 %) ; taux_tva = le taux de TVA de la ligne en % s'il est précisé ; deee_ht = \
      l'éco-participation DEEE (équipements électriques et électroniques, éco-contribution DEEE) \
@@ -1093,6 +1188,87 @@ mod tests_montants_bl {
         let (mut ht, mut tva, mut ttc) = (Some(dec!(10.125)), None, None);
         completer_montants_bl(&mut l, &mut ht, &mut tva, &mut ttc);
         assert_eq!(tva, Some(dec!(2.03)));
+    }
+
+    #[test]
+    fn montants_de_ligne_pris_pour_le_prix_recalcules() {
+        // Le Nappage : PU 0,770 × 30 et 0,868 × 26 ; montant lu = le prix, HT = 45,67.
+        let mut l = vec![ligne(dec!(30), None), ligne(dec!(26), Some(dec!(0.868)))];
+        l[0].montant_ht = Some(dec!(0.770));
+        l[1].montant_ht = Some(dec!(0.868));
+        assert!(recaler_montants_lignes(
+            &mut l,
+            Some(dec!(45.67)),
+            None,
+            None
+        ));
+        assert_eq!(l[0].prix_unitaire_ht, Some(dec!(0.770)));
+        assert_eq!(l[0].montant_ht, Some(dec!(23.10)));
+        assert_eq!(l[1].montant_ht, Some(dec!(22.57)));
+        // Montants déjà justes : rien ne change.
+        assert!(!recaler_montants_lignes(
+            &mut l,
+            Some(dec!(45.67)),
+            None,
+            None
+        ));
+        // Prix au colis (2 colis de 13 à 11,284) : Σ prix × quantité ne colle pas, rien ne change.
+        let mut l = vec![ligne(dec!(26), Some(dec!(11.284)))];
+        l[0].montant_ht = Some(dec!(22.57));
+        assert!(!recaler_montants_lignes(
+            &mut l,
+            Some(dec!(22.57)),
+            None,
+            None
+        ));
+        assert_eq!(l[0].montant_ht, Some(dec!(22.57)));
+        // HT net d'une remise de pied et annexes comprises : 23,10 − 2,31 + 1,00.
+        let mut l = vec![ligne(dec!(30), Some(dec!(0.770)))];
+        l[0].montant_ht = Some(dec!(0.770));
+        assert!(recaler_montants_lignes(
+            &mut l,
+            Some(dec!(21.79)),
+            Some(dec!(2.31)),
+            Some(dec!(1.00))
+        ));
+        assert_eq!(l[0].montant_ht, Some(dec!(23.10)));
+    }
+
+    #[test]
+    fn quantite_en_colis_recalee_sur_le_conditionnement() {
+        // Facture LIDIS : Cond' 10, Quantité 2 (cartons), PU 1,250, montant 25,00.
+        let mut l = ligne(dec!(2), Some(dec!(1.25)));
+        l.pcb = Some(dec!(10));
+        l.montant_ht = Some(dec!(25.00));
+        l.normaliser();
+        assert_eq!(l.quantite, Some(dec!(20)));
+        assert_eq!(l.colis, Some(dec!(2)));
+        // Déjà en unités : rien ne change.
+        let mut l = ligne(dec!(20), Some(dec!(1.25)));
+        l.pcb = Some(dec!(10));
+        l.montant_ht = Some(dec!(25.00));
+        l.normaliser();
+        assert_eq!((l.quantite, l.colis), (Some(dec!(20)), None));
+        // Prix au colis : quantité × prix colle déjà, rien ne change.
+        let mut l = ligne(dec!(2), Some(dec!(12.5)));
+        l.pcb = Some(dec!(10));
+        l.montant_ht = Some(dec!(25.00));
+        l.normaliser();
+        assert_eq!((l.quantite, l.colis), (Some(dec!(2)), None));
+        // Remise de ligne prise en compte : 2 × 10 × 1,25 × 0,9 = 22,50.
+        let mut l = ligne(dec!(2), Some(dec!(1.25)));
+        l.pcb = Some(dec!(10));
+        l.remise_taux = Some(dec!(10));
+        l.montant_ht = Some(dec!(22.50));
+        l.normaliser();
+        assert_eq!(l.quantite, Some(dec!(20)));
+        // Colis lu différent de la quantité : on ne devine pas.
+        let mut l = ligne(dec!(2), Some(dec!(1.25)));
+        l.pcb = Some(dec!(10));
+        l.colis = Some(dec!(3));
+        l.montant_ht = Some(dec!(25.00));
+        l.normaliser();
+        assert_eq!(l.quantite, Some(dec!(2)));
     }
 
     #[test]
