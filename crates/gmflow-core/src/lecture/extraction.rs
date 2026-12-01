@@ -189,6 +189,61 @@ fn quantite_ligne(l: &Ligne) -> Option<Decimal> {
     })
 }
 
+/// Montants de ligne qui sont en fait le prix unitaire (une colonne « net » ou « majoré » prise
+/// pour le montant, facture Le Nappage) : si la somme des montants lus ne donne pas le HT de la
+/// pièce mais que Σ prix unitaire × quantité (moins la remise de la ligne) le donne, chaque
+/// montant devient prix × quantité ; une ligne sans prix unitaire prend son « montant » comme
+/// prix. HT comparé tel quel, sans les annexes, et remise de pied rajoutée (lignes avant
+/// remise). Rien si une ligne n'a ni quantité ni prix. Rend vrai si les lignes ont changé.
+pub fn recaler_montants_lignes(
+    lignes: &mut [Ligne],
+    ht: Option<Decimal>,
+    remise_ht: Option<Decimal>,
+    annexes_ht: Option<Decimal>,
+) -> bool {
+    let Some(ht) = ht.filter(|h| *h > Decimal::ZERO) else {
+        return false;
+    };
+    if lignes.is_empty() {
+        return false;
+    }
+    let annexes = annexes_ht.unwrap_or_default();
+    let remise = remise_ht.unwrap_or_default();
+    let cibles = [ht, ht - annexes, ht + remise, ht + remise - annexes];
+    let colle = |total: Decimal| {
+        let tolerance = (ht * dec!(0.005)).max(dec!(0.05));
+        cibles.iter().any(|c| (total - c).abs() <= tolerance)
+    };
+    let net = |l: &Ligne| {
+        Decimal::ONE
+            - l.remise_taux
+                .filter(|r| *r > Decimal::ZERO && *r < Decimal::ONE_HUNDRED)
+                .unwrap_or_default()
+                / Decimal::ONE_HUNDRED
+    };
+    let mut recalcules = Vec::with_capacity(lignes.len());
+    for l in lignes.iter() {
+        let (Some(q), Some(pu)) = (
+            quantite_ligne(l).filter(|q| *q > Decimal::ZERO),
+            l.prix_unitaire_ht
+                .or(l.montant_ht)
+                .filter(|p| *p > Decimal::ZERO),
+        ) else {
+            return false;
+        };
+        recalcules.push((pu, centimes(q * pu * net(l))));
+    }
+    let lus = lignes.iter().map(|l| l.montant_ht).sum::<Option<Decimal>>();
+    if lus.is_some_and(colle) || !colle(recalcules.iter().map(|(_, m)| *m).sum()) {
+        return false;
+    }
+    for (l, (pu, m)) in lignes.iter_mut().zip(recalcules) {
+        l.prix_unitaire_ht = Some(pu);
+        l.montant_ht = montant::montant(m);
+    }
+    true
+}
+
 /// Éco-participations HT d'une ligne (DEEE et éco-mobilier par unité × quantité).
 fn eco_ligne(l: &Ligne) -> Decimal {
     quantite_ligne(l).unwrap_or_default()
@@ -1133,6 +1188,50 @@ mod tests_montants_bl {
         let (mut ht, mut tva, mut ttc) = (Some(dec!(10.125)), None, None);
         completer_montants_bl(&mut l, &mut ht, &mut tva, &mut ttc);
         assert_eq!(tva, Some(dec!(2.03)));
+    }
+
+    #[test]
+    fn montants_de_ligne_pris_pour_le_prix_recalcules() {
+        // Le Nappage : PU 0,770 × 30 et 0,868 × 26 ; montant lu = le prix, HT = 45,67.
+        let mut l = vec![ligne(dec!(30), None), ligne(dec!(26), Some(dec!(0.868)))];
+        l[0].montant_ht = Some(dec!(0.770));
+        l[1].montant_ht = Some(dec!(0.868));
+        assert!(recaler_montants_lignes(
+            &mut l,
+            Some(dec!(45.67)),
+            None,
+            None
+        ));
+        assert_eq!(l[0].prix_unitaire_ht, Some(dec!(0.770)));
+        assert_eq!(l[0].montant_ht, Some(dec!(23.10)));
+        assert_eq!(l[1].montant_ht, Some(dec!(22.57)));
+        // Montants déjà justes : rien ne change.
+        assert!(!recaler_montants_lignes(
+            &mut l,
+            Some(dec!(45.67)),
+            None,
+            None
+        ));
+        // Prix au colis (2 colis de 13 à 11,284) : Σ prix × quantité ne colle pas, rien ne change.
+        let mut l = vec![ligne(dec!(26), Some(dec!(11.284)))];
+        l[0].montant_ht = Some(dec!(22.57));
+        assert!(!recaler_montants_lignes(
+            &mut l,
+            Some(dec!(22.57)),
+            None,
+            None
+        ));
+        assert_eq!(l[0].montant_ht, Some(dec!(22.57)));
+        // HT net d'une remise de pied et annexes comprises : 23,10 − 2,31 + 1,00.
+        let mut l = vec![ligne(dec!(30), Some(dec!(0.770)))];
+        l[0].montant_ht = Some(dec!(0.770));
+        assert!(recaler_montants_lignes(
+            &mut l,
+            Some(dec!(21.79)),
+            Some(dec!(2.31)),
+            Some(dec!(1.00))
+        ));
+        assert_eq!(l[0].montant_ht, Some(dec!(23.10)));
     }
 
     #[test]

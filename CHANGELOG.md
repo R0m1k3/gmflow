@@ -8,7 +8,12 @@ Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.
   « Quantité 2 », comme sur les factures LIDIS) donne maintenant 20 unités, avec 2 colis de 10.
   La lecture le demande à Claude, puis le vérifie sur le montant de la ligne : si quantité × prix
   ne donne pas le montant mais quantité × conditionnement × prix le donne, la quantité est
-  recalculée. Les pièces déjà lues gardent leurs anciennes quantités : « Relire en détail ».
+  recalculée.
+- Prix d'achat de l'Export Phénix divisés par la quantité (facture Le Nappage : 0,0334 au lieu
+  de 0,868) : quand la lecture prend le prix unitaire pour le montant de la ligne, et que le
+  total des lignes ne donne donc pas le HT de la pièce alors que Σ prix × quantité le donne, les
+  montants des lignes sont recalculés (prix × quantité).
+- Les pièces déjà lues gardent leurs anciennes valeurs : « Relire en détail ».
 
 ## 0.3.0 — 1er décembre 2026
 
