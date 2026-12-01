@@ -9,6 +9,7 @@ pub mod lecture;
 pub mod logiflow;
 pub mod orchestre;
 pub mod planif;
+pub mod portail;
 pub mod purge;
 pub mod redaction;
 pub mod relance;

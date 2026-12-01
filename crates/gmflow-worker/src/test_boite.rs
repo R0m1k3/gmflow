@@ -8,13 +8,16 @@ use crate::Contexte;
 
 pub async fn tester(ctx: &Contexte, boite_id: i64) -> anyhow::Result<()> {
     let b = sqlx::query!(
-        "select serveur, port, identifiant, mot_de_passe_chiffre from boite_mail where id = $1",
+        "select serveur, port, identifiant, mot_de_passe_chiffre, portail from boite_mail where id = $1",
         boite_id
     )
     .fetch_optional(&ctx.pool)
     .await?
     .ok_or_else(|| anyhow::anyhow!("boîte {boite_id} introuvable"))?;
 
+    if b.portail.is_some() {
+        return tester_portail(ctx, boite_id, &b.identifiant, &b.mot_de_passe_chiffre).await;
+    }
     let resultat = async {
         let mdp = ctx
             .chiffreur
@@ -53,6 +56,61 @@ pub async fn tester(ctx: &Contexte, boite_id: i64) -> anyhow::Result<()> {
         }
         Err((message, detail)) => json!({
             "quand": quand, "ok": false, "message": message, "detail": detail,
+            "dossiers": [], "dossiers_detail": [], "envoyes": null,
+        }),
+    };
+    sqlx::query!(
+        "update boite_mail set dernier_test = $2 where id = $1",
+        boite_id,
+        test
+    )
+    .execute(&ctx.pool)
+    .await?;
+    Ok(())
+}
+
+/// Test d'une boîte portail : connexion puis liste des magasins du compte, présentés comme des
+/// dossiers (`nom` = code magasin à cocher, `affiche` = code · raison sociale · ville).
+async fn tester_portail(
+    ctx: &Contexte,
+    boite_id: i64,
+    identifiant: &str,
+    mot_de_passe_chiffre: &[u8],
+) -> anyhow::Result<()> {
+    use gmflow_core::portail::easyrea::EasyRea;
+    let resultat = async {
+        let mdp = ctx
+            .chiffreur
+            .dechiffrer_texte(mot_de_passe_chiffre)
+            .map_err(|e| e.to_string())?;
+        let mut c = EasyRea::connecter(identifiant, &mdp)
+            .await
+            .map_err(|e| e.to_string())?;
+        c.magasins().await.map_err(|e| e.to_string())
+    }
+    .await;
+    let quand =
+        time::OffsetDateTime::now_utc().format(&time::format_description::well_known::Rfc3339)?;
+    let test = match &resultat {
+        Ok(m) => {
+            let detail: Vec<imap::Dossier> = m
+                .iter()
+                .map(|x| imap::Dossier {
+                    nom: x.code.clone(),
+                    affiche: format!("{} · {} · {}", x.code, x.nom, x.ville),
+                    envoyes: false,
+                    non_selectionnable: false,
+                })
+                .collect();
+            let noms: Vec<&str> = m.iter().map(|x| x.code.as_str()).collect();
+            json!({
+                "quand": quand, "ok": true,
+                "message": format!("Connexion réussie : {} magasin(s) sur ce compte.", m.len()),
+                "dossiers": noms, "dossiers_detail": detail, "envoyes": null,
+            })
+        }
+        Err(m) => json!({
+            "quand": quand, "ok": false, "message": m, "detail": m,
             "dossiers": [], "dossiers_detail": [], "envoyes": null,
         }),
     };

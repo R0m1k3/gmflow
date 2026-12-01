@@ -1,5 +1,5 @@
 //! Toutes les 5 minutes (heure ronde, UTC) : battement du worker, une relève par boîte active
-//! et non en pause, les pompes de lecture et de tri, la tâche d'alertes et, toutes les 12 h, la
+//! et non en pause (portail : toutes les 30 min), les pompes de lecture et de tri, la tâche d'alertes et, toutes les 12 h, la
 //! copie des fournisseurs du magasin, toutes les heures la vérification Logiflow ; une fois par
 //! jour, la purge des publicités de plus de 90 jours et des tâches terminées de plus de 7 jours.
 //! Hors des files : la surveillance des relèves arrêtées (`envoi::releves_muettes`).
@@ -11,6 +11,9 @@ use serde_json::json;
 use sqlx::PgPool;
 
 pub const PERIODE: Duration = Duration::from_secs(300);
+/// Une boîte portail est relevée toutes les 30 minutes au plus (le portail n'est pas un serveur
+/// de mail : on le ménage ; la surveillance des relèves arrêtées alerte après 60 min).
+pub const PORTAIL_MINUTES: i32 = 25;
 /// Délai après le démarrage avant de surveiller les relèves arrêtées.
 const SURVEILLANCE_APRES: Duration = Duration::from_secs(15 * 60);
 
@@ -24,7 +27,11 @@ pub async fn tour(pool: &PgPool) -> anyhow::Result<usize> {
     )
     .await?;
     let boites = sqlx::query_scalar!(
-        "select id from boite_mail where active and not pause_auto order by id"
+        "select id from boite_mail where active and not pause_auto
+           and (portail is null or derniere_releve is null
+                or derniere_releve < now() - make_interval(mins => $1))
+         order by id",
+        PORTAIL_MINUTES
     )
     .fetch_all(pool)
     .await?;

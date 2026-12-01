@@ -172,16 +172,18 @@ pub struct Bilan {
     pub nouveaux_mails: usize,
 }
 
-struct Boite {
-    id: i64,
+pub(crate) struct Boite {
+    pub(crate) id: i64,
     serveur: String,
     port: i32,
-    identifiant: String,
-    mot_de_passe_chiffre: Vec<u8>,
-    dossiers: Vec<String>,
-    reprise_mois: i32,
+    pub(crate) identifiant: String,
+    pub(crate) mot_de_passe_chiffre: Vec<u8>,
+    pub(crate) dossiers: Vec<String>,
+    pub(crate) reprise_mois: i32,
     /// Posée par la réinitialisation : la reprise ne remonte pas avant ce jour.
-    reprise_depuis: Option<time::Date>,
+    pub(crate) reprise_depuis: Option<time::Date>,
+    /// Portail fournisseur (`easyrea`) au lieu d'un serveur IMAP.
+    pub(crate) portail: Option<String>,
 }
 
 /// Prend le bail (15 min) si personne ne le tient. Ne relève qu'une boîte active et non en pause.
@@ -191,14 +193,14 @@ async fn prendre_bail(pool: &PgPool, id: i64) -> sqlx::Result<Option<Boite>> {
         "update boite_mail set releve_jusqu_a = now() + interval '15 minutes'
          where id = $1 and active and not pause_auto
            and (releve_jusqu_a is null or releve_jusqu_a < now())
-         returning id, serveur, port, identifiant, mot_de_passe_chiffre, dossiers, reprise_mois, reprise_depuis",
+         returning id, serveur, port, identifiant, mot_de_passe_chiffre, dossiers, reprise_mois, reprise_depuis, portail",
         id
     )
     .fetch_optional(pool)
     .await
 }
 
-async fn prolonger_bail(pool: &PgPool, id: i64) -> sqlx::Result<()> {
+pub(crate) async fn prolonger_bail(pool: &PgPool, id: i64) -> sqlx::Result<()> {
     sqlx::query!(
         "update boite_mail set releve_jusqu_a = now() + interval '15 minutes' where id = $1",
         id
@@ -273,6 +275,9 @@ async fn relever_avec_bail(
     boite: &Boite,
     bilan: &mut Bilan,
 ) -> Result<(), ErreurImap> {
+    if boite.portail.is_some() {
+        return crate::portail::relever(ctx, boite, bilan).await;
+    }
     let mdp = ctx
         .chiffreur
         .dechiffrer_texte(&boite.mot_de_passe_chiffre)
@@ -467,7 +472,7 @@ async fn relever_dossier(
     Ok(())
 }
 
-fn decoupe_de_secours(brut: &[u8]) -> MailDecoupe {
+pub(crate) fn decoupe_de_secours(brut: &[u8]) -> MailDecoupe {
     MailDecoupe {
         message_id: format!("sha256:{}", hex::encode(eml::sha256(brut))),
         expediteur: String::new(),
@@ -521,7 +526,7 @@ async fn enregistrer_paquet(
     Ok(nouveaux)
 }
 
-async fn inserer_mail(
+pub(crate) async fn inserer_mail(
     tx: &mut PgConnection,
     d: &MailDecoupe,
     chemin: &str,
