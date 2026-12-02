@@ -438,6 +438,8 @@ pub struct FicheDocument {
     logiflow_configure: bool,
     /// Facture envoyée il y a moins de 10 min, résultat Logiflow pas encore là : la fiche attend.
     logiflow_attendu: bool,
+    /// Vérification Logiflow demandée ou en cours, pas encore finie (bouton « Vérifier »).
+    logiflow_verification: bool,
     /// BL : livraison Logiflow retrouvée (`logiflow_livraison`), ou rien.
     #[cfg_attr(feature = "ts", ts(as = "Option<super::formes::LivraisonLogiflow>"))]
     logiflow_livraison: Option<Value>,
@@ -629,6 +631,8 @@ pub async fn fiche(
         logiflow,
         logiflow_configure,
         logiflow_attendu,
+        logiflow_verification: logiflow_configure
+            && super::admin_logiflow::suivi_en_cours(&etat.pool).await?,
         logiflow_livraison,
         parties,
         historique: historique_corrections(&etat, id).await?,

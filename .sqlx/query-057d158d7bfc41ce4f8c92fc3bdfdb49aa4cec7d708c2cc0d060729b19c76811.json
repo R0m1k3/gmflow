@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select exists (select 1 from parametre\n                          where cle = $1 and valeur->'ok' = 'null'::jsonb\n                            and (valeur->>'quand')::timestamptz > now() - interval '10 minutes')\n           as \"e!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "e!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "057d158d7bfc41ce4f8c92fc3bdfdb49aa4cec7d708c2cc0d060729b19c76811"
+}

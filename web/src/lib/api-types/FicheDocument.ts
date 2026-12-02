@@ -39,6 +39,10 @@ export type FicheDocument = {
    */
   logiflow_attendu: boolean;
   /**
+   * Vérification Logiflow demandée ou en cours, pas encore finie (bouton « Vérifier »).
+   */
+  logiflow_verification: boolean;
+  /**
    * BL : livraison Logiflow retrouvée (`logiflow_livraison`), ou rien.
    */
   logiflow_livraison: LivraisonLogiflow | null;
