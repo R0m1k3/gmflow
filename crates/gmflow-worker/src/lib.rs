@@ -333,6 +333,11 @@ pub async fn lancer(config: Config) -> anyhow::Result<()> {
         }
         Err(e) => tracing::warn!(erreur = %e, "rattachement des détails Excel"),
     }
+    match lecture::recaler_quantites_lues(&ctx.pool).await {
+        Ok(0) => {}
+        Ok(n) => tracing::info!(pieces = n, "quantités lues recalées sur montant ÷ prix"),
+        Err(e) => tracing::warn!(erreur = %e, "recalage des quantités lues"),
+    }
     match lecture::completer_factures_sans_totaux(&ctx.pool).await {
         Ok(0) => {}
         Ok(n) => tracing::info!(

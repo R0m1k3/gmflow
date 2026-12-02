@@ -124,6 +124,128 @@ impl Ligne {
         b(&mut self.ecomob_ht, montant::prix);
         b(&mut self.pv_conseille, montant::prix);
         self.recaler_quantite_en_colis();
+        self.recaler_quantite_entiere();
+    }
+
+    /// Article vendu au poids, à la longueur, à la surface ou au volume (unité kg, m, L, m²…,
+    /// ou « à la coupe », « au mètre », « au kg » dans la désignation) : seule sorte d'article
+    /// dont la quantité peut ne pas être un nombre entier.
+    pub fn vendu_a_la_mesure(&self) -> bool {
+        const UNITES: &[&str] = &[
+            "kg",
+            "kgs",
+            "kgm",
+            "kilo",
+            "kilos",
+            "kilogramme",
+            "kilogrammes",
+            "g",
+            "gr",
+            "grm",
+            "gramme",
+            "grammes",
+            "t",
+            "tonne",
+            "tonnes",
+            "m",
+            "mtr",
+            "metre",
+            "metres",
+            "ml",
+            "mlt",
+            "cm",
+            "mm",
+            "m2",
+            "mtk",
+            "m3",
+            "mtq",
+            "l",
+            "lt",
+            "ltr",
+            "litre",
+            "litres",
+            "cl",
+        ];
+        const MOTS: &[&str] = &[
+            "a la coupe",
+            "au metre",
+            "au kg",
+            "au kilo",
+            "au poids",
+            "au litre",
+            "en vrac",
+            "le metre",
+            "le kg",
+            "par metre",
+            "par kg",
+            "metre lineaire",
+            "/kg",
+        ];
+        let simple = |s: &str| {
+            s.to_lowercase()
+                .replace(['é', 'è', 'ê'], "e")
+                .replace('à', "a")
+                .replace('²', "2")
+                .replace('³', "3")
+                .replace('.', "")
+        };
+        let unite = self.unite.as_deref().map(simple).unwrap_or_default();
+        let designation = self.designation.as_deref().map(simple).unwrap_or_default();
+        UNITES.contains(&unite.trim())
+            || MOTS
+                .iter()
+                .any(|m| designation.contains(m) || unite.contains(m))
+    }
+
+    /// Quantité d'un article vendu à la pièce qui n'est pas un nombre entier, ou qui est le
+    /// montant de la ligne recopié (quantité = montant, prix unitaire ≠ 1) : la colonne lue
+    /// n'est pas la quantité. Si montant ÷ prix unitaire (moins la remise de la ligne) tombe sur
+    /// un nombre entier, c'est la quantité ; sinon elle reste et la lecture est signalée
+    /// ([`anomalies`]). Colis et PCB non entiers sont oubliés. Rend vrai si la ligne a changé.
+    pub fn recaler_quantite_entiere(&mut self) -> bool {
+        if self.vendu_a_la_mesure() {
+            return false;
+        }
+        let mut change = false;
+        for v in [&mut self.colis, &mut self.pcb] {
+            if v.is_some_and(|x| !x.fract().is_zero()) {
+                *v = None;
+                change = true;
+            }
+        }
+        let (Some(q), Some(pu), Some(m)) = (
+            self.quantite,
+            self.prix_unitaire_ht.filter(|p| *p > Decimal::ZERO),
+            self.montant_ht.filter(|m| *m > Decimal::ZERO),
+        ) else {
+            return change;
+        };
+        if q.fract().is_zero() && (q != m || pu == Decimal::ONE) {
+            return change;
+        }
+        let remise = self
+            .remise_taux
+            .filter(|r| *r > Decimal::ZERO && *r < Decimal::ONE_HUNDRED)
+            .unwrap_or_default();
+        for net in [Decimal::ONE - remise / Decimal::ONE_HUNDRED, Decimal::ONE] {
+            let entier = (m / (pu * net)).round();
+            // Écart permis : l'arrondi du prix unitaire imprimé (½ centime par article).
+            let tolerance = dec!(0.02) + entier * dec!(0.005);
+            if entier >= Decimal::ONE
+                && entier != q
+                && (entier * pu * net - m).abs() <= tolerance
+                && let Some(e) = montant::quantite(entier)
+            {
+                self.quantite = Some(e);
+                return true;
+            }
+        }
+        change
+    }
+
+    /// Quantité impossible pour un article vendu à la pièce : pas un nombre entier.
+    pub fn quantite_impossible(&self) -> bool {
+        self.quantite.is_some_and(|q| !q.fract().is_zero()) && !self.vendu_a_la_mesure()
     }
 
     /// Quantité imprimée en colis à côté d'un conditionnement (« Cond. 10 | Quantité 2 »,
@@ -547,7 +669,11 @@ pub const DETAIL_LIGNES: &str = "Pour chaque ligne, recopie aussi ce que le docu
      « x 6 », Cond., Cond', conditionnement) ; quantite = la quantité en unités : quand le \
      document imprime un conditionnement et, à côté, une quantité qui est un nombre de colis \
      (quantité × prix unitaire ne donne pas le montant de la ligne, quantité × conditionnement \
-     × prix unitaire le donne), colis = ce nombre et quantite = colis × conditionnement ; prix_unitaire_ht = le \
+     × prix unitaire le donne), colis = ce nombre et quantite = colis × conditionnement ; la \
+     quantité est un nombre entier d'articles (jamais le montant de la ligne ni le prix), sauf \
+     pour un article vendu au poids, à la longueur ou au volume (kg, m, L), dont l'unité est \
+     alors recopiée dans unite ; vérifie que quantite × prix_unitaire_ht donne le montant de la \
+     ligne (moins sa remise) ; prix_unitaire_ht = le \
      prix unitaire brut HT avant remise, tel qu'imprimé ; remise_taux = la remise de la ligne en % \
      (5 pour 5 %) ; taux_tva = le taux de TVA de la ligne en % s'il est précisé ; deee_ht = \
      l'éco-participation DEEE (équipements électriques et électroniques, éco-contribution DEEE) \
@@ -987,7 +1113,42 @@ pub fn anomalies(e: &Extraction, texte: Option<&str>) -> Vec<String> {
         }
         _ => {}
     }
+    if matches!(e.r#type.as_str(), "facture" | "avoir" | "bl") {
+        a.extend(quantites_impossibles(&e.lignes));
+    }
     a
+}
+
+/// Lignes d'articles vendus à la pièce dont la quantité lue n'est pas un nombre entier (le
+/// montant ou le prix pris pour la quantité) : une anomalie pour toutes, avec les premières.
+fn quantites_impossibles(lignes: &[Ligne]) -> Option<String> {
+    let fausses: Vec<String> = lignes
+        .iter()
+        .filter(|l| l.quantite_impossible())
+        .map(|l| {
+            format!(
+                "{} pour « {} »",
+                l.quantite.unwrap_or_default().normalize(),
+                l.designation
+                    .as_deref()
+                    .or(l.reference.as_deref())
+                    .unwrap_or("?")
+            )
+        })
+        .collect();
+    let n = fausses.len();
+    (n > 0).then(|| {
+        let exemples = fausses.into_iter().take(3).collect::<Vec<_>>().join(", ");
+        let reste = if n > 3 {
+            format!(" et {} autres", n - 3)
+        } else {
+            String::new()
+        };
+        format!(
+            "quantités non entières pour des articles vendus à la pièce ({exemples}{reste}) : \
+             la colonne lue n'est sans doute pas la quantité"
+        )
+    })
 }
 
 /// HT, TVA et TTC lus doivent être des nombres du texte. Le HT peut comprendre des montants
@@ -1269,6 +1430,64 @@ mod tests_montants_bl {
         l.montant_ht = Some(dec!(25.00));
         l.normaliser();
         assert_eq!(l.quantite, Some(dec!(2)));
+    }
+
+    #[test]
+    fn quantite_non_entiere_recalee_sur_montant_et_prix() {
+        // Montant de la ligne lu comme quantité : 59,04 au lieu de 24 × 2,46.
+        let mut l = ligne(dec!(59.04), Some(dec!(2.46)));
+        l.montant_ht = Some(dec!(59.04));
+        l.normaliser();
+        assert_eq!(l.quantite, Some(dec!(24)));
+        // Montant entier recopié en quantité : 48 au lieu de 12 × 4,00.
+        let mut l = ligne(dec!(48), Some(dec!(4)));
+        l.montant_ht = Some(dec!(48));
+        l.normaliser();
+        assert_eq!(l.quantite, Some(dec!(12)));
+        // Remise de ligne : 24 × 2,46 × 0,9 = 53,14.
+        let mut l = ligne(dec!(53.14), Some(dec!(2.46)));
+        l.remise_taux = Some(dec!(10));
+        l.montant_ht = Some(dec!(53.14));
+        l.normaliser();
+        assert_eq!(l.quantite, Some(dec!(24)));
+        // Juste : rien ne change (prix à 1 €, quantité = montant).
+        let mut l = ligne(dec!(12), Some(dec!(1)));
+        l.montant_ht = Some(dec!(12));
+        l.normaliser();
+        assert_eq!(l.quantite, Some(dec!(12)));
+        // Vendu au mètre ou au kg : quantité décimale gardée.
+        let mut l = ligne(dec!(2.5), Some(dec!(4)));
+        l.unite = Some("M".into());
+        l.montant_ht = Some(dec!(10));
+        l.normaliser();
+        assert_eq!(l.quantite, Some(dec!(2.5)));
+        assert!(!l.quantite_impossible());
+        let mut l = ligne(dec!(1.25), Some(dec!(8)));
+        l.designation = Some("Tissu coton vendu à la coupe".into());
+        l.montant_ht = Some(dec!(10));
+        l.normaliser();
+        assert_eq!(l.quantite, Some(dec!(1.25)));
+        // Sans quantité entière possible : gardée, mais signalée.
+        let mut l = ligne(dec!(59.04), Some(dec!(2.47)));
+        l.montant_ht = Some(dec!(59.04));
+        l.normaliser();
+        assert_eq!(l.quantite, Some(dec!(59.04)));
+        assert!(l.quantite_impossible());
+        // Colis et PCB non entiers oubliés.
+        let mut l = ligne(dec!(24), Some(dec!(2.46)));
+        l.colis = Some(dec!(24));
+        l.pcb = Some(dec!(2.46));
+        l.normaliser();
+        assert_eq!((l.colis, l.pcb), (Some(dec!(24)), None));
+    }
+
+    #[test]
+    fn quantite_non_entiere_signalee() {
+        let mut l = vec![ligne(dec!(3), None), ligne(dec!(59.04), None)];
+        let a = quantites_impossibles(&l).unwrap();
+        assert!(a.contains("(59.04 pour « Article »)"), "{a}");
+        l[1].unite = Some("kg".into());
+        assert_eq!(quantites_impossibles(&l), None);
     }
 
     #[test]

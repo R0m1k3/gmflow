@@ -2,6 +2,16 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.6.1 — 2 décembre 2026
+
+- Quantités des lignes : un article vendu à la pièce a une quantité entière. Quand la lecture
+  prend le montant de la ligne pour la quantité (« 59,04 facturés, 24 livrés »), la quantité est
+  recalculée (montant ÷ prix unitaire, s'il tombe sur un nombre entier). Sinon la lecture est
+  refaite avec le modèle plus fort et la pièce reste à contrôler. Les articles vendus au poids,
+  au mètre ou au litre (kg, m, L, « à la coupe ») gardent leurs décimales.
+- Au premier démarrage du worker, les lignes déjà lues des pièces pas encore validées sont
+  recalées de la même façon, puis comparées de nouveau aux BL.
+
 ## 0.6.0 — 2 décembre 2026
 
 - Factures en Excel : quand un fournisseur envoie la même facture en PDF et en Excel (ou CSV),
