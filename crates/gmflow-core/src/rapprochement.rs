@@ -582,7 +582,7 @@ pub async fn actualiser_ecarts(c: &mut PgConnection, facture_id: i64) -> sqlx::R
 pub async fn recalculer(pool: &PgPool, document_id: i64) -> anyhow::Result<()> {
     let mut tx = pool.begin().await?;
     let Some(d) = sqlx::query!(
-        r#"select etat, type, fournisseur_id, societe_id, numero, numero_commande, numeros_bl,
+        r#"select etat, type, fournisseur_id, societe_id, mail_id, numero, numero_commande, numeros_bl,
                 rapprochement_ignore, montant_ht as ht, left(texte, $2) as texte,
                 coalesce(confiance->'montants_calcules' ? 'ht', false) as "ht_calcule!",
                 coalesce((confiance->>'lignes_tronquees')::boolean, false) as "tronque!"
@@ -649,13 +649,19 @@ pub async fn recalculer(pool: &PgPool, document_id: i64) -> anyhow::Result<()> {
                      where b.type = 'bl' and b.etat = 'lu' and not b.rapprochement_ignore
                        and b.fournisseur_id = $2 and b.id <> $1
                        and (b.societe_id is null or $3::bigint is null or b.societe_id = $3)
+                       and exists (select 1 from mail_boite_vue m1
+                                   join boite_mail b1 on b1.id = m1.boite_id
+                                   join mail_boite_vue m2 on m2.mail_id = b.mail_id
+                                   join boite_mail b2 on b2.id = m2.boite_id
+                                   where m1.mail_id = $5 and b2.societe_id = b1.societe_id)
                        and not exists (select 1 from rapprochement r where r.bl_id = b.id
                                        and (r.facture_id = $1 or not r.rejete))
                      order by b.id",
                     document_id,
                     fournisseur,
                     d.societe_id,
-                    TEXTE_CITATION
+                    TEXTE_CITATION,
+                    d.mail_id
                 )
                 .fetch_all(&mut *tx)
                 .await?;
@@ -689,12 +695,18 @@ pub async fn recalculer(pool: &PgPool, document_id: i64) -> anyhow::Result<()> {
                          where f.type = 'facture' and f.etat = 'lu' and not f.rapprochement_ignore
                            and f.fournisseur_id = $2 and f.id <> $1
                            and (f.societe_id is null or $3::bigint is null or f.societe_id = $3)
+                           and exists (select 1 from mail_boite_vue m1
+                                       join boite_mail b1 on b1.id = m1.boite_id
+                                       join mail_boite_vue m2 on m2.mail_id = f.mail_id
+                                       join boite_mail b2 on b2.id = m2.boite_id
+                                       where m1.mail_id = $4 and b2.societe_id = b1.societe_id)
                            and not exists (select 1 from rapprochement r
                                            where r.facture_id = f.id and r.bl_id = $1)
                          order by f.id desc",
                         document_id,
                         fournisseur,
-                        d.societe_id
+                        d.societe_id,
+                        d.mail_id
                     )
                     .fetch_all(&mut *tx)
                     .await?;
@@ -757,6 +769,58 @@ pub async fn recalculer_fournisseur(pool: &PgPool, fournisseur_id: i64) -> anyho
     Ok(ids.len())
 }
 
+/// Les deux documents sont arrivés dans une boîte d'une même société : une facture et un BL de
+/// sociétés différentes ne se rapprochent jamais (les mails d'une boîte sont ceux de sa société).
+pub async fn meme_societe<'e>(db: impl sqlx::PgExecutor<'e>, a: i64, b: i64) -> sqlx::Result<bool> {
+    sqlx::query_scalar!(
+        r#"select exists (select 1 from document da, document db, mail_boite_vue m1, boite_mail b1,
+                                 mail_boite_vue m2, boite_mail b2
+                          where da.id = $1 and db.id = $2 and m1.mail_id = da.mail_id
+                            and b1.id = m1.boite_id and m2.mail_id = db.mail_id
+                            and b2.id = m2.boite_id and b2.societe_id = b1.societe_id) as "ok!""#,
+        a,
+        b
+    )
+    .fetch_one(db)
+    .await
+}
+
+/// Au démarrage (une fois) : les liens automatiques posés entre documents de sociétés
+/// différentes, avant que la société des boîtes ne compte, sont recalculés. Rend le nombre de
+/// factures revues.
+pub async fn separer_societes(pool: &PgPool) -> anyhow::Result<usize> {
+    const CLE: &str = "rapprochement_societes";
+    if crate::parametre::lire(pool, CLE).await?.is_some() {
+        return Ok(0);
+    }
+    let liens = sqlx::query!(
+        r#"select r.facture_id, r.bl_id from rapprochement r
+           join document f on f.id = r.facture_id
+           join document b on b.id = r.bl_id
+           where r.methode <> 'manuel' and not r.rejete
+             and not exists (select 1 from mail_boite_vue m1
+                             join boite_mail b1 on b1.id = m1.boite_id
+                             join mail_boite_vue m2 on m2.mail_id = b.mail_id
+                             join boite_mail b2 on b2.id = m2.boite_id
+                             where m1.mail_id = f.mail_id and b2.societe_id = b1.societe_id)"#
+    )
+    .fetch_all(pool)
+    .await?;
+    let mut factures: Vec<i64> = liens.iter().map(|l| l.facture_id).collect();
+    let mut bls: Vec<i64> = liens.iter().map(|l| l.bl_id).collect();
+    factures.sort_unstable();
+    factures.dedup();
+    bls.sort_unstable();
+    bls.dedup();
+    // Les factures d'abord (leurs liens faux disparaissent), puis les BL libérés retrouvent la
+    // facture de leur société.
+    for id in factures.iter().chain(&bls) {
+        recalculer(pool, *id).await?;
+    }
+    crate::parametre::ecrire(pool, CLE, &serde_json::json!(1)).await?;
+    Ok(factures.len())
+}
+
 /// Erreurs de rapprochement manuel.
 #[derive(Debug, thiserror::Error)]
 pub enum ErreurLien {
@@ -764,6 +828,8 @@ pub enum ErreurLien {
     Types,
     #[error("lien introuvable")]
     Absent,
+    #[error("la facture et le BL ne sont pas arrivés dans les boîtes de la même société")]
+    Societe,
     #[error(transparent)]
     Base(#[from] sqlx::Error),
 }
@@ -787,6 +853,9 @@ pub async fn lier(
     .await?;
     if ok != Some(true) {
         return Err(ErreurLien::Types);
+    }
+    if !meme_societe(&mut *tx, facture_id, bl_id).await? {
+        return Err(ErreurLien::Societe);
     }
     let autres: Vec<i64> = sqlx::query_scalar!(
         "update rapprochement set rejete = true

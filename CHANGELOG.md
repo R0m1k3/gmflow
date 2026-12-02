@@ -2,6 +2,17 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.5.1 — 2 décembre 2026
+
+- Les factures et BL d'une société ne se mélangent plus avec ceux de l'autre : un BL n'est relié
+  (automatiquement ou à la main) et proposé « à lier ? » que s'il est arrivé dans une boîte mail
+  de la même société que la facture. Au démarrage, les liens automatiques déjà posés entre deux
+  sociétés sont défaits et recalculés.
+- Doublons : deux factures d'un fournisseur au même numéro sont un doublon même si l'une a un
+  montant mal lu, dès qu'elles ont la même date ou arrivent par le même mail (le PDF et le tableur
+  d'une même facture, par exemple). Les factures à contrôler sont revues au démarrage.
+- Écarter la mauvaise lecture d'un doublon rend l'autre exemplaire à contrôler.
+
 ## 0.5.0 — 1er décembre 2026
 
 - Portails fournisseurs : GMFlow va chercher lui-même les factures, avoirs et BL de JJA sur

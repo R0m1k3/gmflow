@@ -502,3 +502,49 @@ async fn controles_de_la_facture_en_base() {
     .unwrap();
     assert_eq!(n, 0);
 }
+
+#[tokio::test]
+async fn doublon_malgre_un_ttc_mal_lu_et_libere_quand_l_autre_est_ecarte() {
+    // Le PDF et le tableur d'une même facture : même numéro, même date, un TTC mal lu. C'est un
+    // doublon ; écarter le premier (la mauvaise lecture) rend le second à contrôler.
+    let m = monde().await;
+    let app = &m.app;
+    let premier = facture_lue(&m, &[m.boite_a], m.sa, "000857799").await;
+    let second = facture_lue(&m, &[m.boite_a], m.sa, "000857799").await;
+    sqlx::query("update document set montant_ttc = 50.00 where id = $1")
+        .bind(premier)
+        .execute(app.pool())
+        .await
+        .unwrap();
+    gmflow_core::depot::evaluer(app.pool(), premier)
+        .await
+        .unwrap();
+    gmflow_core::depot::evaluer(app.pool(), second)
+        .await
+        .unwrap();
+    assert_eq!(statut(app, second).await.as_deref(), Some("doublon"));
+    // Autre date et autre TTC : deux factures distinctes (numérotation réutilisée).
+    let autre = facture_lue(&m, &[m.boite_a], m.sa, "000857799").await;
+    sqlx::query(
+        "update document set montant_ttc = 99.00, date_document = current_date - 400 where id = $1",
+    )
+    .bind(autre)
+    .execute(app.pool())
+    .await
+    .unwrap();
+    gmflow_core::depot::evaluer(app.pool(), autre)
+        .await
+        .unwrap();
+    assert_ne!(statut(app, autre).await.as_deref(), Some("doublon"));
+    let r = app
+        .requete(
+            "POST",
+            &format!("/api/documents/{premier}/ecarter"),
+            Some(json!({ "motif": "autre", "texte": "mauvaise lecture" })),
+            Some(&m.c_admin),
+        )
+        .await;
+    assert_eq!(r.code, StatusCode::OK, "{}", r.json);
+    assert_ne!(statut(app, second).await.as_deref(), Some("doublon"));
+    assert!(statut(app, second).await.is_some());
+}

@@ -1581,6 +1581,12 @@ pub async fn ecarter(
     gmflow_core::rapprochement::recalculer(&etat.pool, id)
         .await
         .map_err(ErreurApi::Interne)?;
+    // L'autre exemplaire d'une facture écartée (marqué doublon) reprend sa place.
+    if action == "document_ecarte" {
+        gmflow_core::depot::liberer_doublons(&etat.pool, id)
+            .await
+            .map_err(ErreurApi::Interne)?;
+    }
     let statut_depot = sqlx::query_scalar!("select statut_depot from document where id = $1", id)
         .fetch_one(&etat.pool)
         .await?;
