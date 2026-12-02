@@ -4,7 +4,7 @@ members = ["crates/gmflow-core", "crates/gmflow-app", "crates/gmflow-worker"]
 
 [workspace.package]
 edition = "2024"
-version = "0.6.1"
+version = "0.7.0"
 
 [workspace.dependencies]
 gmflow-core = { path = "crates/gmflow-core" }

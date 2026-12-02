@@ -2,6 +2,16 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.7.0 — 2 décembre 2026
+
+- Pièces écartées : une facture, un avoir ou un BL écarté disparaît de toutes les listes ; seul
+  l'onglet « Écartées » (ou « Écartés ») le montre encore. Les doublons écartés restaient visibles
+  dans « Toutes » et « Doublons », sur la fiche fournisseur et parmi les BL à rapprocher : ils sont
+  désormais écartés comme les autres, y compris ceux écartés avant cette version (migration).
+  « Remettre à contrôler » leur rend leur statut de doublon.
+- Export Phénix : dans la trame, les désignations (colonne LIBELLE) sont écrites en majuscules,
+  accents gardés, pour les articles comme pour les composants des lots.
+
 ## 0.6.1 — 2 décembre 2026
 
 - Quantités des lignes : un article vendu à la pièce a une quantité entière. Quand la lecture

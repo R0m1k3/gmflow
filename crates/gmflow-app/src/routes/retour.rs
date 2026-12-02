@@ -175,7 +175,7 @@ pub struct RemiseEnLecture {
     statut_depot: Option<String>,
 }
 
-/// « Remettre à contrôler » : une pièce écartée (ou un doublon écarté) retrouve l'état noté à
+/// « Remettre à contrôler » : une pièce écartée (doublon compris) retrouve l'état noté à
 /// l'écartement, puis ses alertes et ses liens sont recalculés. Journalisé avec le motif. Une
 /// pièce écartée avant cette version (sans état noté) redevient une pièce lue à contrôler.
 pub async fn remettre(
@@ -193,9 +193,7 @@ pub async fn remettre(
     )
     .fetch_one(&mut *tx)
     .await?;
-    let doublon_ecarte =
-        a.etat == "lu" && a.statut_depot.as_deref() == Some("doublon") && a.verifie;
-    if a.etat != "ignore" && !doublon_ecarte {
+    if a.etat != "ignore" {
         return Err(refus(Refus::Etat, "cette pièce n'est pas écartée"));
     }
     // Origine d'un PDF découpé (`lecture::decoupage`) : ignorée par la lecture, jamais écartée

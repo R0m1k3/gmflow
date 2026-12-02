@@ -769,13 +769,12 @@
 
   /** Origine d'un PDF découpé en plusieurs pièces : ignorée, chaque partie a sa fiche. */
   let decoupe = $derived(!!d && d.etat === 'ignore' && (d.parties?.length ?? 0) > 0);
-  /** Écartée par un humain (ou doublon écarté, ou pièce lue écartée avant le motif) : « Remettre
+  /** Écartée par un humain (doublon compris, ou pièce lue écartée avant le motif) : « Remettre
    * à contrôler » possible (mêmes cas que le serveur). Jamais l'origine d'un PDF découpé. */
   let ecartee = $derived(
     !!d &&
       !decoupe &&
-      ((d.etat === 'ignore' && (!!d.ecartement || (!!d.lu_le && (d.type === 'facture' || d.type === 'avoir' || d.type === 'bl')))) ||
-        (d.statut_depot === 'doublon' && !!d.verifie_le && !!d.ecartement))
+      d.etat === 'ignore' && (!!d.ecartement || (!!d.lu_le && (d.type === 'facture' || d.type === 'avoir' || d.type === 'bl')))
   );
   const pagesPartie = (p: { page_debut: number | null; page_fin: number | null }) =>
     p.page_debut === null ? 'pièce' : p.page_debut === p.page_fin ? `p. ${p.page_debut}` : `p. ${p.page_debut}-${p.page_fin}`;
@@ -939,8 +938,6 @@
     } else if (doc.etat === 'ignore') {
       if (doc.ecartement) aj('ecartee', 'neutre', `${libelleEtat('ignore')}.`, phraseEcartement);
       else aj('pas_une_piece', 'neutre', `${libelleEtat('ignore')}.`, `Ce document n’est ni une facture, ni un avoir, ni un BL.${doc.message ? ` ${doc.message}` : ''}`);
-    } else if (ecartee) {
-      aj('ecartee', 'neutre', 'Doublon écarté.', phraseEcartement);
     } else if (doc.statut_depot === 'en_envoi') {
       aj('envoi_en_cours', 'info', `${libelleStatutEnvoi('en_envoi')}.`, 'La fiche se met à jour toute seule.');
     } else if (envoiDemande(doc)) {
