@@ -2,6 +2,19 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.7.1 — 2 décembre 2026
+
+- Rapprochement : un BL lu « BL.261200737 » est reconnu comme le BL « 261200737 » cité par la
+  facture (préfixe « BL » et zéros de tête ignorés, comme pour Logiflow) et s'y lie tout seul.
+  Au démarrage, les factures pas encore contrôlées qui citent des BL sont rapprochées de nouveau.
+- Un BL reçu deux fois (même n°) ne se lie qu'une fois : le second exemplaire ne compte pas
+  double dans la somme des BL.
+- « À lier ? » ne propose plus : un BL déjà lié à une autre facture, un BL marqué « Pas de
+  correspondance attendue », l'autre exemplaire d'un BL déjà lié, ni un BL dont le montant
+  creuserait l'écart (facture déjà couverte par ses BL, ou BL bien plus gros que ce qui reste).
+  Un BL cité par la facture est toujours proposé, en tête. Même règle dans l'autre sens, depuis
+  un BL.
+
 ## 0.7.0 — 2 décembre 2026
 
 - Pièces écartées : une facture, un avoir ou un BL écarté disparaît de toutes les listes ; seul

@@ -6,8 +6,8 @@ use gmflow_core::lecture::extraction::{self, LIGNES_MAX, Ligne};
 use gmflow_core::lecture::xml;
 use gmflow_core::montant::{Decimal, dec};
 use gmflow_core::rapprochement::{
-    BlRef, FactureRef, Methode, cite, comparer, controle_bl, correspondance, ecart_montant,
-    montant_bl, normaliser,
+    BlRef, FactureRef, Methode, cite, cle_bl, comparer, controle_bl, correspondance, ecart_montant,
+    montant_a_lier, montant_bl, normaliser,
 };
 use serde_json::json;
 
@@ -368,4 +368,55 @@ fn ecarts_au_seuil_exacts() {
     // Avoir : trois BL négatifs de 33,35 contre −100,05.
     let bls = [Some(dec!(-33.35)); 3];
     assert_eq!(ecart_montant(Some(dec!(-100.05)), &bls), Some(dec!(0)));
+}
+
+#[test]
+fn numero_bl_avec_ou_sans_prefixe() {
+    // La facture cite « 261200737 », le BL est lu « BL.261200737 » : c'est le même.
+    assert_eq!(cle_bl("BL.261200737").as_deref(), Some("261200737"));
+    assert_eq!(cle_bl("bl 0261200737").as_deref(), Some("261200737"));
+    assert_eq!(cle_bl(" - "), None);
+    let f = FactureRef {
+        numeros_bl: vec!["261200737".into()],
+        ..Default::default()
+    };
+    let b = BlRef {
+        numero: Some("BL.261200737".into()),
+        ..Default::default()
+    };
+    assert_eq!(correspondance(&f, &b), Some(Methode::NumeroBl));
+}
+
+#[test]
+fn montant_d_un_bl_a_lier() {
+    let ht = Some(dec!(1148.00));
+    // Rien de lié : un BL plus petit, égal ou un peu plus grand réduit l'écart.
+    assert!(montant_a_lier(ht, None, Decimal::ZERO, Some(dec!(484.80))));
+    assert!(montant_a_lier(ht, None, Decimal::ZERO, Some(dec!(1148.00))));
+    assert!(montant_a_lier(ht, None, Decimal::ZERO, Some(dec!(1200.00))));
+    // Bien trop grand : l'écart grandit.
+    assert!(!montant_a_lier(
+        ht,
+        None,
+        Decimal::ZERO,
+        Some(dec!(2400.00))
+    ));
+    // Facture déjà couverte par ses BL : plus aucun BL.
+    assert!(!montant_a_lier(ht, None, dec!(1148.00), Some(dec!(484.80))));
+    assert!(!montant_a_lier(ht, None, dec!(1148.00), Some(dec!(20.00))));
+    // La remise compte dans ce qui reste à couvrir (BL valorisés avant remise).
+    assert!(montant_a_lier(
+        Some(dec!(90)),
+        Some(dec!(10)),
+        dec!(50),
+        Some(dec!(50))
+    ));
+    // Montant inconnu : on ne juge pas.
+    assert!(montant_a_lier(
+        None,
+        None,
+        Decimal::ZERO,
+        Some(dec!(484.80))
+    ));
+    assert!(montant_a_lier(ht, None, Decimal::ZERO, None));
 }

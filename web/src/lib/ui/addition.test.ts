@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { EcartLigne, LigneArticle } from '#lib/types.ts';
-import { additionRapprochement, ecartDeLigne, normaliser, type Addition, type FactureAddition } from './addition.ts';
+import { additionRapprochement, cleBl, ecartDeLigne, normaliser, type Addition, type FactureAddition } from './addition.ts';
 
 const FACTURE: FactureAddition = { ht: 1825.39, remise_ht: 56.01, remise_taux: 3, annexes_ht: 14.4 };
 const PRIX: EcartLigne = {
@@ -92,6 +92,8 @@ test('e. un seul BL visible : « Autres montants retenus » pour le reste', () =
 test('f. normaliser', () => {
   assert.equal(normaliser('cmd-077 / a'), 'CMD077A');
   assert.equal(normaliser('Réf. é-1'), 'RÉFÉ1');
+  assert.equal(cleBl('BL.0261200737'), '261200737');
+  assert.equal(cleBl('261200737'), '261200737');
 });
 
 test('g. ecartDeLigne : référence normalisée, sinon désignation', () => {

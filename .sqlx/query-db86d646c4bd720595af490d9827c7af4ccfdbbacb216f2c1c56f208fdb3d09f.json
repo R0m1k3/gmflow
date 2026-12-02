@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select id from document\n         where type = 'facture' and etat = 'lu' and not rapprochement_ignore\n           and cardinality(numeros_bl) > 0 and verifie_le is null\n           and coalesce(statut_depot, '') not in ('en_envoi', 'depose')\n         order by id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "document",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "db86d646c4bd720595af490d9827c7af4ccfdbbacb216f2c1c56f208fdb3d09f"
+}

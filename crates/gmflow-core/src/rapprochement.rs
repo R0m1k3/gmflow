@@ -39,6 +39,33 @@ pub fn normaliser(s: &str) -> String {
         .collect()
 }
 
+/// Clé d'un n° de BL : sans séparateurs, sans le préfixe « BL » ni les zéros de tête
+/// (« BL.0261200737 » = « 261200737 »), comme pour Logiflow. Rien pour un n° vide.
+pub fn cle_bl(numero: &str) -> Option<String> {
+    let c = crate::logiflow::bl_comparable(numero);
+    (!c.is_empty()).then_some(c)
+}
+
+/// Un BL de ce montant peut-il encore aller sur cette facture ? Le lier doit réduire l'écart :
+/// la facture (HT, remise comprise) n'est pas déjà couverte par les BL liés, et ce qui reste à
+/// couvrir après lui est plus petit qu'avant (« 1 148 € à couvrir » : un BL de 484,80 € oui ; une
+/// facture déjà couverte : aucun). Vrai quand un des montants manque.
+pub fn montant_a_lier(
+    facture_ht: Option<Decimal>,
+    remise_ht: Option<Decimal>,
+    deja_lies: Decimal,
+    bl_ht: Option<Decimal>,
+) -> bool {
+    let (Some(f), Some(b)) = (facture_ht, bl_ht) else {
+        return true;
+    };
+    if b <= Decimal::ZERO {
+        return true;
+    }
+    let reste = f + remise_ht.unwrap_or_default().max(Decimal::ZERO) - deja_lies;
+    reste > SEUIL_ECART && (reste - b).abs() < reste
+}
+
 /// Le texte cite-t-il ce numéro, comme mot entier (les séparateurs `-/._` à l'intérieur d'un
 /// mot sont ignorés) ? Les numéros de moins de 4 caractères ne comptent pas.
 pub fn cite(texte: &str, numero: &str) -> bool {
@@ -105,8 +132,8 @@ fn non_vide(s: &Option<String>) -> Option<String> {
 
 /// Méthode qui relie cette facture et ce BL, s'il y en a une.
 pub fn correspondance(f: &FactureRef, b: &BlRef) -> Option<Methode> {
-    if let Some(n) = non_vide(&b.numero)
-        && f.numeros_bl.iter().any(|x| normaliser(x) == n)
+    if let Some(n) = b.numero.as_deref().and_then(cle_bl)
+        && f.numeros_bl.iter().any(|x| cle_bl(x).as_ref() == Some(&n))
     {
         return Some(Methode::NumeroBl);
     }
@@ -665,7 +692,14 @@ pub async fn recalculer(pool: &PgPool, document_id: i64) -> anyhow::Result<()> {
                 )
                 .fetch_all(&mut *tx)
                 .await?;
+                // Un BL reçu deux fois (même n°) ne se lie qu'une fois : l'autre exemplaire
+                // compterait double dans la somme des BL.
+                let mut lies = numeros_bl_lies(&mut tx, fournisseur).await?;
                 for b in bls {
+                    let cle = b.numero.as_deref().and_then(cle_bl);
+                    if cle.as_ref().is_some_and(|c| lies.contains(c)) {
+                        continue;
+                    }
                     let bl = BlRef {
                         numero: b.numero,
                         numero_commande: b.numero_commande,
@@ -673,6 +707,7 @@ pub async fn recalculer(pool: &PgPool, document_id: i64) -> anyhow::Result<()> {
                     };
                     if let Some(m) = correspondance(&f, &bl) {
                         inserer(&mut tx, document_id, b.id, m).await?;
+                        lies.extend(cle);
                     }
                 }
                 factures.push(document_id);
@@ -684,7 +719,12 @@ pub async fn recalculer(pool: &PgPool, document_id: i64) -> anyhow::Result<()> {
                 )
                 .fetch_one(&mut *tx)
                 .await?;
-                if !deja {
+                // Un autre exemplaire de ce BL (même n°) déjà lié : celui-ci ne se lie pas.
+                let equivalent_lie = match d.numero.as_deref().and_then(cle_bl) {
+                    Some(c) => numeros_bl_lies(&mut tx, fournisseur).await?.contains(&c),
+                    None => false,
+                };
+                if !deja && !equivalent_lie {
                     let bl = BlRef {
                         numero: d.numero.clone(),
                         numero_commande: d.numero_commande.clone(),
@@ -738,6 +778,41 @@ pub async fn recalculer(pool: &PgPool, document_id: i64) -> anyhow::Result<()> {
     }
     tx.commit().await?;
     Ok(())
+}
+
+/// Au démarrage du worker : les factures pas encore contrôlées qui citent des n° de BL sont
+/// rapprochées de nouveau (n° « BL.261200737 » reconnu pour « 261200737 » depuis la 0.7.1).
+/// Rend le nombre de factures revues.
+pub async fn relier_bl_cites(pool: &PgPool) -> anyhow::Result<usize> {
+    let ids = sqlx::query_scalar!(
+        "select id from document
+         where type = 'facture' and etat = 'lu' and not rapprochement_ignore
+           and cardinality(numeros_bl) > 0 and verifie_le is null
+           and coalesce(statut_depot, '') not in ('en_envoi', 'depose')
+         order by id"
+    )
+    .fetch_all(pool)
+    .await?;
+    for id in &ids {
+        recalculer(pool, *id).await?;
+    }
+    Ok(ids.len())
+}
+
+/// Clés (`cle_bl`) des n° des BL de ce fournisseur déjà liés à une facture.
+pub async fn numeros_bl_lies(
+    c: &mut PgConnection,
+    fournisseur_id: i64,
+) -> sqlx::Result<std::collections::HashSet<String>> {
+    let numeros = sqlx::query_scalar!(
+        r#"select distinct b.numero as "numero!" from rapprochement r
+           join document b on b.id = r.bl_id
+           where not r.rejete and b.fournisseur_id = $1 and b.numero is not null"#,
+        fournisseur_id
+    )
+    .fetch_all(&mut *c)
+    .await?;
+    Ok(numeros.iter().filter_map(|n| cle_bl(n)).collect())
 }
 
 async fn inserer(c: &mut PgConnection, facture: i64, bl: i64, m: Methode) -> sqlx::Result<()> {

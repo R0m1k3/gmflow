@@ -16,6 +16,11 @@ export function normaliser(s: string): string {
   return s.replace(/[^\p{L}\p{N}]/gu, '').toUpperCase();
 }
 
+/** Clé d'un n° de BL, sans préfixe « BL » ni zéros de tête (copie de `rapprochement::cle_bl`). */
+export function cleBl(s: string): string {
+  return s.replace(/[^A-Za-z0-9]/g, '').toUpperCase().replace(/^BL/, '').replace(/^0+/, '');
+}
+
 const cle = (s: string | null | undefined) => (s ? normaliser(s) : '');
 
 /** Écart d'article qui concerne cette ligne de BL : même référence, sinon même désignation. */
