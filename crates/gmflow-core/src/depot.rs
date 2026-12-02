@@ -16,7 +16,9 @@ pub const STATUTS_FIGES: &[&str] = &["en_envoi", "depose"];
 
 /// Autre document qui fait de celui-ci un doublon : même fichier, ou même fournisseur, même
 /// type, même numéro (lettres et chiffres seuls, sans casse : « FA 2026-001 » = « FA2026001 »)
-/// et même montant TTC (ou TTC manquant d'un côté : lecture incomplète). Un document déjà
+/// et même montant TTC (ou TTC manquant d'un côté : lecture incomplète ; ou TTC différent mais
+/// même date ou même mail : une des deux lectures est fausse, comme un PDF et son tableur
+/// joints au même envoi). Un document déjà
 /// déposé (ou en cours d'envoi) l'emporte toujours ; sinon, le plus ancien.
 pub async fn doublon_de<'e>(
     db: impl PgExecutor<'e>,
@@ -34,7 +36,8 @@ pub async fn doublon_de<'e>(
                       and regexp_replace(upper(o.numero), '[^[:alnum:]]', '', 'g')
                           = regexp_replace(upper(d.numero), '[^[:alnum:]]', '', 'g')
                       and (o.montant_ttc is null or d.montant_ttc is null
-                           or o.montant_ttc = d.montant_ttc)))
+                           or o.montant_ttc = d.montant_ttc
+                           or o.date_document = d.date_document or o.mail_id = d.mail_id)))
            order by (o.statut_depot in ('en_envoi', 'depose')) desc, o.id
            limit 1"#,
         id
@@ -42,6 +45,29 @@ pub async fn doublon_de<'e>(
     .fetch_optional(db)
     .await?;
     Ok(r.map(|r| (r.id, r.statut)))
+}
+
+/// Après qu'un document a quitté le circuit (écarté) : les doublons qu'il faisait sont
+/// réévalués, le meilleur des deux reprend sa place (« À contrôler »). Rend leur nombre.
+pub async fn liberer_doublons(pool: &PgPool, id: i64) -> anyhow::Result<usize> {
+    let ids = sqlx::query_scalar!(
+        r#"select o.id from document d, document o
+           where d.id = $1 and o.id <> d.id and o.statut_depot = 'doublon'
+             and (o.sha256 = d.sha256
+                  or (d.fournisseur_id is not null and o.fournisseur_id = d.fournisseur_id
+                      and o.type is not distinct from d.type
+                      and regexp_replace(upper(d.numero), '[^[:alnum:]]', '', 'g') <> ''
+                      and regexp_replace(upper(o.numero), '[^[:alnum:]]', '', 'g')
+                          = regexp_replace(upper(d.numero), '[^[:alnum:]]', '', 'g')))
+           order by o.id"#,
+        id
+    )
+    .fetch_all(pool)
+    .await?;
+    for o in &ids {
+        evaluer(pool, *o).await?;
+    }
+    Ok(ids.len())
 }
 
 /// Recalcule le statut de dépôt d'un document et ses contrôles en échec. Rend le statut
@@ -80,7 +106,8 @@ async fn identiques_plus_recents<'e>(db: impl PgExecutor<'e>, id: i64) -> sqlx::
                       and regexp_replace(upper(o.numero), '[^[:alnum:]]', '', 'g')
                           = regexp_replace(upper(d.numero), '[^[:alnum:]]', '', 'g')
                       and (o.montant_ttc is null or d.montant_ttc is null
-                           or o.montant_ttc = d.montant_ttc)))
+                           or o.montant_ttc = d.montant_ttc
+                           or o.date_document = d.date_document or o.mail_id = d.mail_id)))
            order by o.id"#,
         id
     )
@@ -300,8 +327,9 @@ pub async fn reevaluer(
 
 /// Version des phrases des contrôles enregistrées dans `document.controles` (2 : vocabulaire
 /// de l'interface, montants à la française, champs visés et correction proposée ; 3 : somme
-/// des lignes, TVA, échéance, identifiants de la fiche, devise, seuil de 0,05 €).
-pub const VERSION_CONTROLES: i64 = 3;
+/// des lignes, TVA, échéance, identifiants de la fiche, devise, seuil de 0,05 € ; 4 : doublon
+/// au même numéro malgré un TTC différent, même date ou même mail).
+pub const VERSION_CONTROLES: i64 = 4;
 const CLE_VERSION_CONTROLES: &str = "controles_version";
 
 /// Au démarrage de l'app : si les phrases des contrôles ont changé, les factures pas encore

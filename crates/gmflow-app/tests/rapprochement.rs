@@ -379,3 +379,68 @@ async fn eco_participation_du_bl_calcule_pas_comptee_deux_fois() {
     assert_eq!(d.code, StatusCode::OK, "{}", d.json);
     assert_eq!(d.json["liens"][0]["eco_bl"], 2.5);
 }
+
+#[tokio::test]
+async fn bl_d_une_autre_societe_jamais_propose_ni_lie() {
+    // Un BL arrivé dans la boîte de Houdemont, sans société lue sur le document : ni lien
+    // automatique, ni candidat (même pour l'administrateur), ni lien manuel avec une facture
+    // de Frouard.
+    let m = monde().await;
+    let app = &m.app;
+    let (bb, f): (i64, i64) = sqlx::query_as(
+        "select (select id from boite_mail where libelle = 'Compta Houdemont'),
+                (select fournisseur_id from document where id = $1)",
+    )
+    .bind(m.facture)
+    .fetch_one(app.pool())
+    .await
+    .unwrap();
+    let sb: i64 = sqlx::query_scalar("select societe_id from boite_mail where id = $1")
+        .bind(bb)
+        .fetch_one(app.pool())
+        .await
+        .unwrap();
+    let bl_h = doc(app, bb, sb, f, "bl", "BL-9", "CMD-1", 75.0).await;
+    sqlx::query("update document set societe_id = null where id = $1")
+        .bind(bl_h)
+        .execute(app.pool())
+        .await
+        .unwrap();
+    gmflow_core::rapprochement::recalculer(app.pool(), bl_h)
+        .await
+        .unwrap();
+    gmflow_core::rapprochement::recalculer(app.pool(), m.facture)
+        .await
+        .unwrap();
+    let lies: i64 = sqlx::query_scalar("select count(*) from rapprochement where bl_id = $1")
+        .bind(bl_h)
+        .fetch_one(app.pool())
+        .await
+        .unwrap();
+    assert_eq!(lies, 0, "pas de lien automatique entre sociétés");
+    let r = app
+        .requete(
+            "GET",
+            &format!("/api/documents/{}/rapprochement", m.facture),
+            None,
+            Some(&m.admin),
+        )
+        .await;
+    let candidats: Vec<i64> = r.json["candidats"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d["id"].as_i64().unwrap())
+        .collect();
+    assert_eq!(candidats, [m.bl_autre]);
+    let r = app
+        .requete(
+            "POST",
+            "/api/rapprochement",
+            Some(json!({ "facture_id": m.facture, "bl_id": bl_h })),
+            Some(&m.admin),
+        )
+        .await;
+    assert_eq!(r.code, StatusCode::BAD_REQUEST, "{}", r.json);
+    m.app.fermer().await;
+}

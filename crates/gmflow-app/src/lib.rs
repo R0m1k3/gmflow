@@ -23,6 +23,13 @@ pub async fn lancer(config: Config) -> Result<()> {
     if revus > 0 {
         tracing::info!(revus, "phrases des contrôles mises à jour");
     }
+    let separees = gmflow_core::rapprochement::separer_societes(&pool).await?;
+    if separees > 0 {
+        tracing::info!(
+            separees,
+            "rapprochements entre sociétés différentes recalculés"
+        );
+    }
 
     let store = PostgresStore::new(pool.clone());
     tokio::spawn({

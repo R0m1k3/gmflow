@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select f.id, f.numero, f.numero_commande, f.numeros_bl from document f\n                         where f.type = 'facture' and f.etat = 'lu' and not f.rapprochement_ignore\n                           and f.fournisseur_id = $2 and f.id <> $1\n                           and (f.societe_id is null or $3::bigint is null or f.societe_id = $3)\n                           and not exists (select 1 from rapprochement r\n                                           where r.facture_id = f.id and r.bl_id = $1)\n                         order by f.id desc",
+  "query": "select f.id, f.numero, f.numero_commande, f.numeros_bl from document f\n                         where f.type = 'facture' and f.etat = 'lu' and not f.rapprochement_ignore\n                           and f.fournisseur_id = $2 and f.id <> $1\n                           and (f.societe_id is null or $3::bigint is null or f.societe_id = $3)\n                           and exists (select 1 from mail_boite_vue m1\n                                       join boite_mail b1 on b1.id = m1.boite_id\n                                       join mail_boite_vue m2 on m2.mail_id = f.mail_id\n                                       join boite_mail b2 on b2.id = m2.boite_id\n                                       where m1.mail_id = $4 and b2.societe_id = b1.societe_id)\n                           and not exists (select 1 from rapprochement r\n                                           where r.facture_id = f.id and r.bl_id = $1)\n                         order by f.id desc",
   "describe": {
     "columns": [
       {
@@ -52,6 +52,7 @@
       "Left": [
         "Int8",
         "Int8",
+        "Int8",
         "Int8"
       ]
     },
@@ -62,5 +63,5 @@
       false
     ]
   },
-  "hash": "c2eeda71cfbc9fa99afdf3a6d8af7a597527b8d78368a64f8237cbd9018e08f3"
+  "hash": "d53b650841da1864a348f9ebfd9cc8791ca624e6b8c9b28ab00c482925c09421"
 }

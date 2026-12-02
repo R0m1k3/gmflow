@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select o.id from document d, document o\n           where d.id = $1 and o.id <> d.id and o.statut_depot = 'doublon'\n             and (o.sha256 = d.sha256\n                  or (d.fournisseur_id is not null and o.fournisseur_id = d.fournisseur_id\n                      and o.type is not distinct from d.type\n                      and regexp_replace(upper(d.numero), '[^[:alnum:]]', '', 'g') <> ''\n                      and regexp_replace(upper(o.numero), '[^[:alnum:]]', '', 'g')\n                          = regexp_replace(upper(d.numero), '[^[:alnum:]]', '', 'g')))\n           order by o.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "document",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "61e698055a3f2228e43f3ac9222d322e6b4c34ee15f3987e82fd28df2523da54"
+}

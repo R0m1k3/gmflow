@@ -466,6 +466,13 @@ pub async fn detail(
                                           or (r.bl_id = $3 and r.facture_id = d.id)))
                      and exists (select 1 from mail_boite_vue mb join boite_mail b on b.id = mb.boite_id
                                  where mb.mail_id = d.mail_id and ($4::bigint is null or b.societe_id = $4))
+                     -- Même société que le document ouvert (boîtes de leurs mails).
+                     and exists (select 1 from document x
+                                 join mail_boite_vue m1 on m1.mail_id = x.mail_id
+                                 join boite_mail b1 on b1.id = m1.boite_id
+                                 join mail_boite_vue m2 on m2.mail_id = d.mail_id
+                                 join boite_mail b2 on b2.id = m2.boite_id
+                                 where x.id = $3 and b2.societe_id = b1.societe_id)
                    order by d.date_document desc nulls last, d.id desc
                    limit 50"#,
                 t,
@@ -514,7 +521,7 @@ async fn documents(etat: &Etat, acces: &Acces, ids: &[i64]) -> Resultat<Vec<DocR
 
 fn erreur_lien(e: ErreurLien) -> ErreurApi {
     match e {
-        ErreurLien::Types => ErreurApi::Donnees(e.to_string()),
+        ErreurLien::Types | ErreurLien::Societe => ErreurApi::Donnees(e.to_string()),
         ErreurLien::Absent => ErreurApi::Absent,
         ErreurLien::Base(e) => ErreurApi::Interne(e.into()),
     }
