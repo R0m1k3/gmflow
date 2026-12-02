@@ -696,3 +696,34 @@ fn quantite_differente_de_colis_fois_pcb_signalee() {
             .is_empty()
     );
 }
+
+#[test]
+fn trame_designations_en_majuscules() {
+    // Désignation du BL en minuscules : la trame l'écrit en majuscules, accents gardés ; la
+    // matrice n'a pas de désignation.
+    let l = LigneBl {
+        rang: 0,
+        reference: Some("AB124".into()),
+        designation: Some("Sèche-linge pliant bambou".into()),
+        quantite: Some(dec!(2.0)),
+        prix_unitaire_ht: Some(dec!(5.2)),
+        ..Default::default()
+    };
+    let t = export_phenix::trame(&[l], Some("R0041"), Colonnes::LesDeux);
+    assert_eq!(
+        txt(&t.rangees[0], "LIBELLE"),
+        Some("SÈCHE-LINGE PLIANT BAMBOU")
+    );
+    // Lot : la ligne mère et ses composants aussi.
+    let mut lot = ligne_lot(Some(dec!(30.0)));
+    lot.designation = Some("Boite paulownia lot de 3".into());
+    if let Some(m) = lot.magasin.as_mut() {
+        m.composants[0].libelle = Some("Boite paulownia S".into());
+    }
+    let t = export_phenix::trame(&[lot], Some("R0041"), Colonnes::LesDeux);
+    assert_eq!(
+        txt(&t.rangees[0], "LIBELLE"),
+        Some("BOITE PAULOWNIA LOT DE 3")
+    );
+    assert_eq!(txt(&t.rangees[1], "LIBELLE"), Some("BOITE PAULOWNIA S"));
+}

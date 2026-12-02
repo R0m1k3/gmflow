@@ -222,6 +222,11 @@ fn texte(v: Option<&str>) -> Option<Cellule> {
         .map(|s| Cellule::Texte(s.to_string()))
 }
 
+/// Désignation de la trame : toujours en majuscules (accents gardés : « Sèche » → « SÈCHE »).
+fn majuscules(v: Option<&str>) -> Option<Cellule> {
+    texte(v.map(str::to_uppercase).as_deref())
+}
+
 fn nombre(v: Option<Decimal>) -> Option<Cellule> {
     v.map(Cellule::Nombre)
 }
@@ -513,7 +518,7 @@ pub fn trame(lignes: &[LigneBl], fournisseur: Option<&str>, colonnes: Colonnes) 
         pousser(
             &mut r,
             "LIBELLE",
-            texte(
+            majuscules(
                 l.designation
                     .as_deref()
                     .or_else(|| mere.and_then(|a| a.libelle.as_deref())),
@@ -562,7 +567,7 @@ pub fn trame(lignes: &[LigneBl], fournisseur: Option<&str>, colonnes: Colonnes) 
             pousser(&mut r, "Fournisseur", fou());
             pousser(&mut r, "Ref Fournisseur", texte(c.reference.as_deref()));
             pousser(&mut r, "Gencod", texte(c.gencod.as_deref()));
-            pousser(&mut r, "LIBELLE", texte(c.libelle.as_deref()));
+            pousser(&mut r, "LIBELLE", majuscules(c.libelle.as_deref()));
             pousser(&mut r, "LibTicket", texte(c.lib_ticket.as_deref()));
             pousser(&mut r, "Colisage", nombre(Some(Decimal::ONE)));
             pousser(&mut r, "PrixAchat", nombre(p));

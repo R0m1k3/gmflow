@@ -840,8 +840,55 @@ async fn ecarter_doublon_et_illisible() {
     );
     let r = app.requete("POST", &ecarter(f.dbl), None, resp).await;
     assert_eq!(r.code, StatusCode::OK, "{}", r.json);
-    assert_eq!(r.json["statut_depot"], "doublon");
     assert_eq!(r.json["suivant"], f.fnull);
+    // Un doublon écarté est écarté comme les autres : il quitte toutes les listes (« Toutes »,
+    // « Doublons ») et ne se voit plus que dans l'onglet « Écartées ».
+    assert_eq!(r.json["statut_depot"], Value::Null);
+    assert_eq!(
+        texte(
+            app,
+            &format!("select etat from document where id = {}", f.dbl)
+        )
+        .await,
+        Some("ignore".into())
+    );
+    let ids = |r: &Value| -> Vec<i64> {
+        r["elements"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| d["id"].as_i64().unwrap())
+            .collect()
+    };
+    for q in ["", "&statut_depot=doublon"] {
+        let l = app
+            .requete(
+                "GET",
+                &format!("/api/documents?type=facture{q}"),
+                None,
+                resp,
+            )
+            .await;
+        assert!(!ids(&l.json).contains(&f.dbl), "{q} : {}", l.json);
+    }
+    let l = app
+        .requete("GET", "/api/documents?type=facture&etat=ignore", None, resp)
+        .await;
+    assert!(ids(&l.json).contains(&f.dbl), "{}", l.json);
+    // « Remettre à contrôler » lui rend son statut de doublon, puis on l'écarte de nouveau.
+    let r = app
+        .requete(
+            "POST",
+            &format!("/api/documents/{}/remettre", f.dbl),
+            None,
+            resp,
+        )
+        .await;
+    assert_eq!(r.code, StatusCode::OK, "{}", r.json);
+    assert_eq!(r.json["etat"], "lu");
+    assert_eq!(r.json["statut_depot"], "doublon");
+    let r = app.requete("POST", &ecarter(f.dbl), None, resp).await;
+    assert_eq!(r.code, StatusCode::OK, "{}", r.json);
     // Tout document lu s'écarte (pas une facture) : il passe en « Écarté » et quitte la file.
     let r = app.requete("POST", &ecarter(f.f1), None, resp).await;
     assert_eq!(r.code, StatusCode::OK, "{}", r.json);
@@ -889,7 +936,7 @@ async fn ecarter_doublon_et_illisible() {
             "select count(*) from journal where action in ('doublon_ecarte', 'illisible_ecarte')"
         )
         .await,
-        2
+        3
     );
     m.app.fermer().await;
 }

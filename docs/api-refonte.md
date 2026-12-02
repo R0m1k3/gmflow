@@ -144,7 +144,7 @@ Parcours « Doublon » : sur `409 doublon`, le bouton devient « Écarter le dou
 ### `POST /api/documents/{id}/ecarter?societe=` (ajout)
 
 Pas demandé au §5 mais nécessaire au parcours A.5 : sans lui, un doublon resterait dans Bloqué pour toujours.
-- Doublon (lu) : marqué vérifié (jamais envoyé, statut `doublon` gardé) ; il quitte Bloqué. Journal `doublon_ecarte`.
+- Doublon (lu) : écarté comme les autres (`ignore`, jamais envoyé), il quitte toutes les listes ; « Remettre à contrôler » lui rend son statut `doublon`. Journal `doublon_ecarte`.
 - Tout autre document lu (facture, avoir, BL, autre type) : passe en `ignore` (« Écarté », pas une facture : jamais envoyé, contrôles effacés) et quitte la file. Journal `document_ecarte`. C'est le bouton « Écarter » de la fiche (plus besoin de le valider en type `autre`).
 - Document illisible (`etat = erreur`) : passe en `ignore`. Journal `illisible_ecarte`. Un admin peut toujours le relire (`POST /api/admin/documents/{id}/relire`).
 - Le rapprochement du document est recalculé (un BL écarté n'attend plus de facture).

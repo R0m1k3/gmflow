@@ -1553,10 +1553,10 @@ pub async fn valider(
     }))
 }
 
-/// « Écarter » : un doublon (vu par un humain, jamais envoyé, statut `doublon` gardé), ou tout
-/// autre document lu ou illisible, qui passe en « Écarté » (`ignore` : pas une facture, jamais
-/// envoyé). Le document quitte la file « À traiter ». Un envoi en échec ne s'écarte que par un
-/// administrateur (il est peut-être arrivé chez Dext/Yooz).
+/// « Écarter » : un document lu (doublon compris) ou illisible passe en « Écarté » (`ignore` :
+/// jamais envoyé, absent de toutes les listes sauf l'onglet « Écartées »). Le document quitte la
+/// file « À traiter ». Un envoi en échec ne s'écarte que par un administrateur (il est peut-être
+/// arrivé chez Dext/Yooz).
 pub async fn ecarter(
     acces: Acces,
     State(etat): State<Etat>,
@@ -1588,16 +1588,9 @@ pub async fn ecarter(
     }
     // De quoi « Remettre à contrôler » : état d'avant et motif.
     super::retour::noter_ecartement(&mut tx, &acces, id, &motif).await?;
-    let action = if a.statut_depot.as_deref() == Some("doublon") && a.etat == "lu" {
-        sqlx::query!(
-            "update document set verifie_le = now(), verifie_par = $2 where id = $1",
-            id,
-            acces.utilisateur_id
-        )
-        .execute(&mut *tx)
-        .await?;
-        "doublon_ecarte"
-    } else if a.etat == "erreur" || a.etat == "lu" {
+    let action = if a.etat == "erreur" || a.etat == "lu" {
+        // Doublon compris : écarté comme les autres, il quitte toutes les listes (seul l'onglet
+        // « Écartées » le montre) ; « Remettre à contrôler » lui rend son statut `doublon`.
         sqlx::query!(
             "update document set etat = 'ignore', verifie_le = now(), verifie_par = $2,
                 statut_depot = null, controles = '[]'
@@ -1607,7 +1600,9 @@ pub async fn ecarter(
         )
         .execute(&mut *tx)
         .await?;
-        if a.etat == "erreur" {
+        if a.statut_depot.as_deref() == Some("doublon") {
+            "doublon_ecarte"
+        } else if a.etat == "erreur" {
             "illisible_ecarte"
         } else {
             "document_ecarte"
