@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select id from document\n         where etat = 'lu' and voie = 'tableur' and type in ('facture', 'avoir')\n           and valide_le is null\n           and coalesce(statut_depot, '') not in ('en_envoi', 'depose', 'erreur')\n         order by id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "document",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "76094b886ea70fc0234248ca2c3f1506ba4214beeeecc841bab29b4b760a2d40"
+}

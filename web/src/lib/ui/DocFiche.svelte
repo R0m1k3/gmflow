@@ -918,6 +918,8 @@
       aj('illisible', 'erreur', 'Illisible.', `${doc.message ? phrase(doc.message) : 'La lecture a échoué.'}${admin ? ' Relisez-le avec Claude, ou écartez-le.' : ''}`);
     } else if (decoupe) {
       aj('decoupe', 'neutre', `Fichier découpé en ${doc.parties.length} pièces.`, 'Chacune se contrôle à part.');
+    } else if (doc.etat === 'ignore' && doc.detail_de) {
+      aj('detail_excel', 'neutre', 'Détail Excel d’une facture.', `C’est le même document que la facture PDF n° ${doc.detail_de.numero ?? '?'} : ses lignes complètent cette facture, qui seule part en compta.`);
     } else if (doc.etat === 'ignore') {
       if (doc.ecartement) aj('ecartee', 'neutre', `${libelleEtat('ignore')}.`, phraseEcartement);
       else aj('pas_une_piece', 'neutre', `${libelleEtat('ignore')}.`, `Ce document n’est ni une facture, ni un avoir, ni un BL.${doc.message ? ` ${doc.message}` : ''}`);
@@ -1335,6 +1337,8 @@
               {#if p.code === 'attente'}
                 {#if doc.attente?.dernier_essai}<span class="dernier-essai">Dernier essai : {phrase(doc.attente.dernier_essai)}</span>{/if}
                 <span class="dernier-essai">La fiche se met à jour toute seule.</span>
+              {:else if p.code === 'detail_excel' && doc.detail_de}
+                <a href="/documents/{doc.detail_de.id}">Ouvrir la facture</a>.
               {:else if p.code === 'decoupe'}
                 {#each doc.parties as partie, i (partie.id)}{i > 0 ? ', ' : ' '}<a href="/documents/{partie.id}">{pagesPartie(partie)}</a>{/each}.
               {:else if p.code === 'societe'}
@@ -1526,6 +1530,11 @@
         {#if d.etat === 'lu' && (d.type === 'bl' || d.type === 'facture')}
           <div class="carte-fiche" id="{uid}-phenix">
             <h3 class="titre-carte">Export Phénix {#if exportPhenix}<span class="etiquette-carte">{resumeExport(exportPhenix)}</span>{/if}</h3>
+            {#if d.detail}
+              <p class="petit t2">Lignes du détail Excel reçu le {jourHeure(d.detail.recu_le)} : <a href="/documents/{d.detail.id}">{d.detail.nom_fichier}</a>.</p>
+            {:else if d.detail_attendu}
+              <p class="petit t2">Détail Excel pas encore reçu : les lignes viennent du PDF.</p>
+            {/if}
             <DocExportPhenix id={d.id} piece={d.type === 'bl' ? 'bl' : 'facture'} bind:etat={exportPhenix} onerreur={(m) => (erreur = m)} />
           </div>
         {/if}

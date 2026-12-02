@@ -237,7 +237,7 @@ pub async fn remettre(
                 controles = coalesce(a.v->'controles', '[]'),
                 verifie_le = (a.v->>'verifie_le')::timestamptz,
                 verifie_par = (a.v->>'verifie_par')::bigint,
-                ecartement = null
+                ecartement = null, detail_de = null
            from (select $2::jsonb as v) a
            where id = $1 returning etat, statut_depot"#,
         id,

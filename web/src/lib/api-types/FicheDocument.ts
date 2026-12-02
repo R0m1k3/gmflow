@@ -10,6 +10,7 @@ import type { EtatDocument } from "./EtatDocument.ts";
 import type { LivraisonLogiflow } from "./LivraisonLogiflow.ts";
 import type { OutilDepot } from "./OutilDepot.ts";
 import type { PartieVue } from "./PartieVue.ts";
+import type { PieceLiee } from "./PieceLiee.ts";
 import type { ResultatLogiflow } from "./ResultatLogiflow.ts";
 import type { StatutDepot } from "./StatutDepot.ts";
 import type { StatutFournisseur } from "./StatutFournisseur.ts";
@@ -53,6 +54,18 @@ export type FicheDocument = {
    * valeur (lue, corrigée par X le …, calculée).
    */
   historique: Array<CorrectionChamp>;
+  /**
+   * Facture PDF : son détail Excel/CSV (`gmflow_core::detail`), dont viennent ses lignes.
+   */
+  detail: PieceLiee | null;
+  /**
+   * Tableur mis de côté : la facture PDF dont il est le détail.
+   */
+  detail_de: PieceLiee | null;
+  /**
+   * Fournisseur « PDF puis détail Excel », détail pas encore reçu.
+   */
+  detail_attendu: boolean;
   id: number;
   mail_id: number;
   mail_objet: string;

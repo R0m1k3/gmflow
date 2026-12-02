@@ -320,6 +320,19 @@ pub async fn lancer(config: Config) -> anyhow::Result<()> {
         ),
         Err(e) => tracing::warn!(erreur = %e, "calcul des totaux des BL sans montants"),
     }
+    match gmflow_core::detail::rattacher_existants(&ctx.pool).await {
+        Ok(f) if f.is_empty() => {}
+        Ok(f) => {
+            for id in &f {
+                lecture::apres_detail(&ctx.pool, *id, false).await;
+            }
+            tracing::info!(
+                factures = f.len(),
+                "détails Excel rattachés à leur facture PDF"
+            );
+        }
+        Err(e) => tracing::warn!(erreur = %e, "rattachement des détails Excel"),
+    }
     match lecture::completer_factures_sans_totaux(&ctx.pool).await {
         Ok(0) => {}
         Ok(n) => tracing::info!(

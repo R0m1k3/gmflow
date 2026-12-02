@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update document set etat = 'ignore', detail_de = $2, statut_depot = null,\n                controles = '[]', message = $3\n         where id = any($1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ccc4fa06a445c4deed52f35271701c4ba3a1258b4c954dce5d6fad3e38d02e9a"
+}

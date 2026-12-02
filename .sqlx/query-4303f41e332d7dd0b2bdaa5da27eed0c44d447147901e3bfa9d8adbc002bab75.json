@@ -1,0 +1,59 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select t.id, t.numero, p.nom as nom_fichier, coalesce(m.date_mail, m.recu_le) as \"recu_le!\"\n           from document t join piece_jointe p on p.id = t.piece_jointe_id\n           join mail m on m.id = t.mail_id\n           where t.id = coalesce((select (confiance->>'lignes_detail')::bigint from document\n                                  where id = $1 and confiance ? 'lignes_detail'),\n                                 (select min(x.id) from document x where x.detail_de = $1))\n             and t.detail_de = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "document",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "numero",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "document",
+            "name": "numero"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "nom_fichier",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "piece_jointe",
+            "name": "nom"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "recu_le!",
+        "type_info": "Timestamptz",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      null
+    ]
+  },
+  "hash": "4303f41e332d7dd0b2bdaa5da27eed0c44d447147901e3bfa9d8adbc002bab75"
+}

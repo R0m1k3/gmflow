@@ -8,6 +8,13 @@
     gencod: 'Gencod seulement'
   };
 
+  /** Factures envoyées en Excel ou CSV (clé '' : automatique). */
+  export const FACTURES_EXCEL: Record<'' | 'pdf_puis_excel' | 'excel_seul', string> = {
+    '': 'Automatique',
+    pdf_puis_excel: 'Le PDF, puis le détail en Excel',
+    excel_seul: 'L’Excel seul'
+  };
+
   /** Fiche fournisseur en saisie (chaînes, comme les champs). */
   export interface EditionFournisseur {
     nom: string;
@@ -31,6 +38,8 @@
     prefixes_codes: string;
     /** '' : les deux (ou le réglage du groupe). */
     colonnes_export: '' | 'ref' | 'gencod';
+    /** '' : automatique. */
+    factures_excel: '' | 'pdf_puis_excel' | 'excel_seul';
     groupe_id: number | null;
   }
 
@@ -53,6 +62,7 @@
       noms_documents: f.noms_documents.join(', '),
       prefixes_codes: f.prefixes_codes.join(', '),
       colonnes_export: f.colonnes_export ?? '',
+      factures_excel: f.factures_excel ?? '',
       groupe_id: f.groupe_id
     };
   }
@@ -82,6 +92,7 @@
         .map((n) => n.trim())
         .filter(Boolean),
       colonnes_export: x.colonnes_export === '' ? null : x.colonnes_export,
+      factures_excel: x.factures_excel === '' ? null : x.factures_excel,
       prefixes_codes: x.prefixes_codes
         .split(/[\n,;\s]+/)
         .map((p) => p.trim())
@@ -202,7 +213,8 @@
     if (!f) return [];
     const c: { libelle: string; valeur: string; mono?: boolean; multi?: boolean; toujours?: boolean }[] = [
       { libelle: 'Code BO Phénix', valeur: f.code_gestion ?? '', mono: true, toujours: true },
-      { libelle: 'Export Phénix', valeur: COLONNES_EXPORT[f.colonnes_export ?? ''], toujours: true }
+      { libelle: 'Export Phénix', valeur: COLONNES_EXPORT[f.colonnes_export ?? ''], toujours: true },
+      { libelle: 'Factures en Excel', valeur: FACTURES_EXCEL[f.factures_excel ?? ''], toujours: true }
     ];
     if (f.groupe_id !== null) {
       c.push({ libelle: 'Noms sur les documents', valeur: f.noms_documents.join(', ') });
@@ -530,6 +542,16 @@
               options={Object.entries(COLONNES_EXPORT).map(([valeur, libelle]) => ({ valeur, libelle }))}
               erreur={fautes.colonnes_export}
               aide="Référence et/ou gencod imprimés sur les BL de ce fournisseur, dans la matrice et la trame (une marque sans réglage suit son groupe)"
+            />
+          </div>
+          <div class="plein">
+            <Champ
+              libelle="Factures : ce que le fournisseur envoie"
+              type="select"
+              bind:valeur={ed.factures_excel}
+              options={Object.entries(FACTURES_EXCEL).map(([valeur, libelle]) => ({ valeur, libelle }))}
+              erreur={fautes.factures_excel}
+              aide="Automatique : un Excel au même n° qu’une facture PDF en devient le détail (ses lignes servent à l’export Phénix, seul le PDF part en compta). « Le PDF, puis le détail en Excel » : la facture attend son Excel pour l’export. « L’Excel seul » : l’Excel est toujours la facture"
             />
           </div>
           <div class="plein"><Champ libelle="Nom" bind:valeur={ed.nom} requis erreur={fautes.nom} /></div>

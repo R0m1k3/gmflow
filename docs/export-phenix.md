@@ -10,6 +10,13 @@ modèles du magasin :
 
 ## Règles
 
+- **Facture avec détail Excel** (STOF, CMP : la même facture envoyée aussi en Excel ou CSV, dans
+  le même mail ou plus tard) : le tableur devient le *détail* de la facture PDF et ses lignes
+  remplacent celles lues sur le PDF (`gmflow_core::detail`). Le tableur est mis de côté, seul le
+  PDF part en compta. Un tableur seul reste une facture. Fiche fournisseur > « Factures : ce que le
+  fournisseur envoie » : automatique, « Le PDF, puis le détail en Excel » (la carte Export Phénix
+  dit que l'Excel n'est pas encore arrivé) ou « L'Excel seul » (jamais de détail).
+
 - **Pas de code article (Codein) hors lot** : seuls le gencod et la référence imprimés sur le BL
   identifient l'article. Le Codein n'est écrit que pour un lot et ses composants (Phénix n'écrase
   rien sur une fiche existante).

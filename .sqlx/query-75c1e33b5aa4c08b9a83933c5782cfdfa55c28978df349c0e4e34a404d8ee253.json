@@ -1,21 +1,10 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select id, nom, code_gestion, siret, tva, domaines, statut, societe_defaut_id,\n                  (select raison_sociale from societe where id = societe_defaut_id) as \"societe_defaut?\",\n                  format_bl, notes, adresse, telephone, email, interlocuteur, conditions_paiement,\n                  groupe_id, (select g.nom from fournisseur g where g.id = fournisseur.groupe_id) as \"groupe?\",\n                  noms_documents, prefixes_codes, colonnes_export, fusionne_dans, cree_le\n           from fournisseur where id = $1",
+  "query": "select nom, code_gestion, siret, tva, domaines, statut, societe_defaut_id, format_bl, notes,\n                adresse, telephone, email, interlocuteur, conditions_paiement, groupe_id, noms_documents,\n                prefixes_codes, colonnes_export, factures_excel\n         from fournisseur where id = $1 and fusionne_dans is null",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
-        "name": "id",
-        "type_info": "Int8",
-        "origin": {
-          "Table": {
-            "table": "fournisseur",
-            "name": "id"
-          }
-        }
-      },
-      {
-        "ordinal": 1,
         "name": "nom",
         "type_info": "Text",
         "origin": {
@@ -26,7 +15,7 @@
         }
       },
       {
-        "ordinal": 2,
+        "ordinal": 1,
         "name": "code_gestion",
         "type_info": "Text",
         "origin": {
@@ -37,7 +26,7 @@
         }
       },
       {
-        "ordinal": 3,
+        "ordinal": 2,
         "name": "siret",
         "type_info": "Text",
         "origin": {
@@ -48,7 +37,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 3,
         "name": "tva",
         "type_info": "Text",
         "origin": {
@@ -59,7 +48,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 4,
         "name": "domaines",
         "type_info": "TextArray",
         "origin": {
@@ -70,7 +59,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 5,
         "name": "statut",
         "type_info": "Text",
         "origin": {
@@ -81,7 +70,7 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 6,
         "name": "societe_defaut_id",
         "type_info": "Int8",
         "origin": {
@@ -92,13 +81,7 @@
         }
       },
       {
-        "ordinal": 8,
-        "name": "societe_defaut?",
-        "type_info": "Text",
-        "origin": "Expression"
-      },
-      {
-        "ordinal": 9,
+        "ordinal": 7,
         "name": "format_bl",
         "type_info": "Text",
         "origin": {
@@ -109,7 +92,7 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 8,
         "name": "notes",
         "type_info": "Text",
         "origin": {
@@ -120,7 +103,7 @@
         }
       },
       {
-        "ordinal": 11,
+        "ordinal": 9,
         "name": "adresse",
         "type_info": "Text",
         "origin": {
@@ -131,7 +114,7 @@
         }
       },
       {
-        "ordinal": 12,
+        "ordinal": 10,
         "name": "telephone",
         "type_info": "Text",
         "origin": {
@@ -142,7 +125,7 @@
         }
       },
       {
-        "ordinal": 13,
+        "ordinal": 11,
         "name": "email",
         "type_info": "Text",
         "origin": {
@@ -153,7 +136,7 @@
         }
       },
       {
-        "ordinal": 14,
+        "ordinal": 12,
         "name": "interlocuteur",
         "type_info": "Text",
         "origin": {
@@ -164,7 +147,7 @@
         }
       },
       {
-        "ordinal": 15,
+        "ordinal": 13,
         "name": "conditions_paiement",
         "type_info": "Text",
         "origin": {
@@ -175,7 +158,7 @@
         }
       },
       {
-        "ordinal": 16,
+        "ordinal": 14,
         "name": "groupe_id",
         "type_info": "Int8",
         "origin": {
@@ -186,13 +169,7 @@
         }
       },
       {
-        "ordinal": 17,
-        "name": "groupe?",
-        "type_info": "Text",
-        "origin": "Expression"
-      },
-      {
-        "ordinal": 18,
+        "ordinal": 15,
         "name": "noms_documents",
         "type_info": "TextArray",
         "origin": {
@@ -203,7 +180,7 @@
         }
       },
       {
-        "ordinal": 19,
+        "ordinal": 16,
         "name": "prefixes_codes",
         "type_info": "TextArray",
         "origin": {
@@ -214,7 +191,7 @@
         }
       },
       {
-        "ordinal": 20,
+        "ordinal": 17,
         "name": "colonnes_export",
         "type_info": "Text",
         "origin": {
@@ -225,24 +202,13 @@
         }
       },
       {
-        "ordinal": 21,
-        "name": "fusionne_dans",
-        "type_info": "Int8",
+        "ordinal": 18,
+        "name": "factures_excel",
+        "type_info": "Text",
         "origin": {
           "Table": {
             "table": "fournisseur",
-            "name": "fusionne_dans"
-          }
-        }
-      },
-      {
-        "ordinal": 22,
-        "name": "cree_le",
-        "type_info": "Timestamptz",
-        "origin": {
-          "Table": {
-            "table": "fournisseur",
-            "name": "cree_le"
+            "name": "factures_excel"
           }
         }
       }
@@ -254,14 +220,12 @@
     },
     "nullable": [
       false,
-      false,
       true,
       true,
       true,
       false,
       false,
       true,
-      null,
       true,
       true,
       true,
@@ -270,13 +234,11 @@
       true,
       true,
       true,
-      null,
       false,
       false,
       true,
-      true,
-      false
+      true
     ]
   },
-  "hash": "bff3bb097adcf63b6f900571a6c92ed9d516f860685861cc5bc572c77dbc1e20"
+  "hash": "75c1e33b5aa4c08b9a83933c5782cfdfa55c28978df349c0e4e34a404d8ee253"
 }

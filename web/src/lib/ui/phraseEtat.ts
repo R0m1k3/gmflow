@@ -32,6 +32,7 @@ export const ORDRE = [
   'envoyee',
   'ecartee',
   'pas_une_piece',
+  'detail_excel',
   'decoupe'
 ] as const;
 export type CodePhrase = (typeof ORDRE)[number];
@@ -40,7 +41,7 @@ export type CodePhrase = (typeof ORDRE)[number];
  * Pièce qui n'est plus (ou pas encore) à contrôler : son état passe devant les alertes, comme
  * avant (une facture envoyée s'annonce « Envoyée », même s'il lui reste un écart d'article).
  */
-const HORS_CONTROLE: readonly CodePhrase[] = ['attente', 'validee', 'envoi_en_cours', 'envoyee', 'ecartee', 'pas_une_piece', 'decoupe'];
+const HORS_CONTROLE: readonly CodePhrase[] = ['attente', 'validee', 'envoi_en_cours', 'envoyee', 'ecartee', 'pas_une_piece', 'detail_excel', 'decoupe'];
 
 export interface Phrase {
   code: CodePhrase;

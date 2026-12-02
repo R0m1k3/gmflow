@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select o.id from document d, document o\n               where d.id = $1 and o.id <> d.id and o.etat = 'lu' and o.voie = 'tableur'\n                 and o.fournisseur_id = d.fournisseur_id and o.type = d.type\n                 and regexp_replace(upper(o.numero), '[^[:alnum:]]', '', 'g')\n                     = regexp_replace(upper(d.numero), '[^[:alnum:]]', '', 'g')\n                 and o.valide_le is null\n                 and coalesce(o.statut_depot, '') not in ('en_envoi', 'depose', 'erreur')\n                 and coalesce(d.statut_depot, '') <> 'doublon'\n                 and exists (select 1 from mail_boite_vue m1\n                             join boite_mail b1 on b1.id = m1.boite_id\n                             join mail_boite_vue m2 on m2.mail_id = o.mail_id\n                             join boite_mail b2 on b2.id = m2.boite_id\n                             where m1.mail_id = d.mail_id and b2.societe_id = b1.societe_id)\n               order by o.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "document",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e7333d4d76cdcb7ccad82f77fcf045d8d15fc153082eccd3550ad1399f90b137"
+}

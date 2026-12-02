@@ -548,3 +548,246 @@ async fn doublon_malgre_un_ttc_mal_lu_et_libere_quand_l_autre_est_ecarte() {
     assert_ne!(statut(app, second).await.as_deref(), Some("doublon"));
     assert!(statut(app, second).await.is_some());
 }
+
+/// Facture lue en tableur (voie `tableur`) avec `n` lignes, à 10 € l'une.
+async fn tableur_lu(m: &Monde, boites: &[i64], numero: &str, n: i32) -> i64 {
+    let id = facture_lue(m, boites, m.sa, numero).await;
+    sqlx::query("update document set voie = 'tableur', lignes_lues = true where id = $1")
+        .bind(id)
+        .execute(m.app.pool())
+        .await
+        .unwrap();
+    lignes(m, id, n).await;
+    id
+}
+
+async fn lignes(m: &Monde, id: i64, n: i32) {
+    sqlx::query(
+        "insert into ligne_document (document_id, rang, reference, designation, quantite,
+                prix_unitaire_ht, montant_ht, gencod)
+         select $1, r, 'REF' || r, 'Article ' || r, 1, 10, 10, '36600000000' || r
+         from generate_series(0, $2 - 1) r",
+    )
+    .bind(id)
+    .bind(n)
+    .execute(m.app.pool())
+    .await
+    .unwrap();
+}
+
+async fn nb_lignes(app: &Appli, id: i64) -> i64 {
+    sqlx::query_scalar("select count(*) from ligne_document where document_id = $1")
+        .bind(id)
+        .fetch_one(app.pool())
+        .await
+        .unwrap()
+}
+
+async fn etat_et_detail(app: &Appli, id: i64) -> (String, Option<i64>) {
+    sqlx::query_as("select etat, detail_de from document where id = $1")
+        .bind(id)
+        .fetch_one(app.pool())
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn detail_excel_apres_le_pdf() {
+    // STOF : le PDF d'abord, l'Excel quelques heures plus tard. L'Excel devient le détail du
+    // PDF : ses lignes passent dans la facture, il n'est ni à contrôler ni envoyé.
+    let m = monde().await;
+    let app = &m.app;
+    let pdf = facture(&m, &[m.boite_a], m.sa, "VE00088670").await;
+    lignes(&m, pdf, 1).await;
+    let xlsx = tableur_lu(&m, &[m.boite_a], "VE00088670", 5).await;
+    let f = gmflow_core::detail::rattacher(app.pool(), xlsx)
+        .await
+        .unwrap();
+    assert_eq!(f, Some(pdf));
+    assert_eq!(
+        etat_et_detail(app, xlsx).await,
+        ("ignore".into(), Some(pdf))
+    );
+    assert_eq!(statut(app, xlsx).await, None, "jamais envoyé");
+    assert_eq!(nb_lignes(app, pdf).await, 5, "lignes reprises de l'Excel");
+    gmflow_core::depot::evaluer(app.pool(), pdf).await.unwrap();
+    assert_ne!(statut(app, pdf).await.as_deref(), Some("doublon"));
+    // La fiche du PDF montre son détail, celle du tableur sa facture.
+    let r = app
+        .requete(
+            "GET",
+            &format!("/api/documents/{pdf}"),
+            None,
+            Some(&m.c_admin),
+        )
+        .await;
+    assert_eq!(r.code, StatusCode::OK, "{}", r.json);
+    assert_eq!(r.json["detail"]["id"], xlsx);
+    assert_eq!(r.json["detail_attendu"], false);
+    let r = app
+        .requete(
+            "GET",
+            &format!("/api/documents/{xlsx}"),
+            None,
+            Some(&m.c_admin),
+        )
+        .await;
+    assert_eq!(r.json["detail_de"]["id"], pdf);
+    // Le PDF relu (ses lignes relues sur le PDF) reprend celles du détail.
+    sqlx::query("delete from ligne_document where document_id = $1")
+        .bind(pdf)
+        .execute(app.pool())
+        .await
+        .unwrap();
+    lignes(&m, pdf, 2).await;
+    assert_eq!(
+        gmflow_core::detail::rattacher(app.pool(), pdf)
+            .await
+            .unwrap(),
+        Some(pdf)
+    );
+    assert_eq!(nb_lignes(app, pdf).await, 5);
+    // Le CSV du même envoi, sans lignes : détail aussi, les lignes du xlsx restent.
+    let csv = tableur_lu(&m, &[m.boite_a], "VE00088670", 0).await;
+    gmflow_core::detail::rattacher(app.pool(), csv)
+        .await
+        .unwrap();
+    assert_eq!(etat_et_detail(app, csv).await.0, "ignore");
+    assert_eq!(nb_lignes(app, pdf).await, 5);
+}
+
+#[tokio::test]
+async fn detail_excel_avant_le_pdf() {
+    let m = monde().await;
+    let app = &m.app;
+    // L'Excel arrive seul : c'est une facture (à contrôler).
+    let xlsx = tableur_lu(&m, &[m.boite_a], "F-77", 3).await;
+    assert_eq!(
+        gmflow_core::detail::rattacher(app.pool(), xlsx)
+            .await
+            .unwrap(),
+        None
+    );
+    gmflow_core::depot::evaluer(app.pool(), xlsx).await.unwrap();
+    assert!(statut(app, xlsx).await.is_some());
+    // Le PDF arrive : il devient la facture, l'Excel son détail.
+    let pdf = facture_lue(&m, &[m.boite_a], m.sa, "F-77").await;
+    assert_eq!(
+        gmflow_core::detail::rattacher(app.pool(), pdf)
+            .await
+            .unwrap(),
+        Some(pdf)
+    );
+    gmflow_core::depot::evaluer(app.pool(), pdf).await.unwrap();
+    assert_ne!(statut(app, pdf).await.as_deref(), Some("doublon"));
+    assert_eq!(
+        etat_et_detail(app, xlsx).await,
+        ("ignore".into(), Some(pdf))
+    );
+    assert_eq!(nb_lignes(app, pdf).await, 3);
+
+    // Un Excel déjà validé reste la facture : le PDF qui suit est son doublon.
+    let xlsx2 = tableur_lu(&m, &[m.boite_a], "F-78", 3).await;
+    gmflow_core::depot::evaluer(app.pool(), xlsx2)
+        .await
+        .unwrap();
+    sqlx::query("update document set valide_le = now() where id = $1")
+        .bind(xlsx2)
+        .execute(app.pool())
+        .await
+        .unwrap();
+    let pdf2 = facture_lue(&m, &[m.boite_a], m.sa, "F-78").await;
+    assert_eq!(
+        gmflow_core::detail::rattacher(app.pool(), pdf2)
+            .await
+            .unwrap(),
+        None
+    );
+    gmflow_core::depot::evaluer(app.pool(), pdf2).await.unwrap();
+    assert_eq!(statut(app, pdf2).await.as_deref(), Some("doublon"));
+    assert_eq!(etat_et_detail(app, xlsx2).await, ("lu".into(), None));
+
+    // Excel d'une autre société : jamais le détail d'une facture de Frouard.
+    let pdf3 = facture(&m, &[m.boite_a], m.sa, "F-79").await;
+    let autre = tableur_lu(&m, &[m.boite_b], "F-79", 3).await;
+    assert_eq!(
+        gmflow_core::detail::rattacher(app.pool(), autre)
+            .await
+            .unwrap(),
+        None
+    );
+    assert_eq!(nb_lignes(app, pdf3).await, 0);
+}
+
+#[tokio::test]
+async fn reglage_factures_excel_du_fournisseur() {
+    let m = monde().await;
+    let app = &m.app;
+    let admin = Some(m.c_admin.as_str());
+    let r = app
+        .requete(
+            "PATCH",
+            &format!("/api/admin/fournisseurs/{}", m.fournisseur),
+            Some(json!({ "factures_excel": "inconnu" })),
+            admin,
+        )
+        .await;
+    assert_eq!(r.code, StatusCode::BAD_REQUEST);
+    let r = app
+        .requete(
+            "PATCH",
+            &format!("/api/admin/fournisseurs/{}", m.fournisseur),
+            Some(json!({ "factures_excel": "pdf_puis_excel" })),
+            admin,
+        )
+        .await;
+    assert_eq!(r.code, StatusCode::OK, "{}", r.json);
+    assert_eq!(r.json["factures_excel"], "pdf_puis_excel");
+    // PDF sans son détail : attendu, sur la fiche et pour l'export Phénix.
+    let pdf = facture(&m, &[m.boite_a], m.sa, "F-90").await;
+    lignes(&m, pdf, 2).await;
+    let r = app
+        .requete("GET", &format!("/api/documents/{pdf}"), None, admin)
+        .await;
+    assert_eq!(r.json["detail_attendu"], true);
+    let r = app
+        .requete(
+            "GET",
+            &format!("/api/documents/{pdf}/export-phenix"),
+            None,
+            admin,
+        )
+        .await;
+    assert_eq!(r.code, StatusCode::OK, "{}", r.json);
+    assert_eq!(r.json["detail_attendu"], true);
+    // Le détail arrive : plus rien d'attendu.
+    let xlsx = tableur_lu(&m, &[m.boite_a], "F-90", 4).await;
+    gmflow_core::detail::rattacher(app.pool(), xlsx)
+        .await
+        .unwrap();
+    let r = app
+        .requete("GET", &format!("/api/documents/{pdf}"), None, admin)
+        .await;
+    assert_eq!(r.json["detail_attendu"], false);
+    assert_eq!(r.json["detail"]["id"], xlsx);
+    // « Excel seul » : le tableur reste toujours la facture.
+    let r = app
+        .requete(
+            "PATCH",
+            &format!("/api/admin/fournisseurs/{}", m.fournisseur),
+            Some(json!({ "factures_excel": "excel_seul" })),
+            admin,
+        )
+        .await;
+    assert_eq!(r.code, StatusCode::OK, "{}", r.json);
+    let pdf2 = facture(&m, &[m.boite_a], m.sa, "F-91").await;
+    let xlsx2 = tableur_lu(&m, &[m.boite_a], "F-91", 4).await;
+    assert_eq!(
+        gmflow_core::detail::rattacher(app.pool(), xlsx2)
+            .await
+            .unwrap(),
+        None
+    );
+    assert_eq!(etat_et_detail(app, xlsx2).await.0, "lu");
+    assert_eq!(nb_lignes(app, pdf2).await, 0);
+}

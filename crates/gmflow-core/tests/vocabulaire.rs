@@ -75,6 +75,11 @@ async fn vocabulaire_comme_la_base() {
             valeurs::<v::ColonnesExport>(),
         ),
         (
+            "fournisseur",
+            "factures_excel",
+            valeurs::<v::FacturesExcel>(),
+        ),
+        (
             "rapprochement",
             "methode",
             valeurs::<v::MethodeRapprochement>(),

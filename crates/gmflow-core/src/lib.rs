@@ -10,6 +10,7 @@ pub mod controles;
 pub mod crypto;
 pub mod db;
 pub mod depot;
+pub mod detail;
 pub mod eml;
 pub mod envoi_prevu;
 pub mod essai_boite;

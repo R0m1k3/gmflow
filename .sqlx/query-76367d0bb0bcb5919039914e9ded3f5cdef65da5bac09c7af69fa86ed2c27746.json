@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select exists (\n               select 1 from document d join fournisseur f on f.id = d.fournisseur_id\n               where d.id = $1 and d.type = 'facture' and coalesce(d.voie, '') <> 'tableur'\n                 and f.factures_excel = 'pdf_puis_excel'\n                 and not exists (select 1 from document t where t.detail_de = d.id)) as \"v!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "v!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "76367d0bb0bcb5919039914e9ded3f5cdef65da5bac09c7af69fa86ed2c27746"
+}

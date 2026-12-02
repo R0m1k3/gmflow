@@ -231,6 +231,10 @@ pub struct Fournisseur {
     /// réglage du groupe).
     #[cfg_attr(feature = "ts", ts(as = "Option<v::ColonnesExport>"))]
     colonnes_export: Option<String>,
+    /// Factures en Excel : « pdf_puis_excel » (détail Excel attendu après le PDF), « excel_seul »
+    /// (le tableur est la facture) ; absent : automatique (`gmflow_core::detail`).
+    #[cfg_attr(feature = "ts", ts(as = "Option<v::FacturesExcel>"))]
+    factures_excel: Option<String>,
     fusionne_dans: Option<i64>,
     #[serde(with = "time::serde::rfc3339")]
     #[cfg_attr(feature = "ts", ts(type = "string"))]
@@ -272,7 +276,7 @@ pub async fn fiche(
                   (select raison_sociale from societe where id = societe_defaut_id) as "societe_defaut?",
                   format_bl, notes, adresse, telephone, email, interlocuteur, conditions_paiement,
                   groupe_id, (select g.nom from fournisseur g where g.id = fournisseur.groupe_id) as "groupe?",
-                  noms_documents, prefixes_codes, colonnes_export, fusionne_dans, cree_le
+                  noms_documents, prefixes_codes, colonnes_export, factures_excel, fusionne_dans, cree_le
            from fournisseur where id = $1"#,
         id
     )
@@ -325,6 +329,9 @@ pub struct EntreeFournisseur {
     #[serde(default)]
     #[cfg_attr(feature = "ts", ts(as = "Option<v::ColonnesExport>"))]
     colonnes_export: Option<String>,
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(as = "Option<v::FacturesExcel>"))]
+    factures_excel: Option<String>,
 }
 
 fn a_confirmer() -> String {
@@ -467,6 +474,18 @@ impl EntreeFournisseur {
                 ));
             }
         }
+        if verifier("factures_excel") {
+            self.factures_excel = net(self.factures_excel);
+            if let Some(c) = &self.factures_excel
+                && c != "pdf_puis_excel"
+                && c != "excel_seul"
+            {
+                return Err(faute(
+                    "factures_excel",
+                    format!("« {c} » inconnu : pdf_puis_excel, excel_seul ou rien (automatique)"),
+                ));
+            }
+        }
         Ok(self)
     }
 }
@@ -550,13 +569,15 @@ pub async fn creer(
         r#"insert into fournisseur (nom, nom_normalise, siret, tva, domaines, statut,
                                     societe_defaut_id, format_bl, notes, code_gestion,
                                     adresse, telephone, email, interlocuteur, conditions_paiement,
-                                    groupe_id, noms_documents, prefixes_codes, colonnes_export)
-           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+                                    groupe_id, noms_documents, prefixes_codes, colonnes_export,
+                                    factures_excel)
+           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19,
+                   $20)
            returning id, nom, code_gestion, siret, tva, domaines, statut, societe_defaut_id,
                      (select raison_sociale from societe where id = societe_defaut_id) as "societe_defaut?",
                      format_bl, notes, adresse, telephone, email, interlocuteur, conditions_paiement,
                   groupe_id, (select g.nom from fournisseur g where g.id = fournisseur.groupe_id) as "groupe?",
-                  noms_documents, prefixes_codes, colonnes_export, fusionne_dans, cree_le"#,
+                  noms_documents, prefixes_codes, colonnes_export, factures_excel, fusionne_dans, cree_le"#,
         e.nom,
         normaliser(&e.nom),
         e.siret,
@@ -575,7 +596,8 @@ pub async fn creer(
         e.groupe_id,
         &e.noms_documents,
         &e.prefixes_codes,
-        e.colonnes_export
+        e.colonnes_export,
+        e.factures_excel
     )
     .fetch_one(&mut *tx)
     .await?;
@@ -653,6 +675,9 @@ pub struct ChangementsFournisseur {
     #[serde(default, deserialize_with = "present")]
     #[cfg_attr(feature = "ts", ts(as = "Option<v::ColonnesExport>"))]
     colonnes_export: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    #[cfg_attr(feature = "ts", ts(as = "Option<v::FacturesExcel>"))]
+    factures_excel: Option<Option<String>>,
 }
 
 impl ChangementsFournisseur {
@@ -677,6 +702,7 @@ impl ChangementsFournisseur {
             ("noms_documents", self.noms_documents.is_some()),
             ("prefixes_codes", self.prefixes_codes.is_some()),
             ("colonnes_export", self.colonnes_export.is_some()),
+            ("factures_excel", self.factures_excel.is_some()),
         ]
         .into_iter()
         .filter_map(|(c, present)| present.then_some(c))
@@ -695,7 +721,7 @@ pub async fn modifier_partiel(
     let f = sqlx::query!(
         "select nom, code_gestion, siret, tva, domaines, statut, societe_defaut_id, format_bl, notes,
                 adresse, telephone, email, interlocuteur, conditions_paiement, groupe_id, noms_documents,
-                prefixes_codes, colonnes_export
+                prefixes_codes, colonnes_export, factures_excel
          from fournisseur where id = $1 and fusionne_dans is null",
         id
     )
@@ -722,6 +748,7 @@ pub async fn modifier_partiel(
         noms_documents: c.noms_documents.unwrap_or(f.noms_documents),
         prefixes_codes: c.prefixes_codes.unwrap_or(f.prefixes_codes),
         colonnes_export: c.colonnes_export.unwrap_or(f.colonnes_export),
+        factures_excel: c.factures_excel.unwrap_or(f.factures_excel),
     };
     enregistrer(&etat, &a, id, e, |c| envoyes.contains(&c)).await
 }
@@ -762,13 +789,14 @@ async fn enregistrer(
               statut = $7, societe_defaut_id = $8, format_bl = $9, notes = $10,
               code_gestion = $11, adresse = $12, telephone = $13, email = $14,
               interlocuteur = $15, conditions_paiement = $16, groupe_id = $17,
-              noms_documents = $18, prefixes_codes = $19, colonnes_export = $20
+              noms_documents = $18, prefixes_codes = $19, colonnes_export = $20,
+              factures_excel = $21
            where id = $1 and fusionne_dans is null
            returning id, nom, code_gestion, siret, tva, domaines, statut, societe_defaut_id,
                      (select raison_sociale from societe where id = societe_defaut_id) as "societe_defaut?",
                      format_bl, notes, adresse, telephone, email, interlocuteur, conditions_paiement,
                   groupe_id, (select g.nom from fournisseur g where g.id = fournisseur.groupe_id) as "groupe?",
-                  noms_documents, prefixes_codes, colonnes_export, fusionne_dans, cree_le"#,
+                  noms_documents, prefixes_codes, colonnes_export, factures_excel, fusionne_dans, cree_le"#,
         id,
         e.nom,
         normaliser(&e.nom),
@@ -788,7 +816,8 @@ async fn enregistrer(
         e.groupe_id,
         &e.noms_documents,
         &e.prefixes_codes,
-        e.colonnes_export
+        e.colonnes_export,
+        e.factures_excel
     )
     .fetch_optional(&mut *tx)
     .await?
@@ -988,7 +1017,7 @@ pub async fn fil(
                   (select raison_sociale from societe where id = societe_defaut_id) as "societe_defaut?",
                   format_bl, notes, adresse, telephone, email, interlocuteur, conditions_paiement,
                   groupe_id, (select g.nom from fournisseur g where g.id = fournisseur.groupe_id) as "groupe?",
-                  noms_documents, prefixes_codes, colonnes_export, fusionne_dans, cree_le
+                  noms_documents, prefixes_codes, colonnes_export, factures_excel, fusionne_dans, cree_le
            from fournisseur where id = $1"#,
         id
     )

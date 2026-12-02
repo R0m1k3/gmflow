@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update document set lignes_lues = lignes_lues or $3,\n                confiance = (coalesce(confiance, '{}'::jsonb) - 'lignes_tronquees')\n                            || jsonb_build_object('lignes_detail', $2::bigint)\n         where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "22ba6597aa3a1ee82ca2449363c65a8e3e5e3134ff49a6764df083729d70bd2d"
+}

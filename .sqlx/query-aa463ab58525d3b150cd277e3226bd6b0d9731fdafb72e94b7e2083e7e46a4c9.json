@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "update fournisseur set nom = $2, nom_normalise = $3, siret = $4, tva = $5, domaines = $6,\n              statut = $7, societe_defaut_id = $8, format_bl = $9, notes = $10,\n              code_gestion = $11, adresse = $12, telephone = $13, email = $14,\n              interlocuteur = $15, conditions_paiement = $16, groupe_id = $17,\n              noms_documents = $18, prefixes_codes = $19, colonnes_export = $20\n           where id = $1 and fusionne_dans is null\n           returning id, nom, code_gestion, siret, tva, domaines, statut, societe_defaut_id,\n                     (select raison_sociale from societe where id = societe_defaut_id) as \"societe_defaut?\",\n                     format_bl, notes, adresse, telephone, email, interlocuteur, conditions_paiement,\n                  groupe_id, (select g.nom from fournisseur g where g.id = fournisseur.groupe_id) as \"groupe?\",\n                  noms_documents, prefixes_codes, colonnes_export, fusionne_dans, cree_le",
+  "query": "select id, nom, code_gestion, siret, tva, domaines, statut, societe_defaut_id,\n                  (select raison_sociale from societe where id = societe_defaut_id) as \"societe_defaut?\",\n                  format_bl, notes, adresse, telephone, email, interlocuteur, conditions_paiement,\n                  groupe_id, (select g.nom from fournisseur g where g.id = fournisseur.groupe_id) as \"groupe?\",\n                  noms_documents, prefixes_codes, colonnes_export, factures_excel, fusionne_dans, cree_le\n           from fournisseur where id = $1",
   "describe": {
     "columns": [
       {
@@ -226,6 +226,17 @@
       },
       {
         "ordinal": 21,
+        "name": "factures_excel",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "fournisseur",
+            "name": "factures_excel"
+          }
+        }
+      },
+      {
+        "ordinal": 22,
         "name": "fusionne_dans",
         "type_info": "Int8",
         "origin": {
@@ -236,7 +247,7 @@
         }
       },
       {
-        "ordinal": 22,
+        "ordinal": 23,
         "name": "cree_le",
         "type_info": "Timestamptz",
         "origin": {
@@ -249,26 +260,7 @@
     ],
     "parameters": {
       "Left": [
-        "Int8",
-        "Text",
-        "Text",
-        "Text",
-        "Text",
-        "TextArray",
-        "Text",
-        "Int8",
-        "Text",
-        "Text",
-        "Text",
-        "Text",
-        "Text",
-        "Text",
-        "Text",
-        "Text",
-        "Int8",
-        "TextArray",
-        "TextArray",
-        "Text"
+        "Int8"
       ]
     },
     "nullable": [
@@ -294,8 +286,9 @@
       false,
       true,
       true,
+      true,
       false
     ]
   },
-  "hash": "03a7d76e0744c493568ff31865cc3c9b473a19d09d70f5d232beb573db3715da"
+  "hash": "aa463ab58525d3b150cd277e3226bd6b0d9731fdafb72e94b7e2083e7e46a4c9"
 }
