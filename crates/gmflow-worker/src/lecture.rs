@@ -421,6 +421,65 @@ pub async fn completer_factures_sans_totaux(pool: &PgPool) -> anyhow::Result<usi
     Ok(n)
 }
 
+/// Lignes lues avant le contrôle des quantités (`Ligne::recaler_quantite_entiere`) : article
+/// vendu à la pièce avec une quantité non entière, ou égale au montant de la ligne (colonne du
+/// montant prise pour la quantité), colis ou PCB non entiers. Recalées au démarrage du worker
+/// sans Claude, puis les pièces sont contrôlées et rapprochées de nouveau. Seulement les pièces
+/// pas encore validées ni parties. Rend le nombre de pièces changées.
+pub async fn recaler_quantites_lues(pool: &PgPool) -> anyhow::Result<usize> {
+    let lignes = sqlx::query!(
+        r#"select l.id, l.document_id, l.reference, l.designation, l.quantite, l.unite,
+                  l.prix_unitaire_ht as prix, l.montant_ht as montant, l.colis, l.pcb,
+                  l.remise_taux as remise
+           from ligne_document l join document d on d.id = l.document_id
+           where d.etat = 'lu' and d.type in ('facture', 'avoir', 'bl')
+             and d.verifie_le is null
+             and coalesce(d.statut_depot, 'a_verifier') in ('a_verifier', 'pret', 'doublon')
+             and (l.quantite <> trunc(l.quantite) or l.quantite = l.montant_ht
+                  or l.colis <> trunc(l.colis) or l.pcb <> trunc(l.pcb))
+           order by l.document_id, l.rang"#
+    )
+    .fetch_all(pool)
+    .await?;
+    let mut docs = Vec::new();
+    for r in lignes {
+        let mut l = extraction::Ligne {
+            reference: r.reference,
+            designation: r.designation,
+            quantite: r.quantite,
+            unite: r.unite,
+            prix_unitaire_ht: r.prix,
+            montant_ht: r.montant,
+            colis: r.colis,
+            pcb: r.pcb,
+            remise_taux: r.remise,
+            ..Default::default()
+        };
+        if !l.recaler_quantite_entiere() {
+            continue;
+        }
+        sqlx::query!(
+            "update ligne_document set quantite = $2, colis = $3, pcb = $4 where id = $1",
+            r.id,
+            l.quantite,
+            l.colis,
+            l.pcb
+        )
+        .execute(pool)
+        .await?;
+        if docs.last() != Some(&r.document_id) {
+            docs.push(r.document_id);
+        }
+    }
+    for id in &docs {
+        if let Err(e) = gmflow_core::depot::evaluer(pool, *id).await {
+            tracing::warn!(document = id, erreur = ?e, "contrôles avant dépôt impossibles");
+        }
+        gmflow_core::rapprochement::recalculer(pool, *id).await?;
+    }
+    Ok(docs.len())
+}
+
 /// Message de lecture sans le « montant TTC manque », une fois le TTC calculé.
 fn sans_ttc_manquant(message: Option<String>) -> Option<String> {
     const DEBUT: &str = "Lecture à vérifier : ";

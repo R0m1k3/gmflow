@@ -538,6 +538,56 @@ async fn facture_sans_tva_ni_ttc_calcules_depuis_les_lignes() {
     b.fermer().await;
 }
 
+#[tokio::test]
+async fn quantite_lue_comme_montant_recalee_au_demarrage() {
+    let faux = FauxClaude::new(&facture_ht_seul(), "{}");
+    let b = banc(&faux).await;
+    let a = societe(&b).await;
+    let m = mail(
+        &b,
+        a,
+        &fixtures::eml(
+            "tab-qte@test",
+            "Facture",
+            &[("facture.xlsx", "", &facture_sud_trading())],
+            false,
+        ),
+    )
+    .await;
+    let id = lire_le_document(&b, m).await;
+    // Ligne lue avant le contrôle des quantités : montant de la ligne pris pour la quantité.
+    let (rang, juste): (i32, Decimal) = sqlx::query_as(
+        "select rang, quantite from ligne_document
+         where document_id = $1 and quantite > 1 and prix_unitaire_ht <> 1
+           and montant_ht is not null order by rang limit 1",
+    )
+    .bind(id)
+    .fetch_one(b.pool())
+    .await
+    .unwrap();
+    sqlx::query(
+        "update ligne_document set quantite = montant_ht where document_id = $1 and rang = $2",
+    )
+    .bind(id)
+    .bind(rang)
+    .execute(b.pool())
+    .await
+    .unwrap();
+    assert_eq!(lecture::recaler_quantites_lues(b.pool()).await.unwrap(), 1);
+    let q: Decimal = sqlx::query_scalar(
+        "select quantite from ligne_document where document_id = $1 and rang = $2",
+    )
+    .bind(id)
+    .bind(rang)
+    .fetch_one(b.pool())
+    .await
+    .unwrap();
+    assert_eq!(q, juste);
+    // Rien à refaire au démarrage suivant.
+    assert_eq!(lecture::recaler_quantites_lues(b.pool()).await.unwrap(), 0);
+    b.fermer().await;
+}
+
 /// BL Polyflame : en-tête de l'expédition en ligne 1, intitulés des articles en anglais en
 /// ligne 3, décimales écrites « ,25 ».
 fn bl_polyflame() -> Vec<u8> {
