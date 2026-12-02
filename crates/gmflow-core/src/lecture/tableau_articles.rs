@@ -592,8 +592,21 @@ fn champ_intitule(h: &str) -> Option<(&'static str, i32)> {
             "montant_ht" | "prix_unitaire_ht" => ["tva", "ttc", "vente", "public", "conseille"]
                 .iter()
                 .any(|m| contient_mot(h, m)),
+            // « Code produit éco-mobilier », « Code douanier » : pas la référence de l'article.
             "reference" => [
-                "ean", "gencod", "barre", "barres", "client", "commande", "bl",
+                "ean",
+                "gencod",
+                "barre",
+                "barres",
+                "client",
+                "commande",
+                "bl",
+                "eco",
+                "mobilier",
+                "ecomobilier",
+                "douanier",
+                "douane",
+                "deee",
             ]
             .iter()
             .any(|m| contient_mot(h, m)),
@@ -1080,6 +1093,44 @@ pub fn lire(grilles: &[Grille], apprises: &Apprises) -> Option<TableauLu> {
     Some(assembler(grilles, &trouvees, origine, None))
 }
 
+/// Clés d'un article pour reconnaître une feuille qui en reprend une autre : sa référence et
+/// son gencod (« - » ou un seul caractère ne comptent pas).
+fn cles_article(l: &Ligne) -> impl Iterator<Item = (bool, String)> + '_ {
+    [(true, l.reference.as_deref()), (false, l.gencod.as_deref())]
+        .into_iter()
+        .filter_map(|(r, x)| {
+            let x: String = x?
+                .chars()
+                .filter(|c| c.is_alphanumeric())
+                .collect::<String>()
+                .to_uppercase();
+            (x.chars().count() >= 2).then_some((r, x))
+        })
+}
+
+/// Les lignes d'une feuille reprennent-elles celles des feuilles déjà lues ? Oui quand au moins
+/// la moitié de ses articles (même référence ou même gencod) y sont déjà : c'est un détail ou
+/// un récapitulatif, pas une livraison de plus.
+fn reprend_des_articles_lus(lus: &[Ligne], feuille: &[Ligne]) -> bool {
+    let deja: std::collections::HashSet<(bool, String)> =
+        lus.iter().flat_map(cles_article).collect();
+    if deja.is_empty() {
+        return false;
+    }
+    let (mut avec_cle, mut repris) = (0, 0);
+    for l in feuille {
+        let mut cles = cles_article(l).peekable();
+        if cles.peek().is_none() {
+            continue;
+        }
+        avec_cle += 1;
+        if cles.any(|k| deja.contains(&k)) {
+            repris += 1;
+        }
+    }
+    avec_cle > 0 && repris * 2 >= avec_cle
+}
+
 fn assembler(
     grilles: &[Grille],
     trouvees: &[(usize, Correspondance, Origine)],
@@ -1093,6 +1144,12 @@ fn assembler(
         match trouvees.iter().find(|(k, _, _)| *k == i) {
             Some((_, c, _)) => {
                 let (l, a, rangs) = extraire(g, c);
+                if reprend_des_articles_lus(&lignes, &l) {
+                    // Détail d'articles déjà lus (JJA « détail gencod fille » : chaque article
+                    // du bon, puis ses gencods « filles » sans prix) : pas des lignes en plus.
+                    extrait.push_str("(détail des articles des feuilles précédentes : ignorée)\n");
+                    continue;
+                }
                 extrait.push_str(&extrait_feuille(g, c.ligne_entete, &rangs));
                 lignes.extend(l);
                 anomalies.extend(a);
@@ -1315,6 +1372,146 @@ mod tests {
             nom: "BL".into(),
             lignes,
         }
+    }
+
+    fn n(x: Decimal) -> Valeur {
+        Valeur::Nombre(x)
+    }
+
+    /// BL EasyRé@ (JJA) : feuille « Bon expédition », puis « détail gencod fille » qui reprend
+    /// chaque article avec ses gencods « filles » sans prix (« - ») : seules les lignes du bon.
+    #[test]
+    fn feuille_de_detail_des_articles_ignoree() {
+        let bon = Grille {
+            nom: "Bon expédition".into(),
+            lignes: vec![
+                vec![
+                    t("Référence JJA"),
+                    t("Gencod"),
+                    t("Désignation"),
+                    t("Quantité (en pièces)"),
+                    t("PA HT"),
+                    t("Montant total HT"),
+                ],
+                vec![
+                    t("111000"),
+                    t("3560238513941"),
+                    t("POELE 20 ALU FORGE CARACTERE"),
+                    n(dec!(6.0)),
+                    n(dec!(5.5)),
+                    n(dec!(33.0)),
+                ],
+                vec![
+                    t("111001"),
+                    t("3560238513958"),
+                    t("POELE 24 ALU FORGE CARACTERE"),
+                    n(dec!(6.0)),
+                    n(dec!(6.5)),
+                    n(dec!(39.0)),
+                ],
+                vec![
+                    t("111534"),
+                    t("3560238519936"),
+                    t("BOITE FROMAGE PS+BAM"),
+                    n(dec!(12.0)),
+                    n(dec!(2.25)),
+                    n(dec!(27.0)),
+                ],
+            ],
+        };
+        let detail = Grille {
+            nom: "détail gencod fille".into(),
+            lignes: vec![
+                vec![t("DETAIL GENCOD FILLES")],
+                vec![
+                    t("Référence JJA"),
+                    t("Désignation"),
+                    t("Gencod"),
+                    t("Quantité (en pièces)"),
+                    t("PA HT"),
+                ],
+                vec![
+                    t("111001"),
+                    t("POELE 24 ALU FORGE CARACTERE"),
+                    t("3560238513958"),
+                    n(dec!(6.0)),
+                    n(dec!(6.5)),
+                ],
+                vec![
+                    t("111001"),
+                    t("POELE 24 CARACTERE SPECIFIQUE CUSTOMERS RAVATE"),
+                    t("3560238714317"),
+                    n(dec!(6.0)),
+                    t("-"),
+                ],
+                vec![
+                    t("111000"),
+                    t("POELE 20 ALU FORGE CARACTERE"),
+                    t("3560238513941"),
+                    n(dec!(6.0)),
+                    n(dec!(5.5)),
+                ],
+                vec![
+                    t("111000"),
+                    t("POELE 20 CARACTERE SPECIFIQUE CUSTOMERS RAVATE"),
+                    t("3560238714232"),
+                    n(dec!(6.0)),
+                    t("-"),
+                ],
+                vec![
+                    t("111534"),
+                    t("BOITE FROMAGE PS+BAM"),
+                    t("3560238519936"),
+                    n(dec!(12.0)),
+                    n(dec!(2.25)),
+                ],
+            ],
+        };
+        let lu = lire(&[bon.clone(), detail], &Apprises::new()).unwrap();
+        assert_eq!(lu.lignes.len(), 3);
+        assert!(lu.lignes.iter().all(|l| l.prix_unitaire_ht.is_some()));
+        // Deux feuilles d'articles différents : les deux sont lues.
+        let autre = Grille {
+            nom: "Suite".into(),
+            lignes: vec![
+                vec![
+                    t("Référence JJA"),
+                    t("Gencod"),
+                    t("Désignation"),
+                    t("Quantité (en pièces)"),
+                    t("PA HT"),
+                    t("Montant total HT"),
+                ],
+                vec![
+                    t("200001"),
+                    t("3560238500002"),
+                    t("VASE"),
+                    n(dec!(2.0)),
+                    n(dec!(4.0)),
+                    n(dec!(8.0)),
+                ],
+                vec![
+                    t("111000"),
+                    t("3560238513941"),
+                    t("POELE 20 ALU FORGE CARACTERE"),
+                    n(dec!(6.0)),
+                    n(dec!(5.5)),
+                    n(dec!(33.0)),
+                ],
+                vec![
+                    t("200003"),
+                    t("3560238500026"),
+                    t("BOL"),
+                    n(dec!(4.0)),
+                    n(dec!(1.0)),
+                    n(dec!(4.0)),
+                ],
+            ],
+        };
+        assert_eq!(
+            lire(&[bon, autre], &Apprises::new()).unwrap().lignes.len(),
+            6
+        );
     }
 
     #[test]

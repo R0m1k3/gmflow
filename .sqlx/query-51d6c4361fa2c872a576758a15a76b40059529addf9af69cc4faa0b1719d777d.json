@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select d.id from document d\n           where d.etat = 'lu' and d.voie = 'tableur' and d.type in ('facture', 'avoir', 'bl')\n             and d.verifie_le is null\n             and coalesce(d.statut_depot, 'a_verifier') in ('a_verifier', 'pret', 'doublon')\n             and not exists (select 1 from ligne_document l\n                             where l.document_id = d.id and l.corrigee_le is not null)\n             and not exists (select 1 from journal j where j.action = 'relecture_tableur'\n                             and j.objet_type = 'document' and j.objet_id = d.id::text)\n             and (exists (select 1 from ligne_document l\n                          where l.document_id = d.id and l.reference is not null\n                            and l.reference !~ '[[:alnum:]]')\n                  or exists (select 1 from ligne_document a join ligne_document b\n                               on b.document_id = a.document_id and b.rang > a.rang\n                              and upper(b.reference) = upper(a.reference)\n                             where a.document_id = d.id\n                               and (a.prix_unitaire_ht is null) <> (b.prix_unitaire_ht is null)))\n           order by d.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "document",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "51d6c4361fa2c872a576758a15a76b40059529addf9af69cc4faa0b1719d777d"
+}

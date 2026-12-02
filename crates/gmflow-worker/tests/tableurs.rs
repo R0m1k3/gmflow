@@ -771,3 +771,51 @@ async fn bl_en_anglais_chiffre_meme_avec_une_correspondance_apprise_pauvre() {
     assert_eq!(faux.appels().len(), 1, "aucune question sur les colonnes");
     b.fermer().await;
 }
+
+#[tokio::test]
+async fn tableur_lu_avec_une_feuille_de_detail_relu_au_demarrage() {
+    let faux = FauxClaude::new(&facture_ht_seul(), "{}");
+    let b = banc(&faux).await;
+    let a = societe(&b).await;
+    let m = mail(
+        &b,
+        a,
+        &fixtures::eml(
+            "tab-detail@test",
+            "Facture",
+            &[("facture.xlsx", "", &facture_sud_trading())],
+            false,
+        ),
+    )
+    .await;
+    let id = lire_le_document(&b, m).await;
+    let n: i64 = sqlx::query_scalar("select count(*) from ligne_document where document_id = $1")
+        .bind(id)
+        .fetch_one(b.pool())
+        .await
+        .unwrap();
+    assert_eq!(lecture::relire_tableurs_mal_lus(b.pool()).await.unwrap(), 0);
+    // Lu avant 0.7.3 : la feuille « détail gencod fille » ajoutait un article déjà lu, sans prix.
+    sqlx::query(
+        "insert into ligne_document (document_id, rang, reference, designation, quantite)
+         select document_id, 1000, reference, designation || ' SPECIFIQUE', quantite
+         from ligne_document where document_id = $1 and reference is not null
+         order by rang limit 1",
+    )
+    .bind(id)
+    .execute(b.pool())
+    .await
+    .unwrap();
+    assert_eq!(lecture::relire_tableurs_mal_lus(b.pool()).await.unwrap(), 1);
+    assert_eq!(lire_le_document(&b, m).await, id);
+    let apres: i64 =
+        sqlx::query_scalar("select count(*) from ligne_document where document_id = $1")
+            .bind(id)
+            .fetch_one(b.pool())
+            .await
+            .unwrap();
+    assert_eq!(apres, n);
+    // Une seule fois.
+    assert_eq!(lecture::relire_tableurs_mal_lus(b.pool()).await.unwrap(), 0);
+    b.fermer().await;
+}

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update document set etat = 'a_lire', planifie_le = now(), message = null\n             where id = $1 and etat = 'lu'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0dc5aa48474e3db212c21dbeb42802a01009ed529a8ff2aa31902c0c2d588389"
+}
