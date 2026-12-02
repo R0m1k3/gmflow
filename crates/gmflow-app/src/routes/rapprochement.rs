@@ -357,7 +357,8 @@ pub async fn detail(
 ) -> Resultat<Json<DetailRapprochement>> {
     controler_visible(&etat, &acces, id).await?;
     let d = sqlx::query!(
-        "select type, fournisseur_id, lignes_lues, numeros_bl, rapprochement_ignore
+        "select type, fournisseur_id, lignes_lues, numeros_bl, rapprochement_ignore,
+                numero, montant_ht, remise_ht
          from document where id = $1",
         id
     )
@@ -426,7 +427,7 @@ pub async fn detail(
         livraison: r.v,
     })
     .collect();
-    let liens = lignes_liens
+    let liens: Vec<LienVue> = lignes_liens
         .into_iter()
         .filter_map(|l| {
             docs.iter().find(|d| d.id == l.autre).map(|autre| LienVue {
@@ -461,9 +462,13 @@ pub async fn detail(
                    left join fournisseur fo on fo.id = d.fournisseur_id
                    left join societe s on s.id = d.societe_id
                    where d.etat = 'lu' and d.type = $1 and d.fournisseur_id = $2 and d.id <> $3
+                     and not d.rapprochement_ignore
                      and not exists (select 1 from rapprochement r where not r.rejete
                                      and ((r.facture_id = $3 and r.bl_id = d.id)
                                           or (r.bl_id = $3 and r.facture_id = d.id)))
+                     -- Un BL déjà lié à une autre facture n'est plus à lier.
+                     and ($1 <> 'bl' or not exists (select 1 from rapprochement r
+                                                    where not r.rejete and r.bl_id = d.id))
                      and exists (select 1 from mail_boite_vue mb join boite_mail b on b.id = mb.boite_id
                                  where mb.mail_id = d.mail_id and ($4::bigint is null or b.societe_id = $4))
                      -- Même société que le document ouvert (boîtes de leurs mails).
@@ -485,6 +490,20 @@ pub async fn detail(
         }
         _ => Vec::new(),
     };
+    let candidats = match d.fournisseur_id {
+        Some(f) if !candidats.is_empty() => {
+            let ouvert = Ouvert {
+                type_doc: d.r#type.as_deref().unwrap_or(""),
+                numero: d.numero.as_deref(),
+                numeros_bl: &d.numeros_bl,
+                ht: d.montant_ht,
+                remise_ht: d.remise_ht,
+                lies: &liens,
+            };
+            filtrer_candidats(&etat, f, &ouvert, candidats).await?
+        }
+        _ => candidats,
+    };
     Ok(Json(DetailRapprochement {
         lignes,
         lignes_lues: d.lignes_lues,
@@ -494,6 +513,88 @@ pub async fn detail(
         logiflow,
         candidats,
     }))
+}
+
+/// Document ouvert, vu par `filtrer_candidats`.
+struct Ouvert<'a> {
+    type_doc: &'a str,
+    numero: Option<&'a str>,
+    numeros_bl: &'a [String],
+    ht: Option<Decimal>,
+    remise_ht: Option<Decimal>,
+    lies: &'a [LienVue],
+}
+
+/// Candidats vraiment possibles : jamais un BL dont un autre exemplaire (même n°) est déjà lié,
+/// ni un BL qui dépasse ce que la facture laisse à couvrir (`rap::montant_a_lier`) ; un BL cité
+/// par la facture passe toujours, en tête.
+async fn filtrer_candidats(
+    etat: &Etat,
+    fournisseur_id: i64,
+    o: &Ouvert<'_>,
+    candidats: Vec<DocRap>,
+) -> Resultat<Vec<DocRap>> {
+    let mut c = etat.pool.acquire().await?;
+    let deja = rap::numeros_bl_lies(&mut c, fournisseur_id).await?;
+    let somme = |hts: &mut dyn Iterator<Item = Option<Decimal>>| -> Decimal { hts.flatten().sum() };
+    match o.type_doc {
+        "facture" => {
+            let cites: Vec<String> = o.numeros_bl.iter().filter_map(|n| rap::cle_bl(n)).collect();
+            let lies = somme(&mut o.lies.iter().map(|l| l.autre.montant_ht));
+            let mut garde: Vec<(bool, DocRap)> = candidats
+                .into_iter()
+                .filter_map(|b| {
+                    let cle = b.numero.as_deref().and_then(rap::cle_bl);
+                    if cle.as_ref().is_some_and(|k| deja.contains(k)) {
+                        return None;
+                    }
+                    let cite = cle.is_some_and(|k| cites.contains(&k));
+                    (cite || rap::montant_a_lier(o.ht, o.remise_ht, lies, b.montant_ht))
+                        .then_some((cite, b))
+                })
+                .collect();
+            // Cités d'abord, puis l'ordre d'origine (date décroissante).
+            garde.sort_by_key(|(cite, _)| !*cite);
+            Ok(garde.into_iter().map(|(_, b)| b).collect())
+        }
+        "bl" => {
+            // BL déjà lié, ou autre exemplaire déjà lié : plus rien à lier.
+            let cle = o.numero.and_then(rap::cle_bl);
+            if !o.lies.is_empty() || cle.as_ref().is_some_and(|k| deja.contains(k)) {
+                return Ok(Vec::new());
+            }
+            let ids: Vec<i64> = candidats.iter().map(|f| f.id).collect();
+            let factures: HashMap<i64, (Vec<String>, Decimal)> = sqlx::query!(
+                r#"select f.id, f.numeros_bl,
+                          coalesce(sum(b.montant_ht) filter (where r.id is not null), 0) as "lies!"
+                   from document f
+                   left join rapprochement r on r.facture_id = f.id and not r.rejete
+                   left join document b on b.id = r.bl_id
+                   where f.id = any($1)
+                   group by f.id"#,
+                &ids
+            )
+            .fetch_all(&mut *c)
+            .await?
+            .into_iter()
+            .map(|r| (r.id, (r.numeros_bl, r.lies)))
+            .collect();
+            let mut garde: Vec<(bool, DocRap)> = candidats
+                .into_iter()
+                .filter_map(|f| {
+                    let (numeros, lies) = factures.get(&f.id).cloned().unwrap_or_default();
+                    let cite = cle.as_ref().is_some_and(|k| {
+                        numeros.iter().any(|n| rap::cle_bl(n).as_ref() == Some(k))
+                    });
+                    (cite || rap::montant_a_lier(f.montant_ht, f.remise_ht, lies, o.ht))
+                        .then_some((cite, f))
+                })
+                .collect();
+            garde.sort_by_key(|(cite, _)| !*cite);
+            Ok(garde.into_iter().map(|(_, f)| f).collect())
+        }
+        _ => Ok(candidats),
+    }
 }
 
 /// Documents visibles parmi `ids`.

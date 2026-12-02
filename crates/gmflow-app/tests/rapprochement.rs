@@ -444,3 +444,142 @@ async fn bl_d_une_autre_societe_jamais_propose_ni_lie() {
     assert_eq!(r.code, StatusCode::BAD_REQUEST, "{}", r.json);
     m.app.fermer().await;
 }
+
+/// Cas réel (facture 261201105) : elle cite le BL « 261200737 », reçu sous le n°
+/// « BL.261200737 » et en deux exemplaires ; un autre BL est déjà sur une autre facture.
+#[tokio::test]
+async fn candidats_ni_deja_lies_ni_doubles_ni_hors_montant() {
+    let app = Appli::new().await;
+    let sa = app.societe("Frouard").await;
+    let ba = app.boite(sa, "Compta Frouard").await;
+    let f: i64 = sqlx::query_scalar(
+        "insert into fournisseur (nom, nom_normalise, statut) values ('Durand', 'durand', 'valide') returning id",
+    )
+    .fetch_one(app.pool())
+    .await
+    .unwrap();
+    app.utilisateur("admin", MDP, "admin", None).await;
+    let c = app.connecter("admin", MDP).await;
+    let facture = doc(&app, ba, sa, f, "facture", "261201105", "C-1", 1148.0).await;
+    sqlx::query("update document set numeros_bl = '{261200737}' where id = $1")
+        .bind(facture)
+        .execute(app.pool())
+        .await
+        .unwrap();
+    let bl = doc(&app, ba, sa, f, "bl", "BL.261200737", "C-9", 1148.0).await;
+    let bl_double = doc(&app, ba, sa, f, "bl", "261200737", "C-9", 1148.0).await;
+    // Déjà sur une autre facture (même n° de commande).
+    let autre = doc(&app, ba, sa, f, "facture", "261100001", "C-2", 484.8).await;
+    let bl_autre = doc(&app, ba, sa, f, "bl", "BL.261106602", "C-2", 484.8).await;
+    // Libre, mais la facture est déjà couverte.
+    let bl_libre = doc(&app, ba, sa, f, "bl", "BL.261106700", "C-3", 484.8).await;
+    for id in [autre, bl_autre, facture, bl, bl_double, bl_libre] {
+        gmflow_core::rapprochement::recalculer(app.pool(), id)
+            .await
+            .unwrap();
+    }
+    let lies = |id: i64| {
+        let app = &app;
+        async move {
+            sqlx::query_scalar::<_, i64>(
+                "select facture_id from rapprochement where bl_id = $1 and not rejete",
+            )
+            .bind(id)
+            .fetch_all(app.pool())
+            .await
+            .unwrap()
+        }
+    };
+    assert_eq!(
+        lies(bl).await,
+        [facture],
+        "« BL.261200737 » = « 261200737 »"
+    );
+    // Facture lue avant la 0.7.1 (lien absent) : le rattrapage du démarrage la relie.
+    sqlx::query("delete from rapprochement where bl_id = $1")
+        .bind(bl)
+        .execute(app.pool())
+        .await
+        .unwrap();
+    assert!(
+        gmflow_core::rapprochement::relier_bl_cites(app.pool())
+            .await
+            .unwrap()
+            >= 1
+    );
+    assert_eq!(lies(bl).await, [facture]);
+    assert_eq!(
+        lies(bl_double).await,
+        Vec::<i64>::new(),
+        "second exemplaire : pas lié"
+    );
+    assert_eq!(lies(bl_autre).await, [autre]);
+    let ids = |r: &serde_json::Value| -> Vec<i64> {
+        r["candidats"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|d| d["id"].as_i64().unwrap())
+            .collect()
+    };
+    let r = app
+        .requete(
+            "GET",
+            &format!("/api/documents/{facture}/rapprochement"),
+            None,
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.code, StatusCode::OK, "{}", r.json);
+    assert_eq!(ids(&r.json), Vec::<i64>::new(), "{}", r.json["candidats"]);
+    // Côté BL : le second exemplaire ne propose aucune facture ; le BL libre ne propose pas la
+    // facture déjà couverte.
+    for b in [bl_double, bl_libre] {
+        let r = app
+            .requete(
+                "GET",
+                &format!("/api/documents/{b}/rapprochement"),
+                None,
+                Some(&c),
+            )
+            .await;
+        assert_eq!(
+            ids(&r.json),
+            Vec::<i64>::new(),
+            "{b} : {}",
+            r.json["candidats"]
+        );
+    }
+    // Une fois le BL délié, la facture a de nouveau 1 148 € à couvrir : ses deux exemplaires
+    // (cités) reviennent en tête, pas le BL d'une autre facture.
+    let lien: i64 = sqlx::query_scalar("select id from rapprochement where bl_id = $1")
+        .bind(bl)
+        .fetch_one(app.pool())
+        .await
+        .unwrap();
+    let r = app
+        .requete(
+            "DELETE",
+            &format!("/api/rapprochement/{lien}"),
+            None,
+            Some(&c),
+        )
+        .await;
+    assert_eq!(r.code, StatusCode::NO_CONTENT, "{}", r.json);
+    let r = app
+        .requete(
+            "GET",
+            &format!("/api/documents/{facture}/rapprochement"),
+            None,
+            Some(&c),
+        )
+        .await;
+    let cands = ids(&r.json);
+    assert_eq!(cands[..2].len(), 2, "{}", r.json["candidats"]);
+    assert!(
+        cands[..2].contains(&bl) && cands[..2].contains(&bl_double),
+        "{cands:?}"
+    );
+    assert!(!cands.contains(&bl_autre), "{cands:?}");
+    app.fermer().await;
+}

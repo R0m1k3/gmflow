@@ -19,7 +19,7 @@
   import { api, message } from '#lib/api.ts';
   import { raccourcis } from '#lib/clavier.ts';
   import { libelleMethode, libelleStatutEnvoi, nomOutil, titreEnvoi } from '#lib/libelles.ts';
-  import { additionRapprochement, type Addition } from './addition.ts';
+  import { additionRapprochement, cleBl, type Addition } from './addition.ts';
   import { dateFr, jourHeure, phraseEcartLigne, texteRemise, typeNumero } from './DocOutils.ts';
   import Icone from './Icone.svelte';
   import Kbd from './Kbd.svelte';
@@ -93,7 +93,8 @@
   /** Pourquoi ce candidat est proposé. */
   function raison(c: DocRap): string {
     if (c.numero_commande && d.numero_commande && c.numero_commande === d.numero_commande) return `même commande ${c.numero_commande}`;
-    if (facture && c.numero && rap?.numeros_bl.includes(c.numero)) return 'cité dans la facture';
+    const k = c.numero ? cleBl(c.numero) : '';
+    if (facture && k && rap?.numeros_bl.some((n) => cleBl(n) === k)) return 'cité dans la facture';
     return 'même fournisseur';
   }
 

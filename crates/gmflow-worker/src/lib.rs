@@ -338,6 +338,14 @@ pub async fn lancer(config: Config) -> anyhow::Result<()> {
         Ok(n) => tracing::info!(pieces = n, "quantités lues recalées sur montant ÷ prix"),
         Err(e) => tracing::warn!(erreur = %e, "recalage des quantités lues"),
     }
+    match gmflow_core::rapprochement::relier_bl_cites(&ctx.pool).await {
+        Ok(0) => {}
+        Ok(n) => tracing::info!(
+            factures = n,
+            "factures qui citent des BL rapprochées de nouveau"
+        ),
+        Err(e) => tracing::warn!(erreur = %e, "rapprochement des BL cités"),
+    }
     match lecture::completer_factures_sans_totaux(&ctx.pool).await {
         Ok(0) => {}
         Ok(n) => tracing::info!(
