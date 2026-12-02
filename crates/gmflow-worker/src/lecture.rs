@@ -423,7 +423,8 @@ pub async fn completer_factures_sans_totaux(pool: &PgPool) -> anyhow::Result<usi
 
 /// Lignes lues avant le contrôle des quantités (`Ligne::recaler_quantite_entiere`) : article
 /// vendu à la pièce avec une quantité non entière, ou égale au montant de la ligne (colonne du
-/// montant prise pour la quantité), colis ou PCB non entiers. Recalées au démarrage du worker
+/// montant prise pour la quantité), colis ou PCB non entiers, colis × PCB qui ne donne pas la
+/// quantité (`Ligne::accorder_colis`). Recalées au démarrage du worker
 /// sans Claude, puis les pièces sont contrôlées et rapprochées de nouveau. Seulement les pièces
 /// pas encore validées ni parties. Rend le nombre de pièces changées.
 pub async fn recaler_quantites_lues(pool: &PgPool) -> anyhow::Result<usize> {
@@ -436,7 +437,8 @@ pub async fn recaler_quantites_lues(pool: &PgPool) -> anyhow::Result<usize> {
              and d.verifie_le is null
              and coalesce(d.statut_depot, 'a_verifier') in ('a_verifier', 'pret', 'doublon')
              and (l.quantite <> trunc(l.quantite) or l.quantite = l.montant_ht
-                  or l.colis <> trunc(l.colis) or l.pcb <> trunc(l.pcb))
+                  or l.colis <> trunc(l.colis) or l.pcb <> trunc(l.pcb)
+                  or l.colis * l.pcb <> l.quantite)
            order by l.document_id, l.rang"#
     )
     .fetch_all(pool)
@@ -455,7 +457,8 @@ pub async fn recaler_quantites_lues(pool: &PgPool) -> anyhow::Result<usize> {
             remise_taux: r.remise,
             ..Default::default()
         };
-        if !l.recaler_quantite_entiere() {
+        let recalee = l.recaler_quantite_entiere();
+        if !(l.accorder_colis() || recalee) {
             continue;
         }
         sqlx::query!(

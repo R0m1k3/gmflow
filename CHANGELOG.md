@@ -2,6 +2,14 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.7.2 — 2 décembre 2026
+
+- Écarts facture – BL : une ligne dont le nombre de colis a été mal lu (par exemple 4 colis
+  de 12 alors que la facture dit 12 pièces à 2,95 € = 35,40 €) n'est plus comptée 48 pièces.
+  Quand la quantité donne le montant de la ligne et que colis × conditionnement ne le donne pas,
+  la quantité fait foi. Les pièces pas encore validées sont corrigées au démarrage du worker et
+  leurs écarts recalculés.
+
 ## 0.7.1 — 2 décembre 2026
 
 - Rapprochement : un BL lu « BL.261200737 » est reconnu comme le BL « 261200737 » cité par la

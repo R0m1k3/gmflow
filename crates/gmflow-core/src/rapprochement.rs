@@ -225,10 +225,19 @@ fn cle_gencod(l: &Ligne) -> Option<String> {
 }
 
 /// Quantité livrée ou facturée en unités : colis × PCB quand la ligne donne les deux (comme
-/// l'export Phénix), sinon la quantité.
+/// l'export Phénix), sinon la quantité. La quantité lue reste quand elle seule donne le montant
+/// de la ligne (colis mal lu).
 fn quantite(l: &Ligne) -> Option<Decimal> {
     match (l.colis, l.pcb) {
-        (Some(c), Some(p)) if c > Decimal::ZERO && p > Decimal::ZERO => Some(c * p),
+        (Some(c), Some(p))
+            if c > Decimal::ZERO
+                && p > Decimal::ZERO
+                && !l.quantite.is_some_and(|q| {
+                    q != c * p && l.colle_au_montant(q) && !l.colle_au_montant(c * p)
+                }) =>
+        {
+            Some(c * p)
+        }
         _ => l.quantite,
     }
 }

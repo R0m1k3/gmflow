@@ -125,6 +125,7 @@ impl Ligne {
         b(&mut self.pv_conseille, montant::prix);
         self.recaler_quantite_en_colis();
         self.recaler_quantite_entiere();
+        self.accorder_colis();
     }
 
     /// Article vendu au poids, à la longueur, à la surface ou au volume (unité kg, m, L, m²…,
@@ -246,6 +247,46 @@ impl Ligne {
     /// Quantité impossible pour un article vendu à la pièce : pas un nombre entier.
     pub fn quantite_impossible(&self) -> bool {
         self.quantite.is_some_and(|q| !q.fract().is_zero()) && !self.vendu_a_la_mesure()
+    }
+
+    /// Vrai si `qte` × prix unitaire (moins la remise de la ligne) donne le montant de la ligne,
+    /// à l'arrondi près ; faux sans prix ou sans montant.
+    pub fn colle_au_montant(&self, qte: Decimal) -> bool {
+        let (Some(pu), Some(m)) = (
+            self.prix_unitaire_ht.filter(|p| *p > Decimal::ZERO),
+            self.montant_ht.filter(|m| *m > Decimal::ZERO),
+        ) else {
+            return false;
+        };
+        let net = Decimal::ONE
+            - self
+                .remise_taux
+                .filter(|r| *r > Decimal::ZERO && *r < Decimal::ONE_HUNDRED)
+                .unwrap_or_default()
+                / Decimal::ONE_HUNDRED;
+        let tolerance = (m * dec!(0.005)).max(dec!(0.02));
+        (qte * pu * net - m).abs() <= tolerance
+    }
+
+    /// Colis mal lu (BO0214 : 12 facturés à 2,95 € = 35,40 €, mais colis 4 × PCB 12 = 48) :
+    /// quand la quantité donne le montant de la ligne et pas colis × PCB, la quantité fait foi ;
+    /// colis devient quantité ÷ PCB si la division tombe juste, sinon il est oublié. Rend vrai
+    /// si la ligne a changé.
+    pub fn accorder_colis(&mut self) -> bool {
+        let (Some(q), Some(c), Some(p)) = (self.quantite, self.colis, self.pcb) else {
+            return false;
+        };
+        if q <= Decimal::ZERO
+            || p <= Decimal::ZERO
+            || c * p == q
+            || !self.colle_au_montant(q)
+            || self.colle_au_montant(c * p)
+        {
+            return false;
+        }
+        let colis = q / p;
+        self.colis = colis.fract().is_zero().then_some(colis);
+        true
     }
 
     /// Quantité imprimée en colis à côté d'un conditionnement (« Cond. 10 | Quantité 2 »,
@@ -1479,6 +1520,32 @@ mod tests_montants_bl {
         l.pcb = Some(dec!(2.46));
         l.normaliser();
         assert_eq!((l.colis, l.pcb), (Some(dec!(24)), None));
+    }
+
+    #[test]
+    fn colis_accorde_a_la_quantite() {
+        // BO0214 : 12 × 2,95 = 35,40, colis 4 × PCB 12 = 48 faux → colis 1.
+        let mut l = ligne(dec!(12), Some(dec!(2.95)));
+        l.montant_ht = Some(dec!(35.40));
+        l.colis = Some(dec!(4));
+        l.pcb = Some(dec!(12));
+        l.normaliser();
+        assert_eq!(
+            (l.quantite, l.colis, l.pcb),
+            (Some(dec!(12)), Some(dec!(1)), Some(dec!(12)))
+        );
+        // Division qui ne tombe pas juste : colis oublié.
+        let mut l = ligne(dec!(10), Some(dec!(2)));
+        l.montant_ht = Some(dec!(20));
+        l.colis = Some(dec!(4));
+        l.pcb = Some(dec!(12));
+        assert!(l.accorder_colis());
+        assert_eq!(l.colis, None);
+        // Sans montant, rien ne départage : rien ne change.
+        let mut l = ligne(dec!(12), Some(dec!(2.95)));
+        l.colis = Some(dec!(4));
+        l.pcb = Some(dec!(12));
+        assert!(!l.accorder_colis());
     }
 
     #[test]
