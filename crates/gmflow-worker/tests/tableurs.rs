@@ -585,6 +585,27 @@ async fn quantite_lue_comme_montant_recalee_au_demarrage() {
     assert_eq!(q, juste);
     // Rien à refaire au démarrage suivant.
     assert_eq!(lecture::recaler_quantites_lues(b.pool()).await.unwrap(), 0);
+    // Colis mal lu (7 × PCB = 7 fois la quantité, qui seule donne le montant) : colis 1.
+    sqlx::query(
+        "update ligne_document set colis = 7, pcb = $3 where document_id = $1 and rang = $2",
+    )
+    .bind(id)
+    .bind(rang)
+    .bind(juste)
+    .execute(b.pool())
+    .await
+    .unwrap();
+    assert_eq!(lecture::recaler_quantites_lues(b.pool()).await.unwrap(), 1);
+    let (q, colis): (Decimal, Option<Decimal>) = sqlx::query_as(
+        "select quantite, colis from ligne_document where document_id = $1 and rang = $2",
+    )
+    .bind(id)
+    .bind(rang)
+    .fetch_one(b.pool())
+    .await
+    .unwrap();
+    assert_eq!((q, colis), (juste, Some(Decimal::ONE)));
+    assert_eq!(lecture::recaler_quantites_lues(b.pool()).await.unwrap(), 0);
     b.fermer().await;
 }
 

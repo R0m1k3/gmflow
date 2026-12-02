@@ -420,3 +420,32 @@ fn montant_d_un_bl_a_lier() {
     ));
     assert!(montant_a_lier(ht, None, Decimal::ZERO, None));
 }
+
+/// BO0214 : facture lue 12 × 2,95 € = 35,40 € mais avec un colis faux (4 × PCB 12 = 48) ; le
+/// BL dit 12. La quantité, seule à donner le montant, l'emporte : pas d'écart.
+#[test]
+fn colis_mal_lu_sur_la_facture_ignore() {
+    let mut f = ligne_prix(
+        Some("BO0214"),
+        "Diffuseur apothicaire",
+        dec!(12),
+        dec!(2.95),
+    );
+    f.montant_ht = Some(dec!(35.40));
+    f.colis = Some(dec!(4));
+    f.pcb = Some(dec!(12));
+    let mut b = ligne_prix(
+        Some("BO0214"),
+        "Diffuseur apothicaire",
+        dec!(12),
+        dec!(2.95),
+    );
+    b.colis = Some(dec!(1));
+    b.pcb = Some(dec!(12));
+    assert!(comparer(&[f.clone()], &[b.clone()], None).is_empty());
+    // Colis × PCB qui donne le montant : il reste la référence (quantité lue en colis).
+    f.quantite = Some(dec!(4));
+    f.montant_ht = Some(dec!(141.60));
+    let e = comparer(&[f], &[b], None);
+    assert_eq!((e.len(), e[0].qte_facture), (1, dec!(48)), "{e:?}");
+}
