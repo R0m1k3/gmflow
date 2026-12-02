@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select t.id from document t\n           where t.detail_de = $1 and t.etat = 'ignore'\n           order by (select count(*) from ligne_document l where l.document_id = t.id) desc,\n                    (t.voie = 'tableur') desc, t.id\n           limit 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "document",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e4018b982c283f6447b48fbf968e2c551bf3c8b074adbcef07d4e61128a9f0ef"
+}

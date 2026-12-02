@@ -2,6 +2,23 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.6.0 — 2 décembre 2026
+
+- Factures en Excel : quand un fournisseur envoie la même facture en PDF et en Excel (ou CSV),
+  dans le même mail ou plus tard (STOF, CMP), l'Excel n'est plus une seconde facture ni un
+  doublon : il devient le **détail** de la facture PDF. Ses lignes, exactes, remplacent celles lues
+  sur le PDF (comparaison aux BL, export Phénix, contrôle de la somme des lignes) ; seul le PDF
+  part chez Dext/Yooz. La fiche de la facture dit d'où viennent ses lignes, celle de l'Excel
+  renvoie à sa facture.
+- Un Excel seul reste une facture. Arrivé avant son PDF, il est traité comme la facture jusqu'à
+  l'arrivée du PDF ; s'il a déjà été validé ou envoyé, il le reste et le PDF devient son doublon.
+- Fiche fournisseur > « Factures : ce que le fournisseur envoie » : automatique (par défaut),
+  « Le PDF, puis le détail en Excel » (la carte Export Phénix signale que l'Excel n'est pas encore
+  arrivé) ou « L'Excel seul » (l'Excel est toujours la facture).
+- Au premier démarrage du worker, les Excel déjà reçus qui doublent une facture PDF en deviennent
+  le détail.
+- « Remettre à contrôler » sur un détail Excel en refait une facture à part.
+
 ## 0.5.2 — 2 décembre 2026
 
 - Logiflow : un BL ou une facture pas encore envoyée a maintenant un bouton « Vérifier dans

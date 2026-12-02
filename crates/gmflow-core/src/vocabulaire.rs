@@ -52,6 +52,8 @@ vocabulaire! {
     StatutFournisseur { AConfirmer, Valide }
     /// `fournisseur.colonnes_export` (null : les deux).
     ColonnesExport { Ref, Gencod }
+    /// `fournisseur.factures_excel` (null : automatique).
+    FacturesExcel { PdfPuisExcel, ExcelSeul }
     /// `rapprochement.methode` (`rapprochement::Methode`).
     MethodeRapprochement { Commande, NumeroBl, FactureCitee, Manuel }
     /// `boite_mail.smtp_securite` (`clair` : serveur de test seulement).

@@ -46,6 +46,9 @@ pub struct EtatExportPhenix {
     pub composants: usize,
     /// Aucun gencod ni colisage lu : BL lu avant l'export, à relire.
     pub a_relire: bool,
+    /// Facture d'un fournisseur « PDF puis détail Excel » dont l'Excel n'est pas encore arrivé :
+    /// lignes lues sur le PDF, mieux vaut attendre le détail pour exporter.
+    pub detail_attendu: bool,
     pub matrice: FichierExport,
     pub trame: FichierExport,
 }
@@ -116,6 +119,8 @@ async fn charger(etat: &Etat, acces: &Acces, id: i64) -> Resultat<Donnees> {
         m.alertes.insert(0, a.clone());
         t.alertes.insert(0, a);
     }
+    let detail_attendu =
+        piece == "facture" && gmflow_core::detail::detail_attendu(&etat.pool, id).await?;
     if !serveur {
         let a = Alerte {
             rang: None,
@@ -153,6 +158,7 @@ async fn charger(etat: &Etat, acces: &Acces, id: i64) -> Resultat<Donnees> {
             .map(|a| a.composants.len())
             .sum(),
         a_relire,
+        detail_attendu,
         matrice: fichier(&m),
         trame: fichier(&t),
     };

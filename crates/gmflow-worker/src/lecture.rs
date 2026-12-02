@@ -795,6 +795,15 @@ pub async fn apres_lecture(ctx: &Contexte, document_id: i64) {
     if let Err(e) = crate::tableau::garder_correspondance(&ctx.pool, document_id).await {
         tracing::warn!(document = document_id, erreur = ?e, "correspondance des colonnes non gardée");
     }
+    // Tableur au même n° qu'une facture PDF : il en devient le détail (ses lignes passent dans
+    // la facture). La facture PDF est alors recontrôlée et rapprochée de nouveau.
+    match gmflow_core::detail::rattacher(&ctx.pool, document_id).await {
+        Ok(Some(f)) if f != document_id => apres_detail(&ctx.pool, f, true).await,
+        Ok(_) => {}
+        Err(e) => {
+            tracing::warn!(document = document_id, erreur = ?e, "rattachement du détail Excel impossible")
+        }
+    }
     if let Err(e) = gmflow_core::depot::evaluer_et_deposer(&ctx.pool, document_id).await {
         tracing::warn!(document = document_id, erreur = ?e, "contrôles avant dépôt impossibles");
     }
@@ -803,6 +812,25 @@ pub async fn apres_lecture(ctx: &Contexte, document_id: i64) {
     }
     if let Err(e) = crate::serveur_api::demander_verification_bl(&ctx.pool, document_id).await {
         tracing::warn!(document = document_id, erreur = ?e, "recherche des articles au magasin impossible");
+    }
+}
+
+/// Facture dont les lignes viennent de changer (détail Excel rattaché) : contrôles (avec ou
+/// sans dépôt automatique), rapprochement, recherche des articles au magasin.
+pub async fn apres_detail(pool: &PgPool, facture: i64, deposer: bool) {
+    let r = if deposer {
+        gmflow_core::depot::evaluer_et_deposer(pool, facture).await
+    } else {
+        gmflow_core::depot::evaluer(pool, facture).await
+    };
+    if let Err(e) = r {
+        tracing::warn!(document = facture, erreur = ?e, "contrôles avant dépôt impossibles");
+    }
+    if let Err(e) = gmflow_core::rapprochement::recalculer(pool, facture).await {
+        tracing::warn!(document = facture, erreur = ?e, "rapprochement impossible");
+    }
+    if let Err(e) = crate::serveur_api::demander_verification_bl(pool, facture).await {
+        tracing::warn!(document = facture, erreur = ?e, "recherche des articles au magasin impossible");
     }
 }
 

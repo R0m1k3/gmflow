@@ -450,6 +450,25 @@ pub struct FicheDocument {
     /// qui a changé quoi et quand (journal `correction`). La fiche dit d'où vient chaque
     /// valeur (lue, corrigée par X le …, calculée).
     historique: Vec<CorrectionChamp>,
+    /// Facture PDF : son détail Excel/CSV (`gmflow_core::detail`), dont viennent ses lignes.
+    detail: Option<PieceLiee>,
+    /// Tableur mis de côté : la facture PDF dont il est le détail.
+    detail_de: Option<PieceLiee>,
+    /// Fournisseur « PDF puis détail Excel », détail pas encore reçu.
+    detail_attendu: bool,
+}
+
+/// Document lié (détail Excel d'une facture, ou facture d'un détail).
+#[derive(Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct PieceLiee {
+    id: i64,
+    numero: Option<String>,
+    nom_fichier: String,
+    /// Réception du mail qui l'a apporté.
+    #[serde(with = "time::serde::rfc3339")]
+    #[cfg_attr(feature = "ts", ts(type = "string"))]
+    recu_le: time::OffsetDateTime,
 }
 
 #[derive(Serialize, Debug)]
@@ -623,6 +642,32 @@ pub async fn fiche(
     )
     .fetch_all(&etat.pool)
     .await?;
+    let detail = sqlx::query_as!(
+        PieceLiee,
+        r#"select t.id, t.numero, p.nom as nom_fichier, coalesce(m.date_mail, m.recu_le) as "recu_le!"
+           from document t join piece_jointe p on p.id = t.piece_jointe_id
+           join mail m on m.id = t.mail_id
+           where t.id = coalesce((select (confiance->>'lignes_detail')::bigint from document
+                                  where id = $1 and confiance ? 'lignes_detail'),
+                                 (select min(x.id) from document x where x.detail_de = $1))
+             and t.detail_de = $1"#,
+        id
+    )
+    .fetch_optional(&etat.pool)
+    .await?;
+    let detail_de = sqlx::query_as!(
+        PieceLiee,
+        r#"select f.id, f.numero, p.nom as nom_fichier, coalesce(m.date_mail, m.recu_le) as "recu_le!"
+           from document t join document f on f.id = t.detail_de
+           join piece_jointe p on p.id = f.piece_jointe_id
+           join mail m on m.id = f.mail_id
+           where t.id = $1"#,
+        id
+    )
+    .fetch_optional(&etat.pool)
+    .await?;
+    let detail_attendu =
+        detail.is_none() && gmflow_core::detail::detail_attendu(&etat.pool, id).await?;
     Ok(Json(FicheDocument {
         document: d,
         envois,
@@ -636,6 +681,9 @@ pub async fn fiche(
         logiflow_livraison,
         parties,
         historique: historique_corrections(&etat, id).await?,
+        detail,
+        detail_de,
+        detail_attendu,
     }))
 }
 

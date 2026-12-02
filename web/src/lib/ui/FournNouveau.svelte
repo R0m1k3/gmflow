@@ -28,6 +28,7 @@
     noms_documents: '',
     prefixes_codes: '',
     colonnes_export: '',
+    factures_excel: '',
     groupe_id: null
   });
   let erreur = $state('');

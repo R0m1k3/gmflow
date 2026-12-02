@@ -31,6 +31,11 @@ export type EtatExportPhenix = {
    * Aucun gencod ni colisage lu : BL lu avant l'export, à relire.
    */
   a_relire: boolean;
+  /**
+   * Facture d'un fournisseur « PDF puis détail Excel » dont l'Excel n'est pas encore arrivé :
+   * lignes lues sur le PDF, mieux vaut attendre le détail pour exporter.
+   */
+  detail_attendu: boolean;
   matrice: FichierExport;
   trame: FichierExport;
 };
