@@ -19,6 +19,13 @@ Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.
   le détail.
 - « Remettre à contrôler » sur un détail Excel en refait une facture à part.
 
+## 0.5.2 — 2 décembre 2026
+
+- Logiflow : un BL ou une facture pas encore envoyée a maintenant un bouton « Vérifier dans
+  Logiflow » sur sa fiche. La vérification part tout de suite au lieu d'attendre le passage de
+  l'heure suivante (livraison saisie dans Logiflow après l'arrivée de la pièce). Avant, le bouton
+  d'une facture non envoyée était refusé et un BL n'en avait pas.
+
 ## 0.5.1 — 2 décembre 2026
 
 - Les factures et BL d'une société ne se mélangent plus avec ceux de l'autre : un BL n'est relié

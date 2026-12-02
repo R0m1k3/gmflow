@@ -76,9 +76,27 @@ async fn reglage_et_relance() {
     .await
     .unwrap();
     let chemin = format!("/api/documents/{doc}/logiflow");
-    // Pas encore envoyée : refusé.
+    // Pas encore envoyée : la vérification régulière part tout de suite, une seule fois.
+    let fiche = format!("/api/documents/{doc}");
+    let r = app.requete("GET", &fiche, None, Some(&c)).await;
+    assert_eq!(r.json["logiflow_verification"], false);
     let r = app.requete("POST", &chemin, None, Some(&c)).await;
-    assert_eq!(r.code, StatusCode::CONFLICT);
+    assert_eq!(r.code, StatusCode::ACCEPTED);
+    let r = app.requete("POST", &chemin, None, Some(&c)).await;
+    assert_eq!(r.code, StatusCode::ACCEPTED);
+    let r = app.requete("GET", &fiche, None, Some(&c)).await;
+    assert_eq!(r.json["logiflow_verification"], true);
+    assert_eq!(
+        app.compter("select count(*) from apalis.jobs where job_type = 'envoi' and convert_from(job, 'UTF8') like '%SuiviLogiflow%'").await,
+        1
+    );
+    // Vérification finie (le worker note son résultat) : la fiche n'attend plus.
+    sqlx::query("update parametre set valeur = jsonb_set(valeur, '{ok}', 'true') where cle = 'logiflow_suivi'")
+        .execute(app.pool())
+        .await
+        .unwrap();
+    let r = app.requete("GET", &fiche, None, Some(&c)).await;
+    assert_eq!(r.json["logiflow_verification"], false);
     sqlx::query("update document set statut_depot = 'depose' where id = $1")
         .bind(doc)
         .execute(app.pool())
