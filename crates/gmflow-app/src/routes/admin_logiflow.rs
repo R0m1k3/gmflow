@@ -170,18 +170,7 @@ pub async fn suivre(AccesAdmin(a): AccesAdmin, State(etat): State<Etat>) -> Resu
             message: "adresse de Logiflow non configurée".into(),
         });
     }
-    parametre::ecrire(
-        &etat.pool,
-        logiflow::CLE_SUIVI,
-        &json!({ "quand": time::OffsetDateTime::now_utc()
-                     .format(&time::format_description::well_known::Rfc3339)
-                     .unwrap_or_default(),
-                 "ok": null, "message": "vérification demandée" }),
-    )
-    .await?;
-    file::pousser_envoi(&etat.pool, file::TacheEnvoi::SuiviLogiflow)
-        .await
-        .map_err(ErreurApi::Interne)?;
+    lancer_suivi(&etat).await?;
     journal::ecrire(
         &etat.pool,
         Some(a.utilisateur_id),
@@ -194,8 +183,43 @@ pub async fn suivre(AccesAdmin(a): AccesAdmin, State(etat): State<Etat>) -> Resu
     Ok(StatusCode::ACCEPTED)
 }
 
-/// « Relancer » sur la fiche d'une facture envoyée : la recherche dans Logiflow repart (BL saisi
-/// entre-temps dans Logiflow, n° corrigé…). L'ancien résultat est effacé.
+/// Vérification déjà en cours (demandée ou commencée il y a moins de 10 min, pas finie).
+pub async fn suivi_en_cours(pool: &sqlx::PgPool) -> sqlx::Result<bool> {
+    sqlx::query_scalar!(
+        r#"select exists (select 1 from parametre
+                          where cle = $1 and valeur->'ok' = 'null'::jsonb
+                            and (valeur->>'quand')::timestamptz > now() - interval '10 minutes')
+           as "e!""#,
+        logiflow::CLE_SUIVI
+    )
+    .fetch_one(pool)
+    .await
+}
+
+/// Met la vérification régulière en file tout de suite, sauf si elle tourne déjà.
+async fn lancer_suivi(etat: &Etat) -> Resultat<()> {
+    if suivi_en_cours(&etat.pool).await? {
+        return Ok(());
+    }
+    parametre::ecrire(
+        &etat.pool,
+        logiflow::CLE_SUIVI,
+        &json!({ "quand": time::OffsetDateTime::now_utc()
+                     .format(&time::format_description::well_known::Rfc3339)
+                     .unwrap_or_default(),
+                 "ok": null, "message": "vérification demandée" }),
+    )
+    .await?;
+    file::pousser_envoi(&etat.pool, file::TacheEnvoi::SuiviLogiflow)
+        .await
+        .map_err(ErreurApi::Interne)?;
+    Ok(())
+}
+
+/// « Relancer » sur la fiche d'une pièce : la recherche dans Logiflow repart (BL saisi
+/// entre-temps dans Logiflow, n° corrigé…). Facture envoyée : son report est refait (l'ancien
+/// résultat est effacé). BL ou facture pas encore envoyée : la vérification régulière part tout
+/// de suite (une seule lecture des livraisons pour toutes les pièces).
 pub async fn relancer(
     acces: Acces,
     State(etat): State<Etat>,
@@ -216,9 +240,17 @@ pub async fn relancer(
     .fetch_one(&etat.pool)
     .await?;
     if !envoyee {
-        return Err(ErreurApi::Conflit(
-            "seule une facture envoyée à Dext/Yooz est reportée dans Logiflow".into(),
-        ));
+        lancer_suivi(&etat).await?;
+        journal::ecrire(
+            &etat.pool,
+            Some(acces.utilisateur_id),
+            "verification",
+            "logiflow",
+            Some(id.to_string()),
+            json!({}),
+        )
+        .await?;
+        return Ok(StatusCode::ACCEPTED);
     }
     sqlx::query!(
         "delete from logiflow_rapprochement where document_id = $1",

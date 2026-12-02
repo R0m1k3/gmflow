@@ -199,7 +199,8 @@
     envoiDemande(v) ||
     v.envoi_relance ||
     v.logiflow_attendu ||
-    (attenteLogiflow && !v.logiflow);
+    (attenteLogiflow && !v.logiflow) ||
+    (verifLogiflow && v.logiflow_verification);
 
   /** Relit la fiche ; garde les champs saisis si `garder`. Rend vrai s'il faut continuer à suivre. */
   async function charger(ident: number, garder: boolean): Promise<boolean> {
@@ -210,6 +211,10 @@
     const neuf = depuis(v);
     if (!garder || !modifie) choix = neuf;
     lu = neuf;
+    if (verifLogiflow && !v.logiflow_verification) {
+      verifLogiflow = false;
+      info = 'Vérification Logiflow terminée.';
+    }
     d = v;
     rap = r;
     return enCours(v);
@@ -242,6 +247,10 @@
 
   /** « Relancer » Logiflow cliqué : la fiche suit jusqu'au nouveau résultat. */
   let attenteLogiflow = $state(false);
+  /** BL ou facture pas encore envoyée : vérification Logiflow demandée, la fiche attend sa fin. */
+  let verifLogiflow = $state(false);
+  /** Facture envoyée : « Relancer » refait son report ; sinon la vérification part tout de suite. */
+  const reportable = (v: FicheDocument) => v.type === 'facture' && v.statut_depot === 'depose';
   const LIBELLES_LOGIFLOW: Record<EtatLivraisonLogiflow, { texte: string; ton: Ton }> = {
     complete: { texte: 'Complétée', ton: 'ok' },
     deja_fait: { texte: 'Déjà faite', ton: 'ok' },
@@ -257,8 +266,13 @@
     erreur = '';
     try {
       await api.post(`/api/documents/${d.id}/logiflow`, {});
-      attenteLogiflow = true;
-      info = 'Recherche relancée dans Logiflow : le résultat s’affiche dans quelques secondes.';
+      if (reportable(d)) {
+        attenteLogiflow = true;
+        info = 'Recherche relancée dans Logiflow : le résultat s’affiche dans quelques secondes.';
+      } else {
+        verifLogiflow = true;
+        info = 'Vérification Logiflow lancée : le résultat s’affiche dans une minute environ.';
+      }
       await charger(d.id, true);
       suivre();
     } catch (e) {
@@ -279,6 +293,8 @@
       rap = null;
       erreur = '';
       info = '';
+      attenteLogiflow = false;
+      verifLogiflow = false;
       refus = null;
       erreurChargement = '';
       introuvable = false;
@@ -1222,7 +1238,7 @@
       </table></div>
   {/if}
   {#if d.logiflow_configure && !(d.logiflow_attendu || (attenteLogiflow && !lf))}
-      <p><button type="button" class="btn sm" onclick={relancerLogiflow}><Icone nom="rafraichir" />Relancer la recherche</button></p>
+      {@render boutonLogiflow(reportable(d) ? 'Relancer la recherche' : 'Vérifier dans Logiflow')}
   {/if}
   {:else if d}
     {@const ll = d.logiflow_livraison}
@@ -1251,7 +1267,15 @@
         {/if}
       {/if}
     </div>
+    {#if d.logiflow_configure}{@render boutonLogiflow('Vérifier dans Logiflow')}{/if}
   {/if}
+{/snippet}
+
+{#snippet boutonLogiflow(texte: string)}
+  {@const occupe = !!d && !reportable(d) && (d.logiflow_verification || verifLogiflow)}
+  <p>
+    <button type="button" class="btn sm" disabled={occupe} onclick={relancerLogiflow}><Icone nom="rafraichir" />{occupe ? 'Vérification en cours…' : texte}</button>
+  </p>
 {/snippet}
 
 {#snippet lectureF()}
