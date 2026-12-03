@@ -2,6 +2,13 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.10.0 — 3 décembre 2026
+
+- Export Phénix : quand une facture a plusieurs BL liés, la trame BO Phénix est un seul fichier
+  avec les lignes de tous ses BL, BL après BL. On la télécharge depuis n'importe lequel de ces BL
+  ou depuis la facture ; la carte cite les BL réunis. Elle attend que chaque BL soit lu et cherché
+  au magasin. La matrice d'intégration reste celle de la pièce ouverte.
+
 ## 0.9.1 — 3 décembre 2026
 
 - Une facture de plusieurs pages qui cite ses BL page après page (Homea / U10) n'est plus

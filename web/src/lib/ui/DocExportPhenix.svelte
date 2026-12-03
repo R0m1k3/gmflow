@@ -88,16 +88,24 @@
   }
 
   let liste = $derived(etat ? alertes(etat) : []);
+  /** Facture à plusieurs BL : la trame réunit les lignes de tous ses BL en un seul fichier. */
+  let commune = $derived(etat?.trame_commune ?? null);
   /** Les deux fichiers : une ligne chacun, le nombre de lignes seulement s'il diffère de celui du BL (lots détaillés). */
   let fichiers = $derived.by(() => {
     if (!etat) return [];
     const e = etat;
-    const n = (r: number) => (r !== e.lignes ? `, ${r} ligne${r > 1 ? 's' : ''}` : '');
+    const lignes = (r: number) => `${r} ligne${r > 1 ? 's' : ''}`;
+    const n = (r: number) => (r !== e.lignes ? `, ${lignes(r)}` : '');
+    const trame = e.trame_commune
+      ? `fiches produits des ${e.trame_commune.bl.length} BL de la facture, ${lignes(e.trame.rangees)}`
+      : `fiches produits${n(e.trame.rangees)}`;
     return [
-      { cle: 'matrice', nom: 'Matrice d’intégration', detail: `la commande${n(e.matrice.rangees)} · fournisseur choisi dans Phénix` },
-      { cle: 'trame', nom: 'Trame BO Phénix', detail: `fiches produits${n(e.trame.rangees)}${e.code_fournisseur ? ` · fournisseur ${e.code_fournisseur}` : ''}` }
+      { cle: 'matrice', nom: 'Matrice d’intégration', detail: `la commande${n(e.matrice.rangees)} · fournisseur choisi dans Phénix`, pret: e.pret },
+      { cle: 'trame', nom: 'Trame BO Phénix', detail: `${trame}${e.code_fournisseur ? ` · fournisseur ${e.code_fournisseur}` : ''}`, pret: e.trame_prete }
     ];
   });
+  /** BL de la trame commune pas encore prêts (non lus, ou pas encore cherchés au magasin). */
+  let attente = $derived(commune ? commune.bl.filter((b) => !b.pret) : []);
 </script>
 
 {#if etat}
@@ -121,7 +129,7 @@
 
     <div class="fichiers">
       {#each fichiers as f (f.cle)}
-        {#if etat.pret}
+        {#if f.pret}
           <a class="fichier" href="/api/documents/{id}/export-phenix/{f.cle}" download onclick={(e) => enregistrer(e, f.cle, f.nom)}>
             <Icone nom="fichier" /><span class="txt"><span class="nom">{f.nom}</span><span class="det">{f.detail}</span></span><Icone nom="telecharger" class="dl" />
           </a>
@@ -132,6 +140,15 @@
         {/if}
       {/each}
     </div>
+    {#if commune}
+      <p class="commune">
+        Une seule trame pour la facture{commune.facture_numero ? ` ${commune.facture_numero}` : ''} :
+        {#each commune.bl as b, i (b.id)}{i ? ', ' : ''}{#if b.id === id}<b>{b.numero ?? 'ce BL'}</b>{:else}<a href="/documents/{b.id}">{b.numero ?? 'BL sans n°'}</a>{/if}{/each}.
+        {#if attente.length}
+          En attente de {attente.map((b) => b.numero ?? 'BL sans n°').join(', ')} (lecture ou recherche au magasin).
+        {/if}
+      </p>
+    {/if}
     {#if etat.verifie_le && !etat.erreur}
       <p class="etat-magasin" title="Lot présumé : « lot » ou un multiple (x2, 3X…) dans la désignation. Seules ces lignes sont cherchées au magasin.">
         {#if etat.cherchees}
@@ -163,6 +180,11 @@
   .fichiers {
     display: grid;
     gap: var(--e2);
+  }
+  .commune {
+    margin: var(--e2) 0 0;
+    font-size: 14px;
+    color: var(--text2);
   }
   .fichier {
     display: flex;

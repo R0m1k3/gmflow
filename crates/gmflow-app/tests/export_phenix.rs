@@ -272,3 +272,167 @@ async fn export_depuis_une_facture() {
     assert_ne!(r.code, StatusCode::OK);
     app.fermer().await;
 }
+
+/// Facture à deux BL : la trame est un seul fichier avec les lignes des deux BL, depuis l'un ou
+/// l'autre BL comme depuis la facture ; la matrice reste celle de la pièce.
+#[tokio::test]
+async fn trame_commune_des_bl_d_une_facture() {
+    let app = Appli::new().await;
+    let sa = app.societe("Frouard").await;
+    let ba = app.boite(sa, "Compta Frouard").await;
+    let f: i64 = sqlx::query_scalar(
+        "insert into fournisseur (nom, nom_normalise, statut, code_gestion)
+         values ('Revimport', 'revimport', 'valide', 'R0041') returning id",
+    )
+    .fetch_one(app.pool())
+    .await
+    .unwrap();
+    app.utilisateur("admin", MDP, "admin", None).await;
+    let admin = app.connecter("admin", MDP).await;
+    let mut ids = Vec::new();
+    for (i, (t, n, article)) in [
+        ("facture", "FA 9", "FACTURE"),
+        ("bl", "BL/1", "SEAU"),
+        ("bl", "BL/2", "PELLE"),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let eml = gmflow_core::fixtures::eml(
+            &format!("p-{i}@test"),
+            "Pièce",
+            &[(
+                "p.pdf",
+                "application/pdf",
+                format!("%PDF-1.4 {i}").as_bytes(),
+            )],
+            false,
+        );
+        let mail = app.mail_vu(&eml, &[ba]).await;
+        let piece = app.piece_de(mail).await;
+        let id: i64 = sqlx::query_scalar(
+            "insert into document (piece_jointe_id, mail_id, sha256, etat, voie, type, societe_id,
+                 fournisseur_id, numero, lignes_lues, lu_le, date_document)
+             select id, mail_id, sha256, 'lu', 'pdf_texte', $2, $3, $4, $5, true, now(),
+                    date '2026-12-01' + $6::int
+             from piece_jointe where id = $1 returning id",
+        )
+        .bind(piece)
+        .bind(*t)
+        .bind(sa)
+        .bind(f)
+        .bind(*n)
+        .bind(i as i32)
+        .fetch_one(app.pool())
+        .await
+        .unwrap();
+        sqlx::query(
+            "insert into ligne_document (document_id, rang, reference, designation, quantite,
+                 prix_unitaire_ht)
+             values ($1, 0, 'AB123', $2, 4, 5.2)",
+        )
+        .bind(id)
+        .bind(*article)
+        .execute(app.pool())
+        .await
+        .unwrap();
+        ids.push(id);
+    }
+    let (fa, bl1, bl2) = (ids[0], ids[1], ids[2]);
+    let chemin = |id: i64| format!("/api/documents/{id}/export-phenix");
+    let lier = |bl: i64| {
+        sqlx::query(
+            "insert into rapprochement (facture_id, bl_id, methode) values ($1, $2, 'manuel')",
+        )
+        .bind(fa)
+        .bind(bl)
+        .execute(app.pool())
+    };
+
+    // Un seul BL lié : chacun sa trame.
+    lier(bl1).await.unwrap();
+    let r = app.requete("GET", &chemin(bl1), None, Some(&admin)).await;
+    assert_eq!(r.json["trame_commune"], serde_json::Value::Null);
+    assert_eq!(r.json["trame"]["rangees"], 1);
+
+    // Deux BL : une seule trame, BL après BL, depuis chaque BL et depuis la facture.
+    lier(bl2).await.unwrap();
+    for id in [bl1, bl2, fa] {
+        let r = app.requete("GET", &chemin(id), None, Some(&admin)).await;
+        assert_eq!(r.code, StatusCode::OK, "{:?}", r.json);
+        assert_eq!(r.json["trame_prete"], true);
+        assert_eq!(r.json["trame"]["rangees"], 2, "{:?}", r.json);
+        assert_eq!(r.json["matrice"]["rangees"], 1);
+        assert_eq!(r.json["trame_commune"]["facture_numero"], "FA 9");
+        assert_eq!(r.json["trame_commune"]["bl"][0]["numero"], "BL/1");
+        assert_eq!(r.json["trame_commune"]["bl"][1]["numero"], "BL/2");
+        let r = app
+            .requete("GET", &format!("{}/trame", chemin(id)), None, Some(&admin))
+            .await;
+        assert_eq!(r.code, StatusCode::OK);
+        let dispo = r.entetes["content-disposition"].to_str().unwrap();
+        assert!(
+            dispo.contains("TRAME BO PHENIX IMPORT - Revimport - BL-1 + BL-2.xlsx"),
+            "{dispo}"
+        );
+        let l = lire(&r.octets);
+        let col = l[0]
+            .iter()
+            .position(|c| *c == Data::String("LIBELLE".into()))
+            .unwrap();
+        assert_eq!(l.len(), 3);
+        assert_eq!(l[1][col], Data::String("SEAU".into()));
+        assert_eq!(l[2][col], Data::String("PELLE".into()));
+    }
+    let r = app
+        .requete(
+            "GET",
+            &format!("{}/matrice", chemin(bl2)),
+            None,
+            Some(&admin),
+        )
+        .await;
+    assert_eq!(lire(&r.octets).len(), 2);
+
+    // Un BL pas encore cherché au magasin : la trame commune attend.
+    gmflow_core::parametre::ecrire(
+        app.pool(),
+        gmflow_core::serveur_api::CLE,
+        &json!({ "adresse": "https://api.example.test" }),
+    )
+    .await
+    .unwrap();
+    sqlx::query("update document set magasin_verifie_le = now() where id <> $1")
+        .bind(bl2)
+        .execute(app.pool())
+        .await
+        .unwrap();
+    let r = app.requete("GET", &chemin(bl1), None, Some(&admin)).await;
+    assert_eq!(r.json["pret"], true);
+    assert_eq!(r.json["trame_prete"], false);
+    assert_eq!(r.json["trame_commune"]["bl"][1]["pret"], false);
+    let r = app
+        .requete("GET", &format!("{}/trame", chemin(bl1)), None, Some(&admin))
+        .await;
+    assert_eq!(r.code, StatusCode::CONFLICT);
+    let r = app
+        .requete(
+            "GET",
+            &format!("{}/matrice", chemin(bl1)),
+            None,
+            Some(&admin),
+        )
+        .await;
+    assert_eq!(r.code, StatusCode::OK);
+
+    // Lien défait : retour à une trame par BL.
+    sqlx::query("update rapprochement set rejete = true where bl_id = $1")
+        .bind(bl2)
+        .execute(app.pool())
+        .await
+        .unwrap();
+    let r = app.requete("GET", &chemin(bl1), None, Some(&admin)).await;
+    assert_eq!(r.json["trame_commune"], serde_json::Value::Null);
+    assert_eq!(r.json["trame_prete"], true);
+    app.fermer().await;
+}

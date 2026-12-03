@@ -43,6 +43,14 @@ modèles du magasin :
   ligne mère, `QTE LOT VENTE` et `% LOT VENTE`. L'éco-participation des composants va dans la
   colonne (DEEE ou Ecomob) que le BL donne pour le lot, l'autre à 0.
 
+- **Facture à plusieurs BL** : la trame est un seul fichier avec les lignes de tous les BL liés à
+  la facture (liens non défaits, BL non écartés), BL après BL dans l'ordre de leur date, que
+  l'on parte d'un de ces BL ou de la facture (`export_phenix::trame_commune`). Le fichier porte
+  les n° des BL (« … - 0034857 + 0034912.xlsx »). Il n'est téléchargeable que quand chaque BL est
+  lu et cherché au magasin. Les alertes des lignes d'un autre BL citent son n°. Un BL lié à
+  plusieurs factures suit celle qui a le plus de BL. La matrice reste celle de la pièce ouverte.
+  Un seul BL lié : rien ne change.
+
 ## Recherche au magasin
 
 Après la lecture d'un BL ou d'une facture (et sur « Chercher de nouveau »), le worker cherche chaque ligne sur le

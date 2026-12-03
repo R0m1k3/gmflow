@@ -727,3 +727,59 @@ fn trame_designations_en_majuscules() {
     );
     assert_eq!(txt(&t.rangees[1], "LIBELLE"), Some("BOITE PAULOWNIA S"));
 }
+
+#[test]
+fn trame_commune_de_plusieurs_bl() {
+    // Deux BL d'une même facture : un seul fichier, BL après BL ; le lot du second garde son
+    // n° de ligne mère dans le fichier commun.
+    let seau = LigneBl {
+        rang: 0,
+        reference: Some("AB123".into()),
+        designation: Some("Seau".into()),
+        quantite: Some(dec!(4.0)),
+        prix_unitaire_ht: Some(dec!(5.2)),
+        ..Default::default()
+    };
+    let sans_quantite = LigneBl {
+        rang: 1,
+        reference: Some("AB124".into()),
+        designation: Some("Pelle".into()),
+        prix_unitaire_ht: Some(dec!(3.0)),
+        ..Default::default()
+    };
+    let pieces = [
+        export_phenix::PieceTrame {
+            numero: Some("BL 1".into()),
+            lignes: vec![seau.clone(), sans_quantite.clone()],
+        },
+        export_phenix::PieceTrame {
+            numero: Some("1136888".into()),
+            lignes: vec![ligne_lot(Some(dec!(30.0))), sans_quantite],
+        },
+    ];
+    let t = export_phenix::trame_commune(&pieces, Some(0), Some("R0041"), Colonnes::LesDeux);
+    let seule = export_phenix::trame(&pieces[1].lignes, Some("R0041"), Colonnes::LesDeux);
+    assert_eq!(t.rangees.len(), 2 + seule.rangees.len());
+    assert_eq!(txt(&t.rangees[0], "LIBELLE"), Some("SEAU"));
+    assert_eq!(txt(&t.rangees[1], "LIBELLE"), Some("PELLE"));
+    // Ligne mère du lot = 3e ligne du fichier commun.
+    assert_eq!(num(&t.rangees[3], "NUM LOT VENTE"), Some(dec!(3)));
+    assert!(
+        t.rangees
+            .iter()
+            .all(|r| txt(r, "Fournisseur") == Some("R0041"))
+    );
+    // Alerte de la pièce ouverte : son rang ; celle de l'autre BL : le n° du BL dans le message.
+    let a: Vec<_> = t
+        .alertes
+        .iter()
+        .filter(|a| a.message.contains("quantité absente"))
+        .collect();
+    assert_eq!(a.len(), 2, "{:?}", t.alertes);
+    assert_eq!(a[0].rang, Some(1));
+    assert_eq!(a[1].rang, None);
+    assert_eq!(
+        a[1].message,
+        "BL 1136888, ligne 2 (Pelle) : quantité absente"
+    );
+}
