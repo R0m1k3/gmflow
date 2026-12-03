@@ -421,6 +421,55 @@ pub async fn completer_factures_sans_totaux(pool: &PgPool) -> anyhow::Result<usi
     Ok(n)
 }
 
+/// Tableurs lus avant deux corrections de la lecture (0.7.3) : une feuille qui reprend les
+/// articles d'une autre (JJA « détail gencod fille ») ajoutait des lignes en double, dont des
+/// gencods « filles » sans prix ; « Code produit éco-mobilier » était pris pour la référence
+/// (« - »). Ces pièces, pas encore validées ni parties et sans ligne corrigée à la main, sont
+/// relues une fois (sans Claude quand les intitulés sont reconnus). Rend leur nombre.
+pub async fn relire_tableurs_mal_lus(pool: &PgPool) -> anyhow::Result<usize> {
+    let ids = sqlx::query_scalar!(
+        r#"select d.id from document d
+           where d.etat = 'lu' and d.voie = 'tableur' and d.type in ('facture', 'avoir', 'bl')
+             and d.verifie_le is null
+             and coalesce(d.statut_depot, 'a_verifier') in ('a_verifier', 'pret', 'doublon')
+             and not exists (select 1 from ligne_document l
+                             where l.document_id = d.id and l.corrigee_le is not null)
+             and not exists (select 1 from journal j where j.action = 'relecture_tableur'
+                             and j.objet_type = 'document' and j.objet_id = d.id::text)
+             and (exists (select 1 from ligne_document l
+                          where l.document_id = d.id and l.reference is not null
+                            and l.reference !~ '[[:alnum:]]')
+                  or exists (select 1 from ligne_document a join ligne_document b
+                               on b.document_id = a.document_id and b.rang > a.rang
+                              and upper(b.reference) = upper(a.reference)
+                             where a.document_id = d.id
+                               and (a.prix_unitaire_ht is null) <> (b.prix_unitaire_ht is null)))
+           order by d.id"#
+    )
+    .fetch_all(pool)
+    .await?;
+    for id in &ids {
+        sqlx::query!(
+            "update document set etat = 'a_lire', planifie_le = now(), message = null
+             where id = $1 and etat = 'lu'",
+            id
+        )
+        .execute(pool)
+        .await?;
+        file::pousser_lecture(pool, *id, true).await?;
+        journal::ecrire(
+            pool,
+            None,
+            "relecture_tableur",
+            "document",
+            Some(id.to_string()),
+            json!({ "motif": "feuille de détail ou référence éco-mobilier (0.7.3)" }),
+        )
+        .await?;
+    }
+    Ok(ids.len())
+}
+
 /// Lignes lues avant le contrôle des quantités (`Ligne::recaler_quantite_entiere`) : article
 /// vendu à la pièce avec une quantité non entière, ou égale au montant de la ligne (colonne du
 /// montant prise pour la quantité), colis ou PCB non entiers, colis × PCB qui ne donne pas la
