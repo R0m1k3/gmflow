@@ -474,6 +474,45 @@ pub async fn reprendre_en_attente(ctx: &Contexte) -> anyhow::Result<usize> {
 /// Rattache un document lu à une fiche fournisseur (trouvée, choisie par Claude ou créée « à
 /// confirmer »). Groupe et entité lus et distincts (« U10 », « Dép. : L3C ») : le document va
 /// à la fiche de l'entité dans la fiche du groupe, créées au besoin « à confirmer ».
+/// Pièces d'un portail fournisseur rangées ailleurs que chez le fournisseur du portail (fiche
+/// « easyrea.com » créée d'après le nom de domaine) : rattachées de nouveau, sauf fournisseur
+/// choisi à la main ou pièce validée. Rattrapage du démarrage ; rend leur nombre.
+pub async fn rattacher_pieces_de_portail(ctx: &Contexte) -> anyhow::Result<usize> {
+    let pieces: Vec<(i64, String)> = sqlx::query_as(
+        "select d.id, m.expediteur from document d
+         join mail m on m.id = d.mail_id
+         left join fournisseur f on f.id = d.fournisseur_id
+         where d.etat = 'lu' and d.verifie_le is null and not (d.corrections ? 'fournisseur_id')
+           and lower(m.expediteur) = 'portail@easyrea.com'
+         order by d.id",
+    )
+    .fetch_all(&ctx.pool)
+    .await?;
+    let mut n = 0;
+    for (id, expediteur) in pieces {
+        let Some(nom) = gmflow_core::portail::fournisseur_de(&expediteur) else {
+            continue;
+        };
+        let deja: bool = sqlx::query_scalar(
+            "select exists (select 1 from document d
+                            join fournisseur f on f.id = d.fournisseur_id
+                            left join fournisseur g on g.id = f.groupe_id
+                            where d.id = $1 and $2 in (f.nom_normalise, g.nom_normalise))",
+        )
+        .bind(id)
+        .bind(fournisseurs::normaliser(nom))
+        .fetch_one(&ctx.pool)
+        .await?;
+        if deja {
+            continue;
+        }
+        rattacher(ctx, id).await?;
+        gmflow_core::rapprochement::recalculer(&ctx.pool, id).await?;
+        n += 1;
+    }
+    Ok(n)
+}
+
 pub async fn rattacher(ctx: &Contexte, document_id: i64) -> anyhow::Result<()> {
     let pool = &ctx.pool;
     let Some(d) = sqlx::query!(
@@ -502,6 +541,13 @@ pub async fn rattacher(ctx: &Contexte, document_id: i64) -> anyhow::Result<()> {
         domaine: fournisseurs::domaine_utile(&d.expediteur, &exclus),
     };
     ind.sans_identifiants_de(&fournisseurs::sirens_societes(pool).await?);
+    // Pièce relevée sur un portail fournisseur : le fournisseur est celui du portail, pas le
+    // nom de domaine du portail ni ce que la feuille laisse deviner.
+    let du_portail = gmflow_core::portail::fournisseur_de(&d.expediteur);
+    if let Some(nom) = du_portail {
+        ind.nom = Some(nom.into());
+        ind.domaine = None;
+    }
     let texte = format!(
         "{}\n{}\n{}",
         d.fournisseur_nom.as_deref().unwrap_or(""),
@@ -521,6 +567,7 @@ pub async fn rattacher(ctx: &Contexte, document_id: i64) -> anyhow::Result<()> {
     // (fiche du document, comment, groupe qui a gagné une marque)
     let (id, comment, nouvelle_marque) = if let Some((g, e)) =
         fournisseurs::groupe_et_entite(nom_groupe, entite.as_deref())
+            .filter(|_| du_portail.is_none())
     {
         // Les identifiants lus sont ceux du groupe (U10 facture pour L3C) : appris au groupe.
         let ind_groupe = Indices {

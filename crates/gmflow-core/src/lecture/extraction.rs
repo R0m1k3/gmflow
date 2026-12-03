@@ -1153,7 +1153,12 @@ pub fn date(s: &str) -> Option<time::Date> {
 }
 
 fn espace(c: char) -> bool {
-    matches!(c, ' ' | '\t' | '\u{a0}' | '\u{202f}')
+    // Espaces fines (U+2009, U+2008…) : séparateur de milliers de certains logiciels de
+    // facturation (« 2 436,41 » chez IDVPC).
+    matches!(
+        c,
+        ' ' | '\t' | '\u{a0}' | '\u{202f}' | '\u{2009}' | '\u{2008}' | '\u{2007}' | '\u{200a}'
+    )
 }
 
 /// Lectures possibles d'un nombre sans espace : le dernier « . » ou « , » est la virgule
@@ -1956,5 +1961,11 @@ mod tests_pages {
             && a.champ == "montant_ht"
             && a.avant == Some(dec!(2))
             && a.apres == Some(dec!(6))));
+    }
+
+    #[test]
+    fn milliers_separes_par_une_espace_fine() {
+        let n = nombres("NET A PAYER : 2\u{2009}436,41 EUR");
+        assert!(n.contains(&dec!(2436.41)));
     }
 }

@@ -147,6 +147,37 @@ pub fn pages_entete(n: usize) -> Vec<usize> {
     v
 }
 
+/// Nombre de montants (« 12,50 », « 1 205.83 ») d'une page.
+fn montants_de_page(t: &str) -> usize {
+    let c: Vec<char> = t.chars().collect();
+    (1..c.len().saturating_sub(2))
+        .filter(|&i| {
+            matches!(c[i], ',' | '.')
+                && c[i - 1].is_ascii_digit()
+                && c[i + 1].is_ascii_digit()
+                && c[i + 2].is_ascii_digit()
+                && c.get(i + 3).is_none_or(|x| !x.is_ascii_digit())
+        })
+        .count()
+}
+
+/// Pages de l'appel d'en-tête d'après leur texte : comme [`pages_entete`], mais les
+/// dernières pages sans montant (conditions générales de vente imprimées après la facture,
+/// U10) sont sautées : les « dernières pages » sont les deux dernières qui portent des montants.
+pub fn pages_entete_textes(textes: &[String]) -> Vec<usize> {
+    let n = textes.len();
+    let chiffrees: Vec<usize> = (1..=n)
+        .filter(|&p| sans_texte(&textes[p - 1]) || montants_de_page(&textes[p - 1]) >= 3)
+        .collect();
+    let derniere = chiffrees.last().copied().unwrap_or(n).max(1);
+    let mut v = pages_entete(derniere);
+    // Une page sans montant au bout reste lue si elle est seule (n° de facture, mentions).
+    if derniere == n.saturating_sub(1) && !v.contains(&n) {
+        v.push(n);
+    }
+    v
+}
+
 fn page_en_texte(textes: &[String], p: usize) -> String {
     let t = textes.get(p - 1).map(String::as_str).unwrap_or("");
     if sans_texte(t) {
@@ -159,10 +190,9 @@ fn page_en_texte(textes: &[String], p: usize) -> String {
 /// Texte de l'appel d'en-tête : premières et dernières pages, le milieu remplacé par une
 /// mention (les lignes y sont lues à part).
 pub fn texte_entete(textes: &[String]) -> String {
-    let n = textes.len();
     let mut s = String::new();
     let mut prec = 0;
-    for p in pages_entete(n) {
+    for p in pages_entete_textes(textes) {
         if p > prec + 1 {
             s.push_str(&format!(
                 "[... pages {} à {} : lignes articles, lues à part ...]\n",
@@ -580,15 +610,6 @@ pub fn controler(
     pages_non_lues: &[usize],
 ) -> Controle {
     let mut c = Controle::default();
-    if !pages_non_lues.is_empty() {
-        let s = plages(pages_non_lues);
-        let accord = if s.starts_with("pages") {
-            "non lues"
-        } else {
-            "non lue"
-        };
-        c.raisons.push(format!("{s} {accord}"));
-    }
     if lignes.is_empty() {
         c.raisons.push("aucune ligne article lue".into());
     }
@@ -641,6 +662,17 @@ pub fn controler(
                 quantite_texte(quantites)
             ));
         }
+    }
+    // Pages sans ligne rendue : un manque, sauf si les lignes lues font le total HT (ces pages
+    // ne portaient alors aucun article : conditions de vente, récapitulatif, pied de facture).
+    if !pages_non_lues.is_empty() && !c.verifie.contains(&"somme_ht") {
+        let s = plages(pages_non_lues);
+        let accord = if s.starts_with("pages") {
+            "non lues"
+        } else {
+            "non lue"
+        };
+        c.raisons.insert(0, format!("{s} {accord}"));
     }
     c.complet = c.raisons.is_empty();
     c
@@ -738,6 +770,17 @@ mod tests {
         assert_eq!(pages_entete(15), [1, 2, 14, 15]);
         assert_eq!(pages_entete(3), [1, 2, 3]);
         assert_eq!(pages_entete(1), [1]);
+        // Facture U10 : totaux page 4, puis 4 pages de conditions générales sans montant.
+        let chiffree = "Article 2,50 3,00 7,50 Total HT 994,56".to_string();
+        let cgv = "Conditions générales de vente : tout retard de paiement...".to_string();
+        let mut t = vec![chiffree.clone(); 4];
+        t.extend(vec![cgv.clone(); 4]);
+        assert_eq!(pages_entete_textes(&t), [1, 2, 3, 4]);
+        // Une seule page sans montant au bout : gardée.
+        let mut t = vec![chiffree.clone(); 5];
+        t.push(cgv);
+        assert_eq!(pages_entete_textes(&t), [1, 2, 4, 5, 6]);
+        assert_eq!(pages_entete_textes(&vec![chiffree; 15]), [1, 2, 14, 15]);
         let t = texte_entete(&gros[..15]);
         assert!(t.contains("--- Page 2 ---") && t.contains("--- Page 14 ---"));
         assert!(t.contains("[... pages 3 à 13"));
@@ -913,8 +956,11 @@ mod tests {
         let c = controler(&l, tot(dec!(30.5)), an, &[]);
         assert_eq!(c.verifie, ["somme_ht", "quantite_totale"]);
         assert_eq!(c.raisons, ["le document annonce 3 lignes, 2 lues"]);
-        // Pages non lues : jamais complet.
+        // Pages sans ligne mais les lignes font le total : rien ne manque.
         let c = controler(&l, tot(dec!(30.5)), Annonces::default(), &[9, 10, 11, 12]);
+        assert!(c.complet && c.raisons.is_empty());
+        // Pages non lues sans total qui tombe juste : jamais complet.
+        let c = controler(&l, Totaux::default(), Annonces::default(), &[9, 10, 11, 12]);
         assert!(!c.complet);
         assert_eq!(
             phrase(7, &c).unwrap(),
@@ -929,7 +975,7 @@ mod tests {
             plages(&[9, 10, 11, 12, 15, 17, 18]),
             "pages 9 à 12, 15 et 17 à 18"
         );
-        let c = controler(&l, tot(dec!(30.5)), Annonces::default(), &[4]);
+        let c = controler(&l, Totaux::default(), Annonces::default(), &[4]);
         assert_eq!(c.raisons, ["page 4 non lue"]);
     }
 }

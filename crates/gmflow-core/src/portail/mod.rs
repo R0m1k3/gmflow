@@ -19,6 +19,15 @@ pub fn nom(portail: &str) -> &'static str {
     }
 }
 
+/// Fournisseur d'un mail fabriqué par la relève d'un portail (expéditeur fixe du portail) : ses
+/// pièces viennent toutes de lui, quoi qu'on lise dedans.
+pub fn fournisseur_de(expediteur: &str) -> Option<&'static str> {
+    expediteur
+        .trim()
+        .eq_ignore_ascii_case("portail@easyrea.com")
+        .then_some("JJA")
+}
+
 /// Serveur affiché pour une boîte portail (colonne `serveur`, obligatoire).
 pub fn serveur(portail: &str) -> &'static str {
     match portail {

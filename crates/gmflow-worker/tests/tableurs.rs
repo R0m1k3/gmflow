@@ -955,3 +955,153 @@ async fn quantite_recalee_gardee_dans_la_trace() {
     assert_eq!(lignes[1].2, json!([]), "ligne lue juste : aucune trace");
     b.fermer().await;
 }
+
+/// Tableur « pivot » de JJA : « Nb_pieces » est la quantité, « Montant_DEEE » et
+/// « Montant_Ecomobilier » sont des éco-participations, pas le montant de la ligne.
+#[tokio::test]
+async fn tableur_pivot_quantite_et_eco_participations() {
+    let faux = FauxClaude::new(&bl_sans_lignes(), "{}");
+    let b = banc(&faux).await;
+    let a = societe(&b).await;
+    let l = vec![
+        v(&[
+            "NUMERO_BL",
+            "Reference",
+            "Gencode",
+            "Libelle",
+            "Colisage",
+            "Nb_Colis",
+            "Nb_pieces",
+            "Prix_unitaire",
+            "Montant_Ecomobilier",
+            "Montant_DEEE",
+        ]),
+        v(&[
+            "BL-77",
+            "219655A",
+            "3560231349349",
+            "Toile",
+            "4",
+            "1",
+            "4",
+            "6.5",
+            "0.37",
+            "0",
+        ]),
+        v(&[
+            "BL-77",
+            "218912",
+            "3560231185251",
+            "Soliflore",
+            "12",
+            "2",
+            "24",
+            "2.25",
+            "0",
+            "0.04",
+        ]),
+    ];
+    let m = mail(
+        &b,
+        a,
+        &fixtures::eml(
+            "tab-pivot@test",
+            "BL",
+            &[("pivot.xlsx", "", &xlsx(&l))],
+            false,
+        ),
+    )
+    .await;
+    let id = lire_le_document(&b, m).await;
+    type LignePivot = (
+        Decimal,
+        Decimal,
+        Option<Decimal>,
+        Option<Decimal>,
+        Option<Decimal>,
+    );
+    let lignes: Vec<LignePivot> = sqlx::query_as(
+        "select quantite, prix_unitaire_ht, montant_ht, ecomob_ht, deee_ht
+             from ligne_document where document_id = $1 order by rang",
+    )
+    .bind(id)
+    .fetch_all(b.pool())
+    .await
+    .unwrap();
+    assert_eq!(lignes.len(), 2);
+    assert_eq!(lignes[0].0, Decimal::from(4));
+    assert_eq!(lignes[0].2, Some(Decimal::from(26)));
+    assert_eq!(lignes[0].3, Some(Decimal::new(37, 2)));
+    assert_eq!(lignes[1].0, Decimal::from(24));
+    assert_eq!(lignes[1].2, Some(Decimal::from(54)));
+    assert_eq!(lignes[1].4, Some(Decimal::new(4, 2)));
+    b.fermer().await;
+}
+
+/// Le même BL reçu en deux fichiers (l'un chiffré, l'autre sans prix) : un seul reste, l'autre
+/// est écarté comme double et peut être remis à contrôler.
+#[tokio::test]
+async fn bl_recu_en_double_un_seul_garde() {
+    let faux = FauxClaude::new(&bl_sans_lignes(), "{}");
+    let b = banc(&faux).await;
+    let a = societe(&b).await;
+    let chiffre = vec![
+        v(&[
+            "Référence",
+            "Désignation",
+            "Quantité",
+            "Prix unitaire HT",
+            "Montant HT",
+        ]),
+        v(&["Z1", "Lampe", "2", "5", "10"]),
+    ];
+    let sans_prix = vec![
+        v(&["Référence", "Désignation", "Quantité"]),
+        v(&["Z1", "Lampe", "2"]),
+    ];
+    let m1 = mail(
+        &b,
+        a,
+        &fixtures::eml(
+            "dbl-1@test",
+            "BL",
+            &[("a.xlsx", "", &xlsx(&sans_prix))],
+            false,
+        ),
+    )
+    .await;
+    let premier = lire_le_document(&b, m1).await;
+    let m2 = mail(
+        &b,
+        a,
+        &fixtures::eml(
+            "dbl-2@test",
+            "BL",
+            &[("b.xlsx", "", &xlsx(&chiffre))],
+            false,
+        ),
+    )
+    .await;
+    let second = lire_le_document(&b, m2).await;
+    let etat = |id: i64| {
+        let pool = b.pool().clone();
+        async move {
+            sqlx::query_as::<_, (String, Option<Value>)>(
+                "select etat, ecartement from document where id = $1",
+            )
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    // Le fichier chiffré est gardé, même arrivé en second.
+    assert_eq!(etat(second).await.0, "lu");
+    let (e, ecartement) = etat(premier).await;
+    assert_eq!(e, "ignore");
+    let ecartement = ecartement.unwrap();
+    assert_eq!(ecartement["motif"], "doublon");
+    assert_eq!(ecartement["double_de"], second);
+    assert_eq!(ecartement["avant"]["etat"], "lu");
+    b.fermer().await;
+}

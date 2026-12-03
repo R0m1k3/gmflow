@@ -349,6 +349,29 @@ pub async fn lancer(config: Config) -> anyhow::Result<()> {
         ),
         Err(e) => tracing::warn!(erreur = %e, "relecture des tableurs mal lus"),
     }
+    match lecture::revoir_pages_sans_articles(&ctx.pool).await {
+        Ok(0) => {}
+        Ok(n) => tracing::info!(
+            pieces = n,
+            "lectures complètes malgré des pages sans article"
+        ),
+        Err(e) => tracing::warn!(erreur = %e, "revue des pages sans article"),
+    }
+    match lecture::relire_textes_a_caractere_nul(&ctx.pool).await {
+        Ok(0) => {}
+        Ok(n) => tracing::info!(pieces = n, "pièces au texte à caractère nul : relues"),
+        Err(e) => tracing::warn!(erreur = %e, "relecture des textes à caractère nul"),
+    }
+    match lecture::relire_details_incomplets(&ctx.pool).await {
+        Ok(0) => {}
+        Ok(n) => tracing::info!(pieces = n, "détails Excel incomplets : relus"),
+        Err(e) => tracing::warn!(erreur = %e, "relecture des détails Excel"),
+    }
+    match lecture::relire_tableurs_sans_quantite(&ctx.pool).await {
+        Ok(0) => {}
+        Ok(n) => tracing::info!(pieces = n, "tableurs lus sans quantité : relus"),
+        Err(e) => tracing::warn!(erreur = %e, "relecture des tableurs sans quantité"),
+    }
     match lecture::relire_codes_eco_mobilier(&ctx.pool).await {
         Ok(0) => {}
         Ok(n) => tracing::info!(
@@ -369,6 +392,24 @@ pub async fn lancer(config: Config) -> anyhow::Result<()> {
             "factures qui citent des BL rapprochées de nouveau"
         ),
         Err(e) => tracing::warn!(erreur = %e, "rapprochement des BL cités"),
+    }
+    match fournisseur::rattacher_pieces_de_portail(&ctx).await {
+        Ok(0) => {}
+        Ok(n) => tracing::info!(
+            pieces = n,
+            "pièces de portail rattachées à leur fournisseur"
+        ),
+        Err(e) => tracing::warn!(erreur = %e, "rattachement des pièces de portail"),
+    }
+    match gmflow_core::doubles_bl::ranger_tout(&ctx.pool).await {
+        Ok(0) => {}
+        Ok(n) => tracing::info!(pieces = n, "BL reçus en double écartés"),
+        Err(e) => tracing::warn!(erreur = %e, "rangement des BL en double"),
+    }
+    match gmflow_core::rapprochement::relier_factures_sans_bl(&ctx.pool).await {
+        Ok(0) => {}
+        Ok(n) => tracing::info!(factures = n, "factures sans BL rapprochées de nouveau"),
+        Err(e) => tracing::warn!(erreur = %e, "rapprochement des factures sans BL"),
     }
     match lecture::completer_factures_sans_totaux(&ctx.pool).await {
         Ok(0) => {}

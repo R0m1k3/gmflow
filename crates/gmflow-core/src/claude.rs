@@ -258,7 +258,9 @@ async fn executer(
 ) -> Result<Value, ErreurClaude> {
     let home = DossierTemp::creer("gmflow-claude")?;
     let mut cmd = tokio::process::Command::new(claude_bin);
-    cmd.arg("-p").arg(a.prompt).arg("--model").arg(a.modele);
+    // Un caractère nul (texte extrait d'un PDF abîmé) interdit de lancer le processus.
+    let prompt = a.prompt.replace('\0', " ");
+    cmd.arg("-p").arg(&prompt).arg("--model").arg(a.modele);
     if let Some(e) = a.effort {
         cmd.arg("--effort").arg(e);
     }

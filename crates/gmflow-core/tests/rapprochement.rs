@@ -455,3 +455,48 @@ fn colis_mal_lu_sur_la_facture_ignore() {
     let e = comparer(&[f], &[b], None);
     assert_eq!((e.len(), e[0].qte_facture), (1, dec!(48)), "{e:?}");
 }
+
+/// Cas vus sur les vraies pièces : n° de BL écrit avec un préfixe de site (facture CMP), ou
+/// avec le n° de commande à la suite (BL JJA) ; commande de la facture citée dans le BL.
+#[test]
+fn numeros_de_bl_ecrits_autrement() {
+    use gmflow_core::rapprochement::meme_bl;
+    assert!(meme_bl("00005/001450944", "001450944"));
+    assert!(meme_bl("AM2600088812", "AM2600088812-0215999"));
+    assert!(meme_bl("BL.0261200737", "261200737"));
+    // Deux bons différents qui partagent leur début ou leur fin.
+    assert!(!meme_bl("AM2600088812-0215999", "AM2600088812-0216001"));
+    assert!(!meme_bl("00005/001450944", "00007/001450657"));
+    assert!(!meme_bl("AM26-0001", "AM26-0002"));
+    assert!(!meme_bl("12/34", "34"));
+
+    let f = FactureRef {
+        numero: Some("000857798".into()),
+        numero_commande: None,
+        numeros_bl: vec!["00005/001450657".into()],
+    };
+    let bl = BlRef {
+        numero: Some("001450657".into()),
+        numero_commande: None,
+        texte: None,
+    };
+    assert_eq!(correspondance(&f, &bl), Some(Methode::NumeroBl));
+
+    // La facture donne notre référence de commande, le BL celle du fournisseur : la nôtre
+    // est dans le texte du BL.
+    let f = FactureRef {
+        numero: Some("JJASA26FAC0163237".into()),
+        numero_commande: Some("REA20261128AM".into()),
+        numeros_bl: vec![],
+    };
+    let bl = |texte: &str| BlRef {
+        numero: Some("AM2600088812-0215999".into()),
+        numero_commande: Some("FR26STD0215999".into()),
+        texte: Some(texte.into()),
+    };
+    assert_eq!(
+        correspondance(&f, &bl("Réf client :;REA20261128AM;Montant total HT")),
+        Some(Methode::Commande)
+    );
+    assert_eq!(correspondance(&f, &bl("Réf client :;REA20261201FX")), None);
+}

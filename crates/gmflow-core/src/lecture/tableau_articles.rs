@@ -360,6 +360,10 @@ const SYNONYMES: &[(&str, &[&str])] = &[
             "nombre",
             "quantite facturee",
             "qte facturee",
+            "nb pieces",
+            "nombre de pieces",
+            "nombre pieces",
+            "qte pieces",
             "qte fact",
             "quantites",
             "nb uvc",
@@ -591,9 +595,24 @@ fn champ_intitule(h: &str) -> Option<(&'static str, i32)> {
             "taux_tva" => ["montant", "total", "code", "mt", "base"]
                 .iter()
                 .any(|m| contient_mot(h, m)),
-            "montant_ht" | "prix_unitaire_ht" => ["tva", "ttc", "vente", "public", "conseille"]
-                .iter()
-                .any(|m| contient_mot(h, m)),
+            // « Montant_DEEE », « Montant Ecomobilier » (tableur pivot JJA) : une
+            // éco-participation, pas le montant de la ligne.
+            "montant_ht" | "prix_unitaire_ht" => [
+                "tva",
+                "ttc",
+                "vente",
+                "public",
+                "conseille",
+                "deee",
+                "d3e",
+                "ecomobilier",
+                "ecomob",
+                "mobilier",
+                "ecotaxe",
+                "eco",
+            ]
+            .iter()
+            .any(|m| contient_mot(h, m)),
             // « Code produit éco-mobilier » : un code, pas un montant ; « ECOMOB TTC » : on
             // garde le HT.
             "deee_ht" | "ecomob_ht" => ["code", "ttc", "numero"].iter().any(|m| contient_mot(h, m)),
@@ -1542,6 +1561,23 @@ mod tests {
         assert_eq!(champ_intitule("taux tva").unwrap().0, "taux_tva");
         assert_eq!(champ_intitule("code ean").unwrap().0, "gencod");
         assert_eq!(champ_intitule("nb colis").unwrap().0, "colis");
+        // Tableur « pivot » de JJA : Nb_pieces, Montant_DEEE, Montant_Ecomobilier.
+        assert_eq!(
+            champ_intitule(&normaliser("Nb_pieces")).unwrap().0,
+            "quantite"
+        );
+        assert_eq!(
+            champ_intitule(&normaliser("Montant_DEEE")).unwrap().0,
+            "deee_ht"
+        );
+        assert_eq!(
+            champ_intitule(&normaliser("Montant_Ecomobilier"))
+                .unwrap()
+                .0,
+            "ecomob_ht"
+        );
+        assert_eq!(champ_intitule(&normaliser("Nb_Colis")).unwrap().0, "colis");
+        assert_eq!(champ_intitule(&normaliser("Colisage")).unwrap().0, "pcb");
         assert_eq!(
             champ_intitule("prix de vente conseille").unwrap().0,
             "pv_conseille"

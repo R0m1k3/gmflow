@@ -2,6 +2,32 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.12.1 — 3 décembre 2026
+
+Corrections trouvées sur les vraies pièces (accès de diagnostic) :
+
+- Tableur « pivot » de JJA : la quantité (« Nb_pieces ») est lue ; « Montant_DEEE » et
+  « Montant_Ecomobilier » ne sont plus pris pour le montant de la ligne (lignes à 0 €, total
+  faux). Les pièces déjà lues ainsi sont relues au démarrage.
+- Liste de colisage (« packing list » d'Easy Logistique, sans aucun prix) : plus gardée comme
+  un second bon de livraison.
+- Un même BL reçu en plusieurs fichiers (tableur du portail, tableur de la notification, PDF du
+  transporteur) : un seul reste, le plus complet ; les autres sont écartés comme doublons et
+  peuvent être remis à contrôler. Jamais une pièce validée, liée ou corrigée à la main.
+- Pièces du portail EasyRé@ : toujours rattachées à JJA (plus de fiche « easyrea.com »).
+- Une entité lue qui est un autre nom du groupe (« Noms sur les documents ») ne crée plus de
+  marque.
+- Liaison facture / BL : n° de BL écrit avec un préfixe de site (« 00005/001450944 », CMP) ou
+  avec le n° de commande à la suite (« AM2600088812-0215999 », JJA) ; n° de commande de la
+  facture cité dans le BL (« Réf client » JJA). Les factures sans BL sont rapprochées de
+  nouveau au démarrage.
+- Longues factures : pages sans article (conditions de vente) plus signalées « non lues »
+  quand les lignes font le total HT ; les totaux sont cherchés avant ces pages (factures U10).
+- Montants écrits avec une espace fine entre les milliers (« 2 436,41 », IDVPC) reconnus.
+- Détail Excel lu avant la reconnaissance de l'éco-mobilier (facture STOF : lignes à
+  1 217,05 € pour un HT de 1 254,01 €) : relu une fois au démarrage.
+- Texte avec un caractère nul : Claude se lance (pièce restée en erreur relue).
+
 ## 0.12.0 — 3 décembre 2026
 
 - Valeurs lues gardées : quand GMFlow corrige de lui-même une ligne (quantité imprimée en
