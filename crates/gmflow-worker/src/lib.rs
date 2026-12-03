@@ -349,6 +349,14 @@ pub async fn lancer(config: Config) -> anyhow::Result<()> {
         ),
         Err(e) => tracing::warn!(erreur = %e, "relecture des tableurs mal lus"),
     }
+    match lecture::relire_codes_eco_mobilier(&ctx.pool).await {
+        Ok(0) => {}
+        Ok(n) => tracing::info!(
+            pieces = n,
+            "tableurs lus avec le code éco-mobilier pris pour un montant : relus"
+        ),
+        Err(e) => tracing::warn!(erreur = %e, "relecture des codes éco-mobilier"),
+    }
     match lecture::recaler_quantites_lues(&ctx.pool).await {
         Ok(0) => {}
         Ok(n) => tracing::info!(pieces = n, "quantités lues recalées sur montant ÷ prix"),

@@ -501,6 +501,7 @@ const SYNONYMES: &[(&str, &[&str])] = &[
             "deee",
             "d3e",
             "eco deee",
+            "deee ht",
             "eco part deee",
             "ecotaxe",
             "eco contribution",
@@ -516,6 +517,7 @@ const SYNONYMES: &[(&str, &[&str])] = &[
             "eco mobilier",
             "ecomobilier",
             "ecomob",
+            "ecomob ht",
             "eco maison",
             "ecomaison",
             "eco part",
@@ -592,6 +594,9 @@ fn champ_intitule(h: &str) -> Option<(&'static str, i32)> {
             "montant_ht" | "prix_unitaire_ht" => ["tva", "ttc", "vente", "public", "conseille"]
                 .iter()
                 .any(|m| contient_mot(h, m)),
+            // « Code produit éco-mobilier » : un code, pas un montant ; « ECOMOB TTC » : on
+            // garde le HT.
+            "deee_ht" | "ecomob_ht" => ["code", "ttc", "numero"].iter().any(|m| contient_mot(h, m)),
             // « Code produit éco-mobilier », « Code douanier » : pas la référence de l'article.
             "reference" => [
                 "ean",
@@ -1550,6 +1555,30 @@ mod tests {
         let c = reconnaitre(&g, 0);
         assert_eq!(c.get("quantite"), Some(&3));
         assert_eq!(c.get("prix_unitaire_ht"), Some(&4));
+    }
+
+    /// BL JJA : « Code produit éco-mobilier » est un code (2020…), pas l'éco-mobilier HT.
+    #[test]
+    fn code_eco_mobilier_pas_un_montant() {
+        assert_ne!(
+            champ_intitule(&normaliser("Code produit éco-mobilier")).map(|c| c.0),
+            Some("ecomob_ht")
+        );
+        assert_eq!(champ_intitule(&normaliser("ECOMOB TTC ")), None);
+        let g = grille(vec![vec![
+            t("Référence JJA"),
+            t("Désignation"),
+            t("Quantité\n(en pièces)"),
+            t("PA HT"),
+            t("DEEE HT"),
+            t("ECOMOB HT "),
+            t("DEEE TTC"),
+            t("ECOMOB TTC "),
+            t("Code produit éco-mobilier"),
+        ]]);
+        let c = reconnaitre(&g, 0);
+        assert_eq!(c.get("deee_ht"), Some(&4));
+        assert_eq!(c.get("ecomob_ht"), Some(&5));
     }
 
     #[test]

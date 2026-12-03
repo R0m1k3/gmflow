@@ -470,6 +470,62 @@ pub async fn relire_tableurs_mal_lus(pool: &PgPool) -> anyhow::Result<usize> {
     Ok(ids.len())
 }
 
+/// Tableurs lus avant 0.10.1 : « Code produit éco-mobilier » (2020…) était pris pour
+/// l'éco-mobilier HT (repris tel quel dans la trame Phénix). Les pièces pas encore validées ni
+/// parties et sans ligne corrigée à la main sont relues une fois ; sur les autres, ces codes
+/// sont effacés. Rend le nombre de pièces relues.
+pub async fn relire_codes_eco_mobilier(pool: &PgPool) -> anyhow::Result<usize> {
+    let max = extraction::ECO_UNITAIRE_MAX;
+    let ids = sqlx::query_scalar!(
+        r#"select d.id from document d
+           where d.etat = 'lu' and d.voie = 'tableur' and d.type in ('facture', 'avoir', 'bl')
+             and d.verifie_le is null
+             and coalesce(d.statut_depot, 'a_verifier') in ('a_verifier', 'pret', 'doublon')
+             and not exists (select 1 from ligne_document l
+                             where l.document_id = d.id and l.corrigee_le is not null)
+             and not exists (select 1 from journal j where j.action = 'relecture_tableur'
+                             and j.objet_type = 'document' and j.objet_id = d.id::text
+                             and j.details->>'motif' = 'code éco-mobilier (0.10.1)')
+             and exists (select 1 from ligne_document l
+                         where l.document_id = d.id
+                           and (abs(l.ecomob_ht) >= $1 or abs(l.deee_ht) >= $1))
+           order by d.id"#,
+        max
+    )
+    .fetch_all(pool)
+    .await?;
+    for id in &ids {
+        sqlx::query!(
+            "update document set etat = 'a_lire', planifie_le = now(), message = null
+             where id = $1 and etat = 'lu'",
+            id
+        )
+        .execute(pool)
+        .await?;
+        file::pousser_lecture(pool, *id, true).await?;
+        journal::ecrire(
+            pool,
+            None,
+            "relecture_tableur",
+            "document",
+            Some(id.to_string()),
+            json!({ "motif": "code éco-mobilier (0.10.1)" }),
+        )
+        .await?;
+    }
+    // Pièces validées, parties ou corrigées à la main : le code ne vaut pas un montant.
+    sqlx::query!(
+        "update ligne_document set
+           ecomob_ht = case when abs(ecomob_ht) >= $1 then null else ecomob_ht end,
+           deee_ht = case when abs(deee_ht) >= $1 then null else deee_ht end
+         where abs(ecomob_ht) >= $1 or abs(deee_ht) >= $1",
+        max
+    )
+    .execute(pool)
+    .await?;
+    Ok(ids.len())
+}
+
 /// Lignes lues avant le contrôle des quantités (`Ligne::recaler_quantite_entiere`) : article
 /// vendu à la pièce avec une quantité non entière, ou égale au montant de la ligne (colonne du
 /// montant prise pour la quantité), colis ou PCB non entiers, colis × PCB qui ne donne pas la

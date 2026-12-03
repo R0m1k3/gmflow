@@ -103,6 +103,14 @@ pub fn lignes_utiles(lignes: Vec<Ligne>) -> Vec<Ligne> {
         .collect()
 }
 
+/// Éco-participation par unité plausible : jamais 1 000 € ou plus (au-delà, c'est un code lu
+/// à sa place, comme le « Code produit éco-mobilier » 2020… des tableurs JJA).
+pub const ECO_UNITAIRE_MAX: Decimal = dec!(1000);
+
+fn eco_unitaire(v: Decimal) -> Option<Decimal> {
+    montant::prix(v).filter(|x| x.abs() < ECO_UNITAIRE_MAX)
+}
+
 /// Taux de TVA d'une ligne qui ne le précise pas.
 pub const TVA_PAR_DEFAUT: Decimal = dec!(20);
 
@@ -120,8 +128,8 @@ impl Ligne {
         b(&mut self.pcb, montant::quantite);
         b(&mut self.remise_taux, montant::taux_ligne);
         b(&mut self.taux_tva, montant::taux);
-        b(&mut self.deee_ht, montant::prix);
-        b(&mut self.ecomob_ht, montant::prix);
+        b(&mut self.deee_ht, eco_unitaire);
+        b(&mut self.ecomob_ht, eco_unitaire);
         b(&mut self.pv_conseille, montant::prix);
         self.recaler_quantite_en_colis();
         self.recaler_quantite_entiere();
@@ -1445,6 +1453,16 @@ mod tests_montants_bl {
             Some(dec!(1.00))
         ));
         assert_eq!(l[0].montant_ht, Some(dec!(23.10)));
+    }
+
+    #[test]
+    fn code_eco_mobilier_oublie() {
+        let mut l = ligne(dec!(6), Some(dec!(1)));
+        l.ecomob_ht = Some(dec!(2020123456));
+        l.deee_ht = Some(dec!(0.08));
+        l.normaliser();
+        assert_eq!(l.ecomob_ht, None);
+        assert_eq!(l.deee_ht, Some(dec!(0.08)));
     }
 
     #[test]
