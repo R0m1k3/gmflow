@@ -2,6 +2,12 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.13.0 — 3 décembre 2026
+
+- Notes internes : une case « Signaler un problème sur cette pièce (lecture, fournisseur, lien,
+  trame) ». La note cochée porte l'étiquette « Problème signalé » ; ces pièces sont listées par
+  l'accès de diagnostic pour être corrigées.
+
 ## 0.12.1 — 3 décembre 2026
 
 Corrections trouvées sur les vraies pièces (accès de diagnostic) :

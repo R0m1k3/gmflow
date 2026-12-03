@@ -2,7 +2,8 @@
   // Notes internes d'une pièce (audit U23), en carte de la fiche : <NotesInternes documentId={d.id} />.
   // Plusieurs notes signées et datées, la plus récente en haut ; ajout par tout utilisateur qui
   // voit la pièce, « Supprimer » pour son auteur ou un administrateur (le serveur décide :
-  // `supprimable`). Jamais envoyées à l'extérieur. Ctrl+Entrée ajoute la note.
+  // `supprimable`). Jamais envoyées à l'extérieur. Ctrl+Entrée ajoute la note. La case « Signaler
+  // un problème » marque la note (étiquette « Problème signalé ») : l'API de diagnostic liste ces pièces.
   import { message } from '#lib/api.ts';
   import { ajouterNote, NOTE_MAX, notesDocument, supprimerNote, type NoteInterne } from '#lib/notes.ts';
   import Confirmation from './Confirmation.svelte';
@@ -14,6 +15,7 @@
   let notes = $state<NoteInterne[]>([]);
   let charge = $state(false);
   let texte = $state('');
+  let signaler = $state(false);
   let enCours = $state(false);
   let erreur = $state('');
   let aSupprimer = $state<NoteInterne | null>(null);
@@ -38,6 +40,7 @@
     charge = false;
     notes = [];
     texte = '';
+    signaler = false;
     erreur = '';
     void charger(id);
   });
@@ -50,9 +53,10 @@
     enCours = true;
     erreur = '';
     try {
-      const n = await ajouterNote(documentId, texte.trim());
+      const n = await ajouterNote(documentId, texte.trim(), signaler);
       notes = [n, ...notes];
       texte = '';
+      signaler = false;
       onchange?.(notes.length);
     } catch (e) {
       erreur = message(e);
@@ -96,6 +100,7 @@
           <div class="qui">
             <span class="auteur">{n.auteur_nom}</span>
             <time class="t2 petit" datetime={n.cree_le}>{jourHeure(n.cree_le)}</time>
+            {#if n.signalement}<span class="etiquette alerte">Problème signalé</span>{/if}
             {#if n.supprimable}
               <button
                 type="button"
@@ -129,6 +134,7 @@
       bind:value={texte}
       onkeydown={touche}
     ></textarea>
+    <label class="case signaler"><input type="checkbox" bind:checked={signaler} /> Signaler un problème sur cette pièce (lecture, fournisseur, lien, trame)</label>
     <div class="pied">
       <span class="t2 petit" id="{uid}-aide">Visible seulement dans GMFlow : jamais envoyée au fournisseur ni à Dext ou Yooz.</span>
       <button type="submit" class="btn sm" class:en-cours={enCours} disabled={vide || trop || enCours}>Ajouter</button>
@@ -174,6 +180,9 @@
   .ajout textarea {
     min-height: 64px;
     resize: vertical;
+  }
+  .signaler {
+    margin-top: var(--e2);
   }
   .pied {
     display: flex;
