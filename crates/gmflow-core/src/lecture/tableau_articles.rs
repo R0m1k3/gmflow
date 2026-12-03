@@ -647,7 +647,11 @@ fn champ_intitule(h: &str) -> Option<(&'static str, i32)> {
                 .iter()
                 .any(|m| contient_mot(h, m)),
             _ => false,
-        };
+        } || (matches!(*champ, "quantite" | "colis" | "pcb")
+            // « Poids Colis » (CMP) : un poids en kg, pas un nombre de colis.
+            && ["poids", "kg", "kilos", "volume", "m3", "dimension", "dimensions"]
+                .iter()
+                .any(|m| contient_mot(h, m)));
         if exclu {
             continue;
         }
@@ -660,6 +664,15 @@ fn champ_intitule(h: &str) -> Option<(&'static str, i32)> {
                 continue;
             };
             let mut score = score;
+            // « Ecotaxe unitaire » passe avant « Ecotaxe » (montant de la ligne, CMP) : l'éco
+            // d'une ligne est gardée par unité.
+            if matches!(*champ, "deee_ht" | "ecomob_ht")
+                && ["unitaire", "unit", "unite", "pu", "u"]
+                    .iter()
+                    .any(|m| contient_mot(h, m))
+            {
+                score += 1000;
+            }
             if *champ == "quantite" {
                 if contient_mot(h, "livree")
                     || contient_mot(h, "liv")
@@ -1559,6 +1572,49 @@ mod tests {
         assert_eq!(nombre_texte("A12"), None);
         assert_eq!(nombre_texte("2026-11-12"), None);
         assert_eq!(nombre_texte("-"), None);
+    }
+
+    /// Détail Excel CMP : « Code douanier » avant « Réf de base », « Poids Colis » (kg),
+    /// « Ecotaxe unitaire » et « Ecotaxe » (de la ligne).
+    #[test]
+    fn tableur_cmp_poids_douane_ecotaxe() {
+        let g = grille(vec![
+            vec![
+                t("Produit"),
+                t("Libellé produit"),
+                t("Code douanier"),
+                t("Réf de base"),
+                t("GENCOD"),
+                t("Poids Colis"),
+                t("PCB"),
+                t("Qté facturée"),
+                t("Prix unitaire"),
+                t("Ecotaxe unitaire"),
+                t("Ecotaxe"),
+            ],
+            vec![
+                t("AN6100"),
+                t("JEU INTERACTIF FLEUR POUR CHAT M24"),
+                t("3926909790"),
+                t("AN6100"),
+                t("3664944735311"),
+                n(dec!(4.0)),
+                n(dec!(24)),
+                n(dec!(24)),
+                n(dec!(1.75)),
+                n(dec!(0.02)),
+                n(dec!(0.48)),
+            ],
+        ]);
+        let lu = lire(&[g], &Apprises::new()).unwrap();
+        let l = &lu.lignes[0];
+        assert_eq!(l.reference.as_deref(), Some("AN6100"));
+        assert_eq!(l.quantite, Some(dec!(24)));
+        assert_eq!(
+            l.colis, None,
+            "le poids du colis n'est pas un nombre de colis"
+        );
+        assert_eq!(l.deee_ht, Some(dec!(0.02)), "écotaxe par unité");
     }
 
     #[test]

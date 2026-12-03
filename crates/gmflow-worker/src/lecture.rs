@@ -677,6 +677,107 @@ pub async fn relire_codes_eco_mobilier(pool: &PgPool) -> anyhow::Result<usize> {
     Ok(ids.len())
 }
 
+/// Motif de la relecture des tableurs aux colonnes mal prises (0.13.1).
+const MOTIF_COLONNES_TABLEUR: &str = "poids, écotaxe de la ligne, code douanier (0.13.1)";
+
+/// Tableurs lus avec une colonne mal prise (avant 0.13.1) : « Code douanier » pris pour la
+/// référence (plusieurs articles de gencods différents sous la même référence), « Ecotaxe »
+/// de la ligne au lieu de « Ecotaxe unitaire » (éco plus chère que l'article), « Poids Colis »
+/// pris pour les colis. Le tableur (ou le détail Excel d'une facture) est relu une fois, si la
+/// pièce n'est ni validée ni partie et n'a pas de ligne corrigée à la main. Rend leur nombre.
+pub async fn relire_tableurs_colonnes(pool: &PgPool) -> anyhow::Result<usize> {
+    let ids: Vec<i64> = sqlx::query_scalar(
+        "select x.id
+         from document x join document f on f.id = coalesce(x.detail_de, x.id)
+         where x.voie = 'tableur' and x.type in ('facture', 'avoir', 'bl')
+           and (x.etat = 'lu' or (x.detail_de is not null and x.etat = 'ignore'))
+           and f.etat = 'lu' and f.verifie_le is null
+           and coalesce(f.statut_depot, 'a_verifier') in ('a_verifier', 'pret', 'doublon')
+           and not exists (select 1 from ligne_document l
+                           where l.document_id = f.id and l.corrigee_le is not null)
+           and not exists (select 1 from journal j where j.action = 'relecture_tableur'
+                           and j.objet_type = 'document' and j.objet_id = x.id::text
+                           and j.details->>'motif' = $1)
+           and (exists (select 1 from ligne_document l
+                        where l.document_id = x.id and l.prix_unitaire_ht > 0
+                          and coalesce(l.deee_ht, 0) + coalesce(l.ecomob_ht, 0)
+                              >= l.prix_unitaire_ht)
+                or exists (select 1 from ligne_document a join ligne_document b
+                             on b.document_id = a.document_id and b.id <> a.id
+                            and b.reference = a.reference and b.gencod <> a.gencod
+                           where a.document_id = x.id))
+         order by x.id",
+    )
+    .bind(MOTIF_COLONNES_TABLEUR)
+    .fetch_all(pool)
+    .await?;
+    for id in &ids {
+        sqlx::query(
+            "update document set etat = 'a_lire', planifie_le = now(), message = null
+             where id = $1",
+        )
+        .bind(id)
+        .execute(pool)
+        .await?;
+        file::pousser_lecture(pool, *id, true).await?;
+        journal::ecrire(
+            pool,
+            None,
+            "relecture_tableur",
+            "document",
+            Some(id.to_string()),
+            json!({ "motif": MOTIF_COLONNES_TABLEUR }),
+        )
+        .await?;
+    }
+    Ok(ids.len())
+}
+
+/// Lignes qui ne nomment aucun article (ni référence, ni désignation, ni gencod), lues avant
+/// 0.13.1 : récapitulatif douanier en fin de facture Pyramid pris pour deux lignes. Effacées
+/// partout (jamais une ligne corrigée à la main), puis les pièces pas encore validées sont
+/// contrôlées et rapprochées de nouveau. Rend le nombre de pièces changées.
+pub async fn effacer_lignes_sans_article(pool: &PgPool) -> anyhow::Result<usize> {
+    let effacees: Vec<(i64, i64)> = sqlx::query_as(
+        "delete from ligne_document
+         where corrigee_le is null
+           and coalesce(btrim(reference), '') = '' and coalesce(btrim(designation), '') = ''
+           and coalesce(btrim(gencod), '') = ''
+         returning document_id, id",
+    )
+    .fetch_all(pool)
+    .await?;
+    if effacees.is_empty() {
+        return Ok(0);
+    }
+    let mut docs: Vec<i64> = effacees.iter().map(|(d, _)| *d).collect();
+    docs.sort_unstable();
+    docs.dedup();
+    journal::ecrire(
+        pool,
+        None,
+        "rattrapage",
+        "document",
+        None,
+        json!({ "regle": "lignes sans article effacées", "lignes": effacees.len(), "documents": docs }),
+    )
+    .await?;
+    let a_revoir: Vec<i64> = sqlx::query_scalar(
+        "select id from document where id = any($1) and etat = 'lu' and verifie_le is null
+           and coalesce(statut_depot, 'a_verifier') in ('a_verifier', 'pret', 'doublon')",
+    )
+    .bind(&docs)
+    .fetch_all(pool)
+    .await?;
+    for id in &a_revoir {
+        if let Err(e) = gmflow_core::depot::evaluer(pool, *id).await {
+            tracing::warn!(document = id, erreur = ?e, "contrôles avant dépôt impossibles");
+        }
+        gmflow_core::rapprochement::recalculer(pool, *id).await?;
+    }
+    Ok(docs.len())
+}
+
 /// Lignes lues avant le contrôle des quantités (`Ligne::recaler_quantite_entiere`) : article
 /// vendu à la pièce avec une quantité non entière, ou égale au montant de la ligne (colonne du
 /// montant prise pour la quantité), colis ou PCB non entiers, colis × PCB qui ne donne pas la

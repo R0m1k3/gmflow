@@ -154,13 +154,12 @@ impl Ligne {
         }
     }
 
-    /// Ligne sans aucune information utile.
+    /// Ligne qui ne nomme aucun article (ni référence, ni désignation, ni gencod) : rien à
+    /// garder, même si des nombres y sont lus (récapitulatif douanier en fin de facture
+    /// Pyramid : « 4911990000 UK 374 … 702.25 » lu comme une ligne sans article).
     pub fn vide(&self) -> bool {
         let rien = |s: &Option<String>| s.as_deref().is_none_or(|v| v.trim().is_empty());
-        rien(&self.reference)
-            && rien(&self.designation)
-            && self.quantite.is_none()
-            && self.montant_ht.is_none()
+        rien(&self.reference) && rien(&self.designation) && rien(&self.gencod)
     }
 }
 
@@ -1426,6 +1425,18 @@ pub fn numeros_utiles(numeros: Vec<String>) -> Vec<String> {
 #[cfg(test)]
 mod tests_montants_bl {
     use super::*;
+
+    /// Récapitulatif douanier (Pyramid) : des nombres sans article ne font pas une ligne.
+    #[test]
+    fn ligne_sans_article_ecartee() {
+        let mut sans = ligne(dec!(374), None);
+        sans.designation = None;
+        sans.montant_ht = Some(dec!(702.25));
+        let mut gencod = sans.clone();
+        gencod.gencod = Some("5063457087050".into());
+        let gardees = lignes_utiles(vec![sans, gencod, ligne(dec!(1), Some(dec!(2)))]);
+        assert_eq!(gardees.len(), 2);
+    }
 
     fn ligne(q: Decimal, pu: Option<Decimal>) -> Ligne {
         Ligne {
