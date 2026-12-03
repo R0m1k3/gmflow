@@ -1024,6 +1024,17 @@ pub async fn retenir_nom<'e>(
 /// `verrouiller`.
 pub async fn marque_lue(pool: &PgPool, groupe: i64, entite: &str) -> sqlx::Result<(i64, bool)> {
     let entite = nom_propre(entite);
+    // L'entité lue est un autre nom du groupe lui-même (« Noms sur les documents » : son
+    // logisticien, son ancien nom) : pas de marque, la pièce reste sur le groupe.
+    let noms_du_groupe = sqlx::query_scalar!(
+        "select noms_documents from fournisseur where id = $1",
+        groupe
+    )
+    .fetch_one(pool)
+    .await?;
+    if noms_du_groupe.iter().any(|n| meme_nom(n, &entite)) {
+        return Ok((groupe, false));
+    }
     let marques = marques(pool, groupe).await?;
     if let Some(m) = marque_de_nom(&marques, &entite) {
         retenir_nom(pool, m.id, &entite).await?;

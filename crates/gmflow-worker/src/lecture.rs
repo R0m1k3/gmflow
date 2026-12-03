@@ -473,6 +473,89 @@ pub async fn relire_tableurs_mal_lus(pool: &PgPool) -> anyhow::Result<usize> {
     Ok(ids.len())
 }
 
+/// Tableurs lus avant 0.12.1 sans leur quantité (tableur « pivot » de JJA : « Nb_pieces » non
+/// reconnu, « Montant_DEEE » pris pour le montant de la ligne) : des lignes ont un nombre de
+/// colis et un conditionnement mais pas de quantité. Ces pièces, pas encore validées et sans
+/// ligne corrigée à la main, sont relues une fois. Rend leur nombre.
+pub async fn relire_tableurs_sans_quantite(pool: &PgPool) -> anyhow::Result<usize> {
+    let ids: Vec<i64> = sqlx::query_scalar(
+        "select d.id from document d
+         where d.etat = 'lu' and d.voie = 'tableur' and d.type in ('facture', 'avoir', 'bl')
+           and d.verifie_le is null
+           and coalesce(d.statut_depot, 'a_verifier') in ('a_verifier', 'pret', 'doublon')
+           and not exists (select 1 from ligne_document l
+                           where l.document_id = d.id and l.corrigee_le is not null)
+           and not exists (select 1 from journal j where j.action = 'relecture_sans_quantite'
+                           and j.objet_type = 'document' and j.objet_id = d.id::text)
+           and exists (select 1 from ligne_document l
+                       where l.document_id = d.id and l.quantite is null
+                         and l.colis is not null and l.pcb is not null)
+         order by d.id",
+    )
+    .fetch_all(pool)
+    .await?;
+    for id in &ids {
+        sqlx::query(
+            "update document set etat = 'a_lire', planifie_le = now(), message = null
+             where id = $1 and etat = 'lu'",
+        )
+        .bind(id)
+        .execute(pool)
+        .await?;
+        file::pousser_lecture(pool, *id, true).await?;
+        journal::ecrire(
+            pool,
+            None,
+            "relecture_sans_quantite",
+            "document",
+            Some(id.to_string()),
+            json!({ "motif": "lignes sans quantité (0.12.1)" }),
+        )
+        .await?;
+    }
+    Ok(ids.len())
+}
+
+/// Factures dont les lignes viennent d'un détail Excel et ne font pas le HT (détail lu avant
+/// que les colonnes d'éco-participation soient reconnues : facture STOF) : le détail est relu
+/// une fois, ses lignes repassent dans la facture. Rend le nombre de détails relus.
+pub async fn relire_details_incomplets(pool: &PgPool) -> anyhow::Result<usize> {
+    let ids: Vec<i64> = sqlx::query_scalar(
+        "select distinct on (x.detail_de) x.id
+         from document x join document f on f.id = x.detail_de
+         where x.voie = 'tableur' and f.etat = 'lu' and f.verifie_le is null
+           and coalesce(f.statut_depot, '') not in ('en_envoi', 'depose')
+           and f.controles @> '[{\"code\": \"lignes\"}]'
+           and not exists (select 1 from ligne_document l
+                           where l.document_id = f.id and l.corrigee_le is not null)
+           and not exists (select 1 from journal j where j.action = 'relecture_detail'
+                           and j.objet_type = 'document' and j.objet_id = x.id::text)
+         order by x.detail_de, x.id desc",
+    )
+    .fetch_all(pool)
+    .await?;
+    for id in &ids {
+        sqlx::query(
+            "update document set etat = 'a_lire', planifie_le = now(), message = null
+             where id = $1",
+        )
+        .bind(id)
+        .execute(pool)
+        .await?;
+        file::pousser_lecture(pool, *id, true).await?;
+        journal::ecrire(
+            pool,
+            None,
+            "relecture_detail",
+            "document",
+            Some(id.to_string()),
+            json!({ "motif": "lignes du détail Excel qui ne font pas le HT (0.12.1)" }),
+        )
+        .await?;
+    }
+    Ok(ids.len())
+}
+
 /// Tableurs lus avant 0.10.1 : « Code produit éco-mobilier » (2020…) était pris pour
 /// l'éco-mobilier HT (repris tel quel dans la trame Phénix). Les pièces pas encore validées ni
 /// parties et sans ligne corrigée à la main sont relues une fois ; sur les autres, ces codes
@@ -631,6 +714,93 @@ pub async fn recaler_quantites_lues(pool: &PgPool) -> anyhow::Result<usize> {
         gmflow_core::rapprochement::recalculer(pool, *id).await?;
     }
     Ok(docs.len())
+}
+
+/// Lectures par tranches marquées « incomplètes » pour des pages sans aucun article alors que
+/// les lignes lues font le total HT (avant 0.12.1 : conditions de vente, récapitulatif en fin de
+/// facture). La mention « lecture incomplète » est retirée. Rend le nombre de pièces revues.
+pub async fn revoir_pages_sans_articles(pool: &PgPool) -> anyhow::Result<usize> {
+    let docs: Vec<(i64, Option<String>)> = sqlx::query_as(
+        r#"select id, message from document
+           where etat = 'lu' and confiance->'tranches'->>'complet' = 'false'
+             and confiance->'tranches'->'verifie' ? 'somme_ht'
+             and not exists (select 1 from jsonb_array_elements_text(confiance->'tranches'->'raisons') r
+                             where r.value !~ '^pages? [0-9 àet,]+ non lues?$')"#,
+    )
+    .fetch_all(pool)
+    .await?;
+    for (id, message) in &docs {
+        let message = message.clone().and_then(|m| {
+            let debut = "Lecture à vérifier : ";
+            let reste = m.strip_prefix(debut)?;
+            let gardees: Vec<&str> = reste
+                .trim_end_matches('.')
+                .split(" ; ")
+                .filter(|a| !a.starts_with("lecture incomplète") && !a.contains(" non lue"))
+                .collect();
+            (!gardees.is_empty()).then(|| format!("{debut}{}.", gardees.join(" ; ")))
+        });
+        sqlx::query(
+            "update document set message = $2,
+                    confiance = jsonb_set(jsonb_set(confiance, '{tranches,complet}', 'true'),
+                                          '{tranches,raisons}', '[]')
+             where id = $1",
+        )
+        .bind(id)
+        .bind(&message)
+        .execute(pool)
+        .await?;
+        journal::ecrire(
+            pool,
+            None,
+            "rattrapage",
+            "document",
+            Some(id.to_string()),
+            json!({ "regle": "pages sans article : lecture complète" }),
+        )
+        .await?;
+        if let Err(e) = gmflow_core::depot::evaluer(pool, *id).await {
+            tracing::warn!(document = id, erreur = ?e, "contrôles avant dépôt impossibles");
+        }
+    }
+    Ok(docs.len())
+}
+
+/// Pièces en erreur parce que leur texte contenait un caractère nul (Claude CLI ne se lançait
+/// pas, avant 0.12.1) : relues une fois. Rend leur nombre.
+pub async fn relire_textes_a_caractere_nul(pool: &PgPool) -> anyhow::Result<usize> {
+    let ids: Vec<i64> = sqlx::query_scalar(
+        "select d.id from document d
+         where d.etat = 'erreur'
+           and exists (select 1 from appel_claude a where a.document_id = d.id
+                       and a.message like '%nul byte%')
+           and not exists (select 1 from journal j where j.action = 'relecture_caractere_nul'
+                           and j.objet_type = 'document' and j.objet_id = d.id::text)
+         order by d.id",
+    )
+    .fetch_all(pool)
+    .await?;
+    for id in &ids {
+        sqlx::query(
+            "update document set etat = 'a_lire', planifie_le = now(), message = null,
+                    essais_lecture = 0
+             where id = $1 and etat = 'erreur'",
+        )
+        .bind(id)
+        .execute(pool)
+        .await?;
+        file::pousser_lecture(pool, *id, true).await?;
+        journal::ecrire(
+            pool,
+            None,
+            "relecture_caractere_nul",
+            "document",
+            Some(id.to_string()),
+            json!({ "motif": "texte avec un caractère nul (0.12.1)" }),
+        )
+        .await?;
+    }
+    Ok(ids.len())
 }
 
 /// Message de lecture sans le « montant TTC manque », une fois le TTC calculé.
@@ -812,6 +982,13 @@ fn lu_depuis_xml(
     }
 }
 
+/// Vrai si le document s'intitule « Liste de colisage » ou « Packing list » (titre dans le haut
+/// de la première page ou de la première feuille).
+fn liste_de_colisage(texte: &str) -> bool {
+    let debut: String = texte.chars().take(600).collect::<String>().to_lowercase();
+    debut.contains("liste de colisage") || debut.contains("packing list")
+}
+
 fn lu_depuis_extraction(
     voie: Voie,
     e: Extraction,
@@ -833,14 +1010,29 @@ fn lu_depuis_extraction(
     });
     // Seuls les factures, avoirs et BL servent : relance, devis, autre sont ignorés.
     let garde = matches!(e.r#type.as_str(), "facture" | "avoir" | "bl");
+    // Liste de colisage (« packing list » du logisticien, sans aucun prix) : le double du bon
+    // de livraison, qui arrive à côté. La garder ferait un second BL pour la même livraison.
+    let colisage = e.r#type == "bl"
+        && texte_code.as_deref().is_some_and(liste_de_colisage)
+        && e.lignes
+            .iter()
+            .all(|l| l.prix_unitaire_ht.is_none() && l.montant_ht.is_none());
+    let garde = garde && !colisage;
     Lu {
         etat: if garde { "lu" } else { "ignore" },
-        message: (!garde).then(|| {
-            format!(
-                "document de type « {} » : seuls les factures, avoirs et bons de livraison sont gardés",
-                e.r#type
+        message: if colisage {
+            Some(
+                "liste de colisage (sans prix) : c'est le double du bon de livraison, elle n'est pas gardée"
+                    .into(),
             )
-        }),
+        } else {
+            (!garde).then(|| {
+                format!(
+                    "document de type « {} » : seuls les factures, avoirs et bons de livraison sont gardés",
+                    e.r#type
+                )
+            })
+        },
         voie: Some(voie.code()),
         type_doc: Some(e.r#type.clone()),
         societe_id: societe_code.or(e.societe_id),
@@ -1018,6 +1210,10 @@ pub async fn apres_lecture(ctx: &Contexte, document_id: i64) {
     }
     if let Err(e) = gmflow_core::depot::evaluer_et_deposer(&ctx.pool, document_id).await {
         tracing::warn!(document = document_id, erreur = ?e, "contrôles avant dépôt impossibles");
+    }
+    // BL reçu en plusieurs exemplaires : un seul reste, avant de chercher sa facture.
+    if let Err(e) = gmflow_core::doubles_bl::ranger(&ctx.pool, document_id).await {
+        tracing::warn!(document = document_id, erreur = ?e, "doubles de BL non rangés");
     }
     if let Err(e) = gmflow_core::rapprochement::recalculer(&ctx.pool, document_id).await {
         tracing::warn!(document = document_id, erreur = ?e, "rapprochement impossible");

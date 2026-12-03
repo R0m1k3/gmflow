@@ -46,6 +46,33 @@ pub fn cle_bl(numero: &str) -> Option<String> {
     (!c.is_empty()).then_some(c)
 }
 
+/// Ce qu'il reste d'un n° de BL écrit avec un préfixe de site (« 00005/001450944 », facture
+/// CMP) ou avec le n° de commande à la suite (« AM2600088812-0215999 », BL JJA) : la partie
+/// après le dernier « / », la partie avant le premier « - ». Seulement si elle a au moins
+/// 6 caractères dont un chiffre.
+fn parties_bl(numero: &str) -> Vec<String> {
+    let n = numero.trim();
+    [
+        n.rsplit_once('/').map(|(_, fin)| fin),
+        n.split_once('-').map(|(debut, _)| debut),
+    ]
+    .into_iter()
+    .flatten()
+    .filter_map(cle_bl)
+    .filter(|c| c.len() >= 6 && c.chars().any(|x| x.is_ascii_digit()))
+    .collect()
+}
+
+/// Deux n° de BL désignent-ils le même bon ? Même clé (`cle_bl`), ou l'un est l'autre écrit
+/// avec un préfixe de site ou avec le n° de commande à la suite. Deux n° qui ne partagent que
+/// leur début (« AM26-0001 » et « AM26-0002 ») restent différents.
+pub fn meme_bl(a: &str, b: &str) -> bool {
+    let (Some(ca), Some(cb)) = (cle_bl(a), cle_bl(b)) else {
+        return false;
+    };
+    ca == cb || parties_bl(a).contains(&cb) || parties_bl(b).contains(&ca)
+}
+
 /// Un BL de ce montant peut-il encore aller sur cette facture ? Le lier doit réduire l'écart :
 /// la facture (HT, remise comprise) n'est pas déjà couverte par les BL liés, et ce qui reste à
 /// couvrir après lui est plus petit qu'avant (« 1 148 € à couvrir » : un BL de 484,80 € oui ; une
@@ -136,8 +163,8 @@ fn non_vide(s: &Option<String>) -> Option<String> {
 
 /// Méthode qui relie cette facture et ce BL, s'il y en a une.
 pub fn correspondance(f: &FactureRef, b: &BlRef) -> Option<Methode> {
-    if let Some(n) = b.numero.as_deref().and_then(cle_bl)
-        && f.numeros_bl.iter().any(|x| cle_bl(x).as_ref() == Some(&n))
+    if let Some(n) = b.numero.as_deref()
+        && f.numeros_bl.iter().any(|x| meme_bl(x, n))
     {
         return Some(Methode::NumeroBl);
     }
@@ -148,6 +175,14 @@ pub fn correspondance(f: &FactureRef, b: &BlRef) -> Option<Methode> {
     }
     if let (Some(a), Some(c)) = (non_vide(&f.numero_commande), non_vide(&b.numero_commande))
         && a == c
+    {
+        return Some(Methode::Commande);
+    }
+    // Le BL porte un autre n° de commande que la facture (celui du fournisseur, quand la
+    // facture donne notre référence) mais cite celui de la facture dans son texte.
+    if let (Some(texte), Some(commande)) = (&b.texte, &f.numero_commande)
+        && commande.trim().chars().count() >= 8
+        && cite(texte, commande)
     {
         return Some(Methode::Commande);
     }
@@ -817,6 +852,33 @@ pub async fn relier_bl_cites(pool: &PgPool) -> anyhow::Result<usize> {
         recalculer(pool, *id).await?;
     }
     Ok(ids.len())
+}
+
+/// Factures lues qui n'ont aucun BL lié : rapprochées de nouveau (rattrapage du démarrage,
+/// après une règle de liaison élargie ou des doubles de BL rangés). Une facture sans lien n'a
+/// rien à perdre à être recalculée, même validée. Rend le nombre de factures liées.
+pub async fn relier_factures_sans_bl(pool: &PgPool) -> anyhow::Result<usize> {
+    let ids: Vec<i64> = sqlx::query_scalar(
+        "select d.id from document d
+         where d.type = 'facture' and d.etat = 'lu' and not d.rapprochement_ignore
+           and d.fournisseur_id is not null
+           and not exists (select 1 from rapprochement r where r.facture_id = d.id)
+         order by d.id",
+    )
+    .fetch_all(pool)
+    .await?;
+    let mut liees = 0;
+    for id in &ids {
+        recalculer(pool, *id).await?;
+        let lie: bool = sqlx::query_scalar(
+            "select exists (select 1 from rapprochement where facture_id = $1 and not rejete)",
+        )
+        .bind(id)
+        .fetch_one(pool)
+        .await?;
+        liees += lie as usize;
+    }
+    Ok(liees)
 }
 
 /// Clés (`cle_bl`) des n° des BL de ce fournisseur déjà liés à une facture.
