@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select id, auteur_id, auteur_nom, texte, cree_le,\n                  ($2 or auteur_id = $3) as \"supprimable!\"\n           from note_interne where document_id = $1\n           order by cree_le desc, id desc",
+  "query": "select id, auteur_id, auteur_nom, texte, cree_le,\n                  ($2 or auteur_id = $3) as \"supprimable!\", signalement\n           from note_interne where document_id = $1\n           order by cree_le desc, id desc",
   "describe": {
     "columns": [
       {
@@ -63,6 +63,17 @@
         "name": "supprimable!",
         "type_info": "Bool",
         "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "signalement",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "note_interne",
+            "name": "signalement"
+          }
+        }
       }
     ],
     "parameters": {
@@ -78,8 +89,9 @@
       false,
       false,
       false,
-      null
+      null,
+      false
     ]
   },
-  "hash": "10b9b966f342bcfe3ad2a515b27a53eb127bef7e2a6f149ef507b049c3d3d963"
+  "hash": "7963ff94f2a35113deb7f9b079c5456a294b499bc1cf38a5e223df5777b2993a"
 }

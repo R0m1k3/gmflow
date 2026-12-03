@@ -58,6 +58,33 @@ impl Appli {
             .await
     }
 
+    /// Requête avec `Authorization: Bearer <cle>` et sans session (API de diagnostic).
+    #[allow(dead_code)]
+    pub async fn requete_cle(&self, methode: &str, chemin: &str, cle: &str) -> Reponse {
+        let req = Request::builder()
+            .method(methode)
+            .uri(chemin)
+            .header("x-gmflow", "1")
+            .header(header::AUTHORIZATION, format!("Bearer {cle}"))
+            .body(Body::empty())
+            .unwrap();
+        let rep = self.routeur.clone().oneshot(req).await.unwrap();
+        let code = rep.status();
+        let entetes = rep.headers().clone();
+        let octets = axum::body::to_bytes(rep.into_body(), usize::MAX)
+            .await
+            .unwrap()
+            .to_vec();
+        let json = serde_json::from_slice(&octets).unwrap_or(Value::Null);
+        Reponse {
+            code,
+            json,
+            octets,
+            cookie: None,
+            entetes,
+        }
+    }
+
     pub async fn requete_brute(
         &self,
         methode: &str,

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update cle_diagnostic set revoquee_le = now()\n         where id = $1 and revoquee_le is null returning fin",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "fin",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "cle_diagnostic",
+            "name": "fin"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "fa69ee6f81c30ad4b9bce013f08101e47927cc27552663c8fe5b925b59d12467"
+}

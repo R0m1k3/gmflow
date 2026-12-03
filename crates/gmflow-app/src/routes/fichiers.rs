@@ -69,13 +69,13 @@ fn disposition_avec(mode: &str, nom: &str) -> String {
 
 /// Pièce jointe : téléchargement, ou aperçu dans la page avec `?inline=1` (PDF et images
 /// seulement ; tout autre type reste en téléchargement).
-struct Piece {
-    nom: String,
-    type_mime: String,
+pub(crate) struct Piece {
+    pub(crate) nom: String,
+    pub(crate) type_mime: String,
 }
 
 /// Octets d'une pièce visible par cet accès, extraits du `.eml` et vérifiés (SHA-256).
-async fn charger(etat: &Etat, acces: &Acces, id: i64) -> Resultat<(Piece, Vec<u8>)> {
+pub(crate) async fn charger(etat: &Etat, acces: &Acces, id: i64) -> Resultat<(Piece, Vec<u8>)> {
     let p = sqlx::query!(
         r#"select p.mail_id, coalesce(ps.rang, p.rang) as "rang!", p.nom, p.type_mime,
                   coalesce(ps.sha256, p.sha256) as "sha256!", p.page_debut, p.page_fin,

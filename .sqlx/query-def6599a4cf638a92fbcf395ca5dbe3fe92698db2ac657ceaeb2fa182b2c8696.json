@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select c.id, u.id as utilisateur_id, u.identifiant\n               from cle_diagnostic c join utilisateur u on u.id = c.cree_par\n               where c.empreinte = $1 and c.revoquee_le is null and c.expire_le > now()\n                 and u.actif and u.role = 'admin'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "cle_diagnostic",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "utilisateur_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "utilisateur",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "identifiant",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "utilisateur",
+            "name": "identifiant"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "def6599a4cf638a92fbcf395ca5dbe3fe92698db2ac657ceaeb2fa182b2c8696"
+}

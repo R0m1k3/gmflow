@@ -2,6 +2,16 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.11.0 — 3 décembre 2026
+
+- Accès de diagnostic (Réglages > Avancé) : un administrateur crée une clé qui ouvre, en
+  lecture seule, les pièces et les fiches fournisseurs à qui aide à comprendre une erreur
+  (valeurs lues et corrigées, liens, trames, fichier d'origine). La clé est affichée une seule
+  fois, vaut 30 jours, se révoque d'un clic ; chaque appel est noté et affiché. Elle ne
+  permet aucune modification, ne donne ni le courrier ni les mots de passe, et les IBAN sont
+  masqués. Détail : `docs/diagnostic.md`.
+- Une note interne peut « signaler un problème » sur une pièce (le bouton arrive ensuite).
+
 ## 0.10.2 — 3 décembre 2026
 
 Premier lot du chantier « fiabilité » : des corrections sans changement d'écran.

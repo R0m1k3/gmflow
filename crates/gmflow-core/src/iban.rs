@@ -151,6 +151,18 @@ pub fn masque(s: &str) -> String {
     format!("{}…{}", &c[..4], &c[c.len() - 4..])
 }
 
+/// Texte où tout ce qui ressemble à un IBAN est masqué (« FR76…1234 »). Sert à ce qui sort de
+/// l'application pour un diagnostic : le texte d'une facture porte l'IBAN du fournisseur.
+pub fn masquer_dans(texte: &str) -> std::borrow::Cow<'_, str> {
+    static MOTIF: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(
+            r"\b[A-Z]{2}\d{2}(?:[ \u{a0}]?[A-Z0-9]{4}){3,7}(?:[ \u{a0}]?[A-Z0-9]{1,3})?\b",
+        )
+        .expect("motif d'IBAN")
+    });
+    MOTIF.replace_all(texte, |c: &regex::Captures<'_>| masque(&c[0]))
+}
+
 /// Code pays de l'IBAN (« FR »).
 pub fn pays(s: &str) -> String {
     compacte(s).chars().take(2).collect()
@@ -436,6 +448,19 @@ mod tests {
     // IBAN d'exemple publiés (clés justes).
     const FR: &str = "FR14 2004 1010 0505 0001 3M02 606";
     const FR2: &str = "FR7630006000011234567890189";
+
+    #[test]
+    fn iban_masque_dans_un_texte() {
+        let t = format!("Règlement par virement IBAN : {FR} BIC PSSTFRPPXXX\nou {FR2}.");
+        let m = masquer_dans(&t);
+        assert_eq!(
+            m,
+            "Règlement par virement IBAN : FR14…2606 BIC PSSTFRPPXXX\nou FR76…0189."
+        );
+        // Un n° de TVA, un SIRET ou une référence ne sont pas pris pour un IBAN.
+        let t = "TVA FR96552100554 SIRET 552 100 554 00013 réf. AB12-3456";
+        assert_eq!(masquer_dans(t), t);
+    }
     const DE: &str = "DE89 3704 0044 0532 0130 00";
     const LT: &str = "LT12 1000 0111 0100 1000";
 

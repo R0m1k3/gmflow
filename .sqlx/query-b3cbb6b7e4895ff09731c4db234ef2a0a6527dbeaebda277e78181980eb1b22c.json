@@ -1,0 +1,117 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select c.id, c.fin, c.cree_le, u.identifiant as \"cree_par?\", c.expire_le,\n                  c.revoquee_le, c.dernier_usage, c.appels,\n                  (c.revoquee_le is null and c.expire_le > now()) as \"valable!\"\n           from cle_diagnostic c left join utilisateur u on u.id = c.cree_par\n           order by c.id desc limit 20",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "cle_diagnostic",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "fin",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "cle_diagnostic",
+            "name": "fin"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "cree_le",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "cle_diagnostic",
+            "name": "cree_le"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "cree_par?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "utilisateur",
+            "name": "identifiant"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "expire_le",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "cle_diagnostic",
+            "name": "expire_le"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "revoquee_le",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "cle_diagnostic",
+            "name": "revoquee_le"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "dernier_usage",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "cle_diagnostic",
+            "name": "dernier_usage"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "appels",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "cle_diagnostic",
+            "name": "appels"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "valable!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      null
+    ]
+  },
+  "hash": "b3cbb6b7e4895ff09731c4db234ef2a0a6527dbeaebda277e78181980eb1b22c"
+}

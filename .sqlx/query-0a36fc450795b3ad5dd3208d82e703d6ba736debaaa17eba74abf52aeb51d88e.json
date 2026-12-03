@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "insert into note_interne (document_id, auteur_id, auteur_nom, texte)\n           values ($1, $2, $3, $4)\n           returning id, auteur_id, auteur_nom, texte, cree_le, true as \"supprimable!\"",
+  "query": "insert into note_interne (document_id, auteur_id, auteur_nom, texte, signalement)\n           values ($1, $2, $3, $4, $5)\n           returning id, auteur_id, auteur_nom, texte, cree_le, true as \"supprimable!\",\n                     signalement",
   "describe": {
     "columns": [
       {
@@ -63,6 +63,17 @@
         "name": "supprimable!",
         "type_info": "Bool",
         "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "signalement",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "note_interne",
+            "name": "signalement"
+          }
+        }
       }
     ],
     "parameters": {
@@ -70,7 +81,8 @@
         "Int8",
         "Int8",
         "Text",
-        "Text"
+        "Text",
+        "Bool"
       ]
     },
     "nullable": [
@@ -79,8 +91,9 @@
       false,
       false,
       false,
-      null
+      null,
+      false
     ]
   },
-  "hash": "0e22a8ea10ffb87da02075e7740205d2200130af54512e977cc9470f331a322f"
+  "hash": "0a36fc450795b3ad5dd3208d82e703d6ba736debaaa17eba74abf52aeb51d88e"
 }

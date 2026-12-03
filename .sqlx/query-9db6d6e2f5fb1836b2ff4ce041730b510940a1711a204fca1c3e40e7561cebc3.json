@@ -1,0 +1,62 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select a.quand, a.chemin, a.adresse, c.fin as cle\n           from diagnostic_appel a join cle_diagnostic c on c.id = a.cle_id\n           order by a.id desc limit 30",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "quand",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "diagnostic_appel",
+            "name": "quand"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "chemin",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "diagnostic_appel",
+            "name": "chemin"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "adresse",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "diagnostic_appel",
+            "name": "adresse"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "cle",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "cle_diagnostic",
+            "name": "fin"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "9db6d6e2f5fb1836b2ff4ce041730b510940a1711a204fca1c3e40e7561cebc3"
+}
