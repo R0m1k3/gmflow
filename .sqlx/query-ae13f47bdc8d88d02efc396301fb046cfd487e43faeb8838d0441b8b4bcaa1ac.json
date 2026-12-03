@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update cle_diagnostic set dernier_usage = now(), appels = appels + 1 where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ae13f47bdc8d88d02efc396301fb046cfd487e43faeb8838d0441b8b4bcaa1ac"
+}

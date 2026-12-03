@@ -12,6 +12,7 @@ pub mod admin_utilisateurs;
 pub mod auth;
 pub mod bilan;
 pub mod depots;
+pub mod diagnostic;
 pub mod documents;
 pub mod export_phenix;
 pub mod fichiers;
@@ -174,6 +175,31 @@ pub fn routeur(etat: Etat, store: PostgresStore, web: Option<PathBuf>) -> Router
             get(notes::lister).post(notes::ajouter),
         )
         .route("/notes/{id}", delete(notes::supprimer))
+        // API de diagnostic en lecture seule, par clé (routes/diagnostic.rs).
+        .route("/diagnostic/resume", get(diagnostic::resume))
+        .route("/diagnostic/pieces", get(diagnostic::pieces))
+        .route("/diagnostic/pieces/{id}", get(diagnostic::piece))
+        .route("/diagnostic/pieces/{id}/fichier", get(diagnostic::fichier))
+        .route("/diagnostic/pieces/{id}/export", get(diagnostic::export))
+        .route(
+            "/diagnostic/pieces/{id}/export/matrice",
+            get(diagnostic::export_matrice),
+        )
+        .route(
+            "/diagnostic/pieces/{id}/export/trame",
+            get(diagnostic::export_trame),
+        )
+        .route("/diagnostic/fournisseurs", get(diagnostic::fournisseurs))
+        .route(
+            "/diagnostic/fournisseurs/{id}",
+            get(diagnostic::fournisseur),
+        )
+        .route("/admin/diagnostic", get(diagnostic::lister_cles))
+        .route("/admin/diagnostic/cles", post(diagnostic::creer_cle))
+        .route(
+            "/admin/diagnostic/cles/{id}",
+            delete(diagnostic::revoquer_cle),
+        )
         // Lignes articles corrigées à la main (routes/lignes.rs).
         .route(
             "/documents/{id}/lignes",

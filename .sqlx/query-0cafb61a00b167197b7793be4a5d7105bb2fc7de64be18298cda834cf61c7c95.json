@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into cle_diagnostic (empreinte, fin, cree_par, expire_le)\n         values ($1, $2, $3, now() + make_interval(days => $4)) returning id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "cle_diagnostic",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Bytea",
+        "Text",
+        "Int8",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "0cafb61a00b167197b7793be4a5d7105bb2fc7de64be18298cda834cf61c7c95"
+}

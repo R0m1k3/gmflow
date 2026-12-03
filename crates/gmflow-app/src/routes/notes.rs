@@ -31,12 +31,19 @@ pub struct Note {
     cree_le: time::OffsetDateTime,
     /// L'utilisateur peut la supprimer (son auteur, ou un administrateur).
     supprimable: bool,
+    /// « Signaler un problème » : la note dit ce qui est faux sur la pièce ; l'API de
+    /// diagnostic liste les pièces signalées.
+    signalement: bool,
 }
 
 #[derive(Deserialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, optional_fields = nullable))]
 pub struct NouvelleNote {
     texte: String,
+    /// La note signale un problème de lecture, de fournisseur, de lien ou d'export.
+    #[serde(default)]
+    #[cfg_attr(feature = "ts", ts(as = "Option<bool>", optional))]
+    signalement: bool,
 }
 
 /// Notes d'une pièce, la plus récente en premier.
@@ -49,7 +56,7 @@ pub async fn lister(
     let notes = sqlx::query_as!(
         Note,
         r#"select id, auteur_id, auteur_nom, texte, cree_le,
-                  ($2 or auteur_id = $3) as "supprimable!"
+                  ($2 or auteur_id = $3) as "supprimable!", signalement
            from note_interne where document_id = $1
            order by cree_le desc, id desc"#,
         id,
@@ -85,13 +92,15 @@ pub async fn ajouter(
     let mut tx = etat.pool.begin().await?;
     let note = sqlx::query_as!(
         Note,
-        r#"insert into note_interne (document_id, auteur_id, auteur_nom, texte)
-           values ($1, $2, $3, $4)
-           returning id, auteur_id, auteur_nom, texte, cree_le, true as "supprimable!""#,
+        r#"insert into note_interne (document_id, auteur_id, auteur_nom, texte, signalement)
+           values ($1, $2, $3, $4, $5)
+           returning id, auteur_id, auteur_nom, texte, cree_le, true as "supprimable!",
+                     signalement"#,
         id,
         acces.utilisateur_id,
         acces.identifiant,
-        texte
+        texte,
+        n.signalement
     )
     .fetch_one(&mut *tx)
     .await?;
@@ -101,7 +110,7 @@ pub async fn ajouter(
         "note_ajoutee",
         "document",
         Some(id.to_string()),
-        json!({ "note_id": note.id, "texte": note.texte }),
+        json!({ "note_id": note.id, "texte": note.texte, "signalement": note.signalement }),
     )
     .await?;
     tx.commit().await?;

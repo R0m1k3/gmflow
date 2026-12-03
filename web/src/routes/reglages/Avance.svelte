@@ -6,7 +6,7 @@
   import { rafraichirCompteurs } from '#lib/compteurs.svelte.ts';
   import { quand } from '#lib/format.ts';
   import { RUBRIQUES, libelleTache } from '#lib/libelles.ts';
-  import type { Appels, BilanReinitialisation, DemandeReinitialisation, ExpediteurMarque, LigneJournal, Page, Reglages, ReglagesVue } from '#lib/types.ts';
+  import type { Appels, BilanReinitialisation, CleDiagnostic, DemandeReinitialisation, EtatDiagnostic, ExpediteurMarque, LigneJournal, NouvelleCle, Page, Reglages, ReglagesVue } from '#lib/types.ts';
   import Bandeau from '#lib/ui/Bandeau.svelte';
   import Chargement from '#lib/ui/Chargement.svelte';
   import Confirmation from '#lib/ui/Confirmation.svelte';
@@ -79,6 +79,62 @@
     chargerReglages().catch((e) => (erreur = message(e)));
     chargerMarques().catch((e) => (erreur = message(e)));
   });
+
+  // ---------- Accès de diagnostic (clés de l'API en lecture seule, chargées à l'ouverture) ----------
+  let ouvertDiag = $state(false);
+  let diag = $state<EtatDiagnostic | null>(null);
+  // Clé en clair : montrée une seule fois, juste après sa création.
+  let cleNeuve = $state('');
+  let copiee = $state(false);
+  let creationCle = $state(false);
+  let aRevoquer = $state<CleDiagnostic | null>(null);
+  let dlgRevoquer = $state(false);
+  let clesValables = $derived(diag ? diag.cles.filter((c) => c.valable).length : 0);
+  let resumeDiag = $derived(!diag ? '' : clesValables ? n(clesValables, 'clé valable', 'clés valables') : 'fermé');
+  async function chargerDiag() {
+    try {
+      diag = await api.get<EtatDiagnostic>('/api/admin/diagnostic');
+    } catch (e) {
+      erreur = message(e);
+    }
+  }
+  $effect(() => {
+    if (partie === 'avance' && !diag) void chargerDiag();
+  });
+  async function creerCle() {
+    erreur = '';
+    creationCle = true;
+    copiee = false;
+    try {
+      const r = await api.post<NouvelleCle>('/api/admin/diagnostic/cles', {});
+      cleNeuve = r.cle;
+      diag = r.etat;
+      ouvertDiag = true;
+    } catch (e) {
+      erreur = message(e);
+    } finally {
+      creationCle = false;
+    }
+  }
+  async function copierCle() {
+    try {
+      await navigator.clipboard.writeText(cleNeuve);
+      copiee = true;
+    } catch {
+      copiee = false;
+    }
+  }
+  async function revoquerCle() {
+    if (!aRevoquer) return;
+    erreur = '';
+    try {
+      diag = await api.del<EtatDiagnostic>(`/api/admin/diagnostic/cles/${aRevoquer.id}`);
+      cleNeuve = '';
+    } catch (e) {
+      erreur = message(e);
+    }
+  }
+  const etatCle = (c: CleDiagnostic) => (c.revoquee_le ? 'Révoquée' : c.valable ? 'Valable' : 'Expirée');
 
   // ---------- Appels à Claude (chargés à l'ouverture) ----------
   let ouvertAppels = $state(false);
@@ -331,8 +387,67 @@
       {/if}
     </Repli>
 
+    <Repli icone="lien" titre="Accès de diagnostic" resume={resumeDiag} bind:ouvert={ouvertDiag}>
+      <p class="petit t2">
+        Une clé ouvre la lecture des pièces et des fiches fournisseurs (valeurs lues, corrections, liens, trames, fichier d’origine) à qui
+        aide à comprendre une erreur. Elle ne permet aucune modification, ne donne ni le courrier ni les mots de passe, et masque les IBAN.
+        Elle vaut {diag?.duree_jours ?? 30} jours et se révoque à tout moment.
+      </p>
+      {#if cleNeuve}
+        <Bandeau ton="ok" role="status">
+          <p><b>Clé créée. Copiez-la maintenant : elle ne sera plus jamais affichée.</b></p>
+          <p class="cle-neuve"><code>{cleNeuve}</code></p>
+          <button type="button" class="btn sm" onclick={copierCle}>{copiee ? 'Copiée' : 'Copier la clé'}</button>
+        </Bandeau>
+      {/if}
+      {#if !diag}
+        <Chargement compact />
+      {:else}
+        <div class="filets">
+          {#each diag.cles as c (c.id)}
+            <div class="ligne bloc fixe">
+              <div class="a">Clé finissant par <span class="num">{c.fin}</span> <Etiquette ton={c.valable ? 'ok' : 'neutre'}>{etatCle(c)}</Etiquette></div>
+              <div class="b">
+                Créée le <span class="num">{quand(c.cree_le)}</span>{c.cree_par ? ` par ${c.cree_par}` : ''}, {c.valable ? 'valable jusqu’au' : 'fin le'}
+                <span class="num">{quand(c.revoquee_le ?? c.expire_le)}</span>
+                · {#if c.dernier_usage}{n(c.appels, 'appel')}, le dernier le <span class="num">{quand(c.dernier_usage)}</span>{:else}jamais utilisée{/if}
+              </div>
+              <div class="r">
+                {#if c.valable}
+                  <button type="button" class="btn sm fantome" onclick={() => { aRevoquer = c; dlgRevoquer = true; }}>Révoquer</button>
+                {/if}
+              </div>
+            </div>
+          {:else}
+            <p class="muted petit vide-l">Aucune clé : l’accès de diagnostic est fermé.</p>
+          {/each}
+        </div>
+        <div class="form-f">
+          <button type="button" class="btn" class:en-cours={creationCle} disabled={creationCle} onclick={creerCle}>Créer une clé</button>
+        </div>
+        {#if diag.appels.length}
+          <table>
+            <thead><tr><th>Derniers appels</th><th>Clé</th><th>Ce qui a été lu</th><th>Adresse</th></tr></thead>
+            <tbody>
+              {#each diag.appels as a, i (i)}
+                <tr>
+                  <td class="num quand">{quand(a.quand)}</td>
+                  <td class="num">{a.cle}</td>
+                  <td class="details">{a.chemin.replace(/^(\/api)?\/diagnostic\//, '')}</td>
+                  <td class="num">{a.adresse}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        {/if}
+      {/if}
+    </Repli>
+
   </div>
 </section>
+<Confirmation bind:ouvert={dlgRevoquer} titre="Révoquer cette clé ?" libelle="Révoquer" onconfirmer={revoquerCle}>
+  <p>La clé finissant par <b>{aRevoquer?.fin}</b> ne donnera plus accès à rien, tout de suite. Une autre clé peut être créée ensuite.</p>
+</Confirmation>
 {:else if partie === 'journal'}
 <section class="sujet" id="journal">
   <div class="sujet-h"><h2>{RUBRIQUES.journal}</h2></div>
@@ -457,6 +572,11 @@
   }
   .stats {
     margin-bottom: var(--e5);
+  }
+  .cle-neuve {
+    margin: var(--e2) 0;
+    overflow-wrap: anywhere;
+    user-select: all;
   }
   .pages {
     display: flex;

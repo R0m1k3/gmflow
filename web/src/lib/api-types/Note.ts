@@ -10,4 +10,9 @@ export type Note = {
    * L'utilisateur peut la supprimer (son auteur, ou un administrateur).
    */
   supprimable: boolean;
+  /**
+   * « Signaler un problème » : la note dit ce qui est faux sur la pièce ; l'API de
+   * diagnostic liste les pièces signalées.
+   */
+  signalement: boolean;
 };
