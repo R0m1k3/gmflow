@@ -2,6 +2,24 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.13.0 — 3 décembre 2026
+
+- Notes internes : une case « Signaler un problème sur cette pièce (lecture, fournisseur, lien,
+  trame) ». La note cochée porte l'étiquette « Problème signalé » ; ces pièces sont listées par
+  l'accès de diagnostic pour être corrigées.
+
+Corrections trouvées sur les vraies pièces après la 0.12.1 :
+
+- Facture U10 qui cite un BL par bloc de pages (FH1261102676) : plus coupée en deux pièces
+  « BL ». Le texte du PDF sort l'en-tête à l'envers (« FH1261102676FACTURE N° ») ; ce numéro
+  est maintenant reconnu. Au démarrage, les fichiers déjà coupés sont revus une seconde fois,
+  même si une partie a été écartée comme doublon de l'autre, et relus en entier.
+- Factures longues lues avant 0.12.1 sans aucun total (totaux avant plusieurs pages de
+  conditions de vente, U10 FH1261102677) : relues une fois au démarrage.
+- Détail Excel/CSV de STOF : les colonnes « TaxeEcoMob » et « TaxeDEEE » sont lues. Données
+  pour la ligne entière, elles sont ramenées à l'unité quand c'est ainsi que les lignes font le
+  HT de la facture (trace « eco_par_ligne »). Les détails déjà rattachés sont relus.
+
 ## 0.12.1 — 3 décembre 2026
 
 Corrections trouvées sur les vraies pièces (accès de diagnostic) :

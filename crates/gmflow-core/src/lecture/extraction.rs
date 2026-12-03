@@ -112,6 +112,9 @@ pub mod regle {
     pub const MONTANT_CALCULE: &str = "montant_calcule";
     /// Valeur impossible pour sa colonne (trop grande, code pris pour un montant) : oubliée.
     pub const HORS_LIMITES: &str = "hors_limites";
+    /// Éco-participation du détail Excel donnée pour la ligne entière (somme des lignes +
+    /// éco = HT de la facture) : ramenée à l'unité (÷ quantité).
+    pub const ECO_PAR_LIGNE: &str = "eco_par_ligne";
 }
 
 /// Les ajustements d'une ligne. Deux lignes qui ne diffèrent que par leur trace sont égales

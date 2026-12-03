@@ -513,6 +513,10 @@ const SYNONYMES: &[(&str, &[&str])] = &[
             "eco participation deee",
             "ecotaxe deee",
             "eco contribution deee",
+            // STOF : « TaxeDEEE » (montant de la ligne, ramené à l'unité avec le détail).
+            "taxedeee",
+            "taxe deee",
+            "taxe d3e",
         ],
     ),
     (
@@ -532,6 +536,11 @@ const SYNONYMES: &[(&str, &[&str])] = &[
             "eco participation mobilier",
             "eco mobilier ht",
             "ecopart",
+            // STOF : « TaxeEcoMob » (montant de la ligne, ramené à l'unité avec le détail).
+            "taxeecomob",
+            "taxe ecomob",
+            "taxe eco mobilier",
+            "taxe ecomobilier",
         ],
     ),
     (

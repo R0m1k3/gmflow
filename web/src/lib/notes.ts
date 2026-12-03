@@ -9,7 +9,9 @@ export type NoteInterne = Note;
 export const NOTE_MAX = 2000;
 
 export const notesDocument = (id: number) => api.get<NoteInterne[]>(`/api/documents/${id}/notes`);
-export const ajouterNote = (id: number, texte: string) => api.post<NoteInterne>(`/api/documents/${id}/notes`, { texte } satisfies NouvelleNote);
+/** `signalement` : « Signaler un problème » (lecture, fournisseur, lien, trame) ; l'API de diagnostic liste ces pièces. */
+export const ajouterNote = (id: number, texte: string, signalement = false) =>
+  api.post<NoteInterne>(`/api/documents/${id}/notes`, { texte, signalement } satisfies NouvelleNote);
 export const supprimerNote = (noteId: number) => api.del<void>(`/api/notes/${noteId}`);
 
 /** « Écarter N pièces » : même motif pour toutes, résultat par pièce. */

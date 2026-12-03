@@ -1,0 +1,62 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select d.id, p.id as piece, p.rang, m.chemin_eml\n           from document d\n           join piece_jointe p on p.id = d.piece_jointe_id\n           join mail m on m.id = d.mail_id\n           where d.etat = 'ignore' and d.valide_le is null and p.source_id is null\n             and exists (select 1 from piece_jointe q where q.source_id = p.id)\n             and not exists (\n                 select 1 from piece_jointe q join document dq on dq.piece_jointe_id = q.id\n                 where q.source_id = p.id\n                   and (dq.valide_le is not null\n                        or (dq.verifie_le is not null\n                            and coalesce(dq.ecartement->>'motif', '') <> 'doublon')\n                        or exists (select 1 from envoi_depot e where e.document_id = dq.id)))\n             and not exists (select 1 from journal j where j.action = 'revue_decoupage'\n                             and j.objet_type = 'document' and j.objet_id = d.id::text\n                             and j.details->>'passe' = '2')\n           order by d.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "document",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "piece",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "piece_jointe",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "rang",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "piece_jointe",
+            "name": "rang"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "chemin_eml",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail",
+            "name": "chemin_eml"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "fe4db7aaa39721d38010eeb2076dda9db4b87b36a6294a9bc867468f9c795b70"
+}

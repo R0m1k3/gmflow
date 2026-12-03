@@ -771,6 +771,79 @@ async fn detail_excel_apres_le_pdf() {
 }
 
 #[tokio::test]
+async fn detail_eco_par_ligne_ramenee_a_l_unite() {
+    // STOF : « TaxeEcoMob » du détail = éco de la ligne entière (1,20 pour 4 coussins à 0,30).
+    // Lignes 5 × 10 € + 5 × 1,20 = HT 56 € : ramenée à 0,30 par unité, trace `eco_par_ligne`.
+    let m = monde().await;
+    let app = &m.app;
+    let eco = |id: i64, v: &'static str| {
+        let pool = app.pool().clone();
+        async move {
+            sqlx::query(
+                "update ligne_document set quantite = 4, prix_unitaire_ht = 2.5,
+                        ecomob_ht = $2::numeric where document_id = $1",
+            )
+            .bind(id)
+            .bind(v)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+    };
+    let ecos = |id: i64| {
+        let pool = app.pool().clone();
+        async move {
+            sqlx::query_as::<_, (Option<gmflow_core::montant::Decimal>, serde_json::Value)>(
+                "select ecomob_ht, ajustements from ligne_document where document_id = $1
+                 order by rang limit 1",
+            )
+            .bind(id)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    for (numero, lu, attendu, trace) in [
+        ("VE1", "1.2", "0.3", true),
+        // Déjà par unité (5 × 4 × 0,30 = 6) : gardée.
+        ("VE2", "0.3", "0.3", false),
+    ] {
+        let pdf = facture(&m, &[m.boite_a], m.sa, numero).await;
+        sqlx::query("update document set montant_ht = 56 where id = $1")
+            .bind(pdf)
+            .execute(app.pool())
+            .await
+            .unwrap();
+        let xlsx = tableur_lu(&m, &[m.boite_a], numero, 5).await;
+        eco(xlsx, lu).await;
+        gmflow_core::detail::rattacher(app.pool(), xlsx)
+            .await
+            .unwrap();
+        let (e, aj) = ecos(pdf).await;
+        assert_eq!(e, Some(attendu.parse().unwrap()), "{numero}");
+        if trace {
+            assert_eq!(
+                aj,
+                json!([{ "regle": "eco_par_ligne", "champ": "ecomob_ht", "avant": "1.2", "apres": "0.3" }])
+            );
+        } else {
+            assert_eq!(aj, json!([]));
+        }
+        gmflow_core::depot::evaluer(app.pool(), pdf).await.unwrap();
+        let controles: serde_json::Value =
+            sqlx::query_scalar("select controles from document where id = $1")
+                .bind(pdf)
+                .fetch_one(app.pool())
+                .await
+                .unwrap();
+        assert!(
+            !controles.to_string().contains("\"lignes\""),
+            "{numero} : {controles}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn detail_excel_avant_le_pdf() {
     let m = monde().await;
     let app = &m.app;
