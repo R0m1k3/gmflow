@@ -246,3 +246,79 @@ pub(crate) fn message(plages: &[Plage]) -> String {
         liste.join(", ")
     )
 }
+
+/// Découpages faits avant la règle « pagination du fichier, numéro de facture d'abord »
+/// (0.9.1) : une facture de 9 pages qui cite ses BL a pu être coupée en pièces de 3 pages, sans
+/// totaux. Au démarrage du worker, chaque fichier découpé dont aucune partie n'est validée, ni
+/// contrôlée, ni partie est revu une fois (journal `revue_decoupage`) : si le code y voit
+/// maintenant une seule pièce, les parties sont supprimées et le fichier entier est relu.
+/// Rend le nombre de fichiers remis en un seul morceau.
+pub async fn revoir_decoupages(ctx: &Contexte) -> anyhow::Result<usize> {
+    let pool = &ctx.pool;
+    let origines = sqlx::query!(
+        r#"select d.id, p.id as piece, p.rang, m.chemin_eml
+           from document d
+           join piece_jointe p on p.id = d.piece_jointe_id
+           join mail m on m.id = d.mail_id
+           where d.etat = 'ignore' and d.valide_le is null and p.source_id is null
+             and exists (select 1 from piece_jointe q where q.source_id = p.id)
+             and not exists (
+                 select 1 from piece_jointe q join document dq on dq.piece_jointe_id = q.id
+                 where q.source_id = p.id
+                   and (dq.valide_le is not null or dq.verifie_le is not null
+                        or exists (select 1 from envoi_depot e where e.document_id = dq.id)))
+             and not exists (select 1 from journal j where j.action = 'revue_decoupage'
+                             and j.objet_type = 'document' and j.objet_id = d.id::text)
+           order by d.id"#
+    )
+    .fetch_all(pool)
+    .await?;
+    let mut refaits = 0;
+    for o in origines {
+        let chemin = gmflow_core::stockage::chemin_absolu(&ctx.config.fichiers, &o.chemin_eml);
+        let textes = match tokio::fs::read(chemin).await {
+            Ok(brut) => {
+                let rang = o.rang;
+                tokio::task::spawn_blocking(move || {
+                    dc::contenu_piece(&brut, rang, None)
+                        .ok()
+                        .and_then(|c| gmflow_core::lecture::pdf::texte_par_page(&c))
+                })
+                .await?
+            }
+            Err(e) => {
+                tracing::warn!(document = o.id, erreur = %e, "revue du découpage : mail illisible");
+                None
+            }
+        };
+        let une = textes.as_ref().is_some_and(|t| {
+            t.iter().any(|p| !p.trim().is_empty()) && dc::analyser(t) == Verdict::Une
+        });
+        if une {
+            let mut tx = pool.begin().await?;
+            sqlx::query!("delete from piece_jointe where source_id = $1", o.piece)
+                .execute(&mut *tx)
+                .await?;
+            sqlx::query!(
+                "update document set etat = 'a_lire', planifie_le = now(), message = null
+                 where id = $1",
+                o.id
+            )
+            .execute(&mut *tx)
+            .await?;
+            tx.commit().await?;
+            file::pousser_lecture(pool, o.id, true).await?;
+            refaits += 1;
+        }
+        gmflow_core::journal::ecrire(
+            pool,
+            None,
+            "revue_decoupage",
+            "document",
+            Some(o.id.to_string()),
+            serde_json::json!({ "une_seule_piece": une }),
+        )
+        .await?;
+    }
+    Ok(refaits)
+}

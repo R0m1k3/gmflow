@@ -1119,6 +1119,13 @@ fn figure(m: Decimal, nombres: &[Decimal]) -> bool {
 /// rien). `texte` : texte lu par le code dans le fichier, pour vérifier que le montant TTC y
 /// figure bien. Une anomalie déclenche un nouvel essai avec un modèle plus fort.
 pub fn anomalies(e: &Extraction, texte: Option<&str>) -> Vec<String> {
+    anomalies_selon(e, texte, false)
+}
+
+/// Comme `anomalies`, `ocr` vrai quand le texte vient (au moins en partie) de l'OCR : les
+/// petits chiffres y sont souvent mal lus, un montant absent du texte n'est alors pas signalé
+/// si HT + TVA = TTC (Claude lit le fichier lui-même).
+pub fn anomalies_selon(e: &Extraction, texte: Option<&str>, ocr: bool) -> Vec<String> {
     let mut a = Vec::new();
     match e.r#type.as_str() {
         "facture" | "avoir" => {
@@ -1145,7 +1152,7 @@ pub fn anomalies(e: &Extraction, texte: Option<&str>) -> Vec<String> {
                 _ => {}
             }
             if let Some(t) = texte {
-                verifier_dans_le_texte(e, &nombres(t), &mut a);
+                verifier_dans_le_texte(e, &nombres(t), ocr, &mut a);
             }
             a.extend(crate::iban::anomalie(e.iban.as_deref()));
         }
@@ -1195,14 +1202,18 @@ fn quantites_impossibles(lignes: &[Ligne]) -> Option<String> {
 /// HT, TVA et TTC lus doivent être des nombres du texte. Le HT peut comprendre des montants
 /// annexes ajoutés au total HT imprimé (HT − annexes imprimé), et le HT ou la TVA se déduire des
 /// deux autres montants quand ceux-ci sont dans le texte et que HT + TVA = TTC (plusieurs taux,
-/// TVA des annexes) : seul un montant qui ne vient de nulle part est signalé.
-fn verifier_dans_le_texte(e: &Extraction, n: &[Decimal], a: &mut Vec<String>) {
+/// TVA des annexes) : seul un montant qui ne vient de nulle part est signalé. Texte de l'OCR :
+/// des montants cohérents (HT + TVA = TTC) suffisent.
+fn verifier_dans_le_texte(e: &Extraction, n: &[Decimal], ocr: bool, a: &mut Vec<String>) {
     let vu = |m: Option<Decimal>| m.is_some_and(|m| figure(m, n));
     // Un montant calculé (absent de la pièce) n'est pas à chercher dans le texte.
     let calcule = |nom: &str| e.montants_calcules.iter().any(|c| c == nom);
     let (ht, tva, ttc) = (e.montant_ht, e.montant_tva, e.montant_ttc);
     let coherent = matches!((ht, tva, ttc), (Some(h), Some(t), Some(c))
         if (h + t - c).abs() <= crate::controles::SEUIL_ECART);
+    if ocr && coherent {
+        return;
+    }
     let ttc_vu = vu(ttc) || calcule("ttc");
     let ht_vu = vu(ht)
         || calcule("ht")

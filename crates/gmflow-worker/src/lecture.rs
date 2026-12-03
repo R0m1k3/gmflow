@@ -1181,6 +1181,7 @@ async fn lire_pris(
             let src = Source {
                 dossier: None,
                 texte: Some(&texte),
+                ocr: false,
                 pdf: (voie == Voie::PdfTexte).then_some(contenu.as_slice()),
                 pages: None,
                 approfondie,
@@ -1229,6 +1230,7 @@ async fn lire_pris(
                 Source {
                     dossier: Some(&dossier.0),
                     texte: None,
+                    ocr: false,
                     pdf: None,
                     pages: Some(pages),
                     approfondie,
@@ -1301,6 +1303,7 @@ async fn lire_avec_ocr(
     let src = Source {
         dossier: Some(&dossier.0),
         texte: Some(&t.texte),
+        ocr: !t.pages_ocr.is_empty(),
         pdf: None,
         pages: Some(t.pages),
         approfondie,
@@ -1351,6 +1354,8 @@ struct Source<'a> {
     dossier: Option<&'a std::path::Path>,
     /// Texte lu par le code, pour vérifier les montants.
     texte: Option<&'a str>,
+    /// Ce texte vient (au moins en partie) de l'OCR : contrôle des montants plus souple.
+    ocr: bool,
     /// PDF d'origine d'un PDF texte, joint au nouvel essai.
     pdf: Option<&'a [u8]>,
     /// Pages du fichier à lire (scans) ; celles du PDF joint sont comptées au nouvel essai.
@@ -1409,9 +1414,10 @@ fn faite(
     reglage: reglages::Reglage,
     mut an: Vec<String>,
     texte: Option<&str>,
+    ocr: bool,
 ) -> Lecture {
     if ex.completer_montants() {
-        an = extraction::anomalies(&ex, texte);
+        an = extraction::anomalies_selon(&ex, texte, ocr);
     }
     Lecture::Faite(ex, reglage, an)
 }
@@ -1471,9 +1477,9 @@ async fn lire_par_claude(
                 if src.lignes_code.is_some() {
                     ex.completer_montants();
                 }
-                let an = extraction::anomalies(&ex, src.texte);
+                let an = extraction::anomalies_selon(&ex, src.texte, src.ocr);
                 if an.is_empty() {
-                    return Ok(faite(ex, reglage, an, src.texte));
+                    return Ok(faite(ex, reglage, an, src.texte, src.ocr));
                 }
                 tracing::info!(document = id, anomalies = ?an, "lecture incomplète, nouvel essai");
                 Some((ex, reglage, an))
@@ -1497,7 +1503,7 @@ async fn lire_par_claude(
     // Nouvel essai : réglage plus fort, ce qui manquait, et le PDF d'un PDF texte.
     if let Some(i) = attente::lecture_indisponible(pool, &r, src.hors_quota).await? {
         if let Some((ex, reglage, an)) = premiere {
-            return Ok(faite(ex, reglage, an, src.texte));
+            return Ok(faite(ex, reglage, an, src.texte, src.ocr));
         }
         remettre(pool, id, voie, &i.message).await?;
         return Ok(Lecture::Reportee);
@@ -1554,13 +1560,13 @@ async fn lire_par_claude(
         Ok(Ok(ex)) => {
             noter_utilisation(pool).await;
             let ex = avec_lignes_code(ex, src.lignes_code);
-            let an = extraction::anomalies(&ex, src.texte);
+            let an = extraction::anomalies_selon(&ex, src.texte, src.ocr);
             if let Some((ex1, reglage1, an1)) = premiere
                 && an1.len() < an.len()
             {
-                return Ok(faite(ex1, reglage1, an1, src.texte));
+                return Ok(faite(ex1, reglage1, an1, src.texte, src.ocr));
             }
-            return Ok(faite(ex, reglage2, an, src.texte));
+            return Ok(faite(ex, reglage2, an, src.texte, src.ocr));
         }
         Ok(Err(e)) => {
             tracing::warn!(document = id, erreur = %e, "réponse de lecture non conforme au nouvel essai");
@@ -1575,7 +1581,7 @@ async fn lire_par_claude(
         }
     };
     if let Some((ex, reglage, an)) = premiere {
-        return Ok(faite(ex, reglage, an, src.texte));
+        return Ok(faite(ex, reglage, an, src.texte, src.ocr));
     }
     // Le détail technique va au journal ; la file À traiter montre une phrase lisible.
     tracing::warn!(document = id, erreur = %derniere_erreur, "lecture abandonnée après deux essais");

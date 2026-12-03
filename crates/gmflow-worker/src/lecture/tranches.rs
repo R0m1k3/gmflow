@@ -591,7 +591,11 @@ async fn lire(
         )
     };
     ex.lignes = lignes.clone();
-    let mut an = extraction::anomalies(&ex, Some(d.texte));
+    let mut an = extraction::anomalies_selon(
+        &ex,
+        Some(d.texte),
+        d.ocr.is_some_and(|t| !t.pages_ocr.is_empty()),
+    );
     let mut controle = controle_de(&ex, &lignes);
 
     // En-tête incohérent (TTC absent, HT + TVA ≠ TTC, montant absent du texte) ou totaux qui
@@ -624,7 +628,11 @@ async fn lire(
             Ok(j) => {
                 if let Ok(mut ex2) = extraction::depuis_reponse(&j, soc) {
                     ex2.lignes = lignes.clone();
-                    let an2 = extraction::anomalies(&ex2, Some(d.texte));
+                    let an2 = extraction::anomalies_selon(
+                        &ex2,
+                        Some(d.texte),
+                        d.ocr.is_some_and(|t| !t.pages_ocr.is_empty()),
+                    );
                     let c2 = controle_de(&ex2, &lignes);
                     let score = |a: &[String], c: &tr::Controle| a.len() + c.raisons.len();
                     if score(&an2, &c2) < score(&an, &controle) {

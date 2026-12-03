@@ -563,6 +563,16 @@ fn montants_cherches_parmi_les_nombres_du_texte() {
     let a = extraction::anomalies(&e, Some(texte));
     assert!(a.iter().any(|x| x.contains("HT 1279.00")), "{a:?}");
 
+    // Scan lu par l'OCR (cas IDVPC) : petits chiffres mal lus (« 2 43б,41 »), mais
+    // HT + TVA = TTC : rien n'est signalé ; incohérent : toujours signalé.
+    let ocr =
+        "TOTAL BRUT H.T. 1 593,69\nTOTAL TVA 406,07\nTOTAL TTC 2 43б,4l\nNET A PAYER 2 4З6,41";
+    let e = lecture_facture(Some(dec!(2030.34)), Some(dec!(406.07)), Some(dec!(2436.41)));
+    assert!(!extraction::anomalies(&e, Some(ocr)).is_empty());
+    assert!(extraction::anomalies_selon(&e, Some(ocr), true).is_empty());
+    let e = lecture_facture(Some(dec!(2030.34)), Some(dec!(406.07)), Some(dec!(2436.00)));
+    assert!(!extraction::anomalies_selon(&e, Some(ocr), true).is_empty());
+
     // Éco-participation ajoutée au HT et à la TVA (règle de lecture) : HT − annexes imprimé,
     // TVA déduite du HT et du TTC imprimés ; rien n'est signalé.
     let texte =

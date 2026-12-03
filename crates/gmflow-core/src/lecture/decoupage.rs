@@ -77,9 +77,9 @@ fn genre(mot: &str) -> &'static str {
     }
 }
 
-/// Numéro de la pièce d'une page : la première mention « Facture n° X », « BL : X »,
-/// « N° de facture X »… (en-tête), avec au moins un chiffre.
-fn cle_page(texte: &str) -> Option<Cle> {
+/// Numéros de pièce cités sur une page (« Facture n° X », « BL : X », « N° de facture X »…),
+/// avec au moins un chiffre, et leur position dans le texte.
+fn cles_page(texte: &str) -> Vec<(usize, Cle)> {
     let mut trouvees: Vec<(usize, Cle)> = Vec::new();
     for re in [&*CLE_TYPE_PUIS_NUMERO, &*CLE_NUMERO_PUIS_TYPE] {
         for c in re.captures_iter(texte) {
@@ -93,11 +93,45 @@ fn cle_page(texte: &str) -> Option<Cle> {
                         numero,
                     },
                 ));
-                break;
             }
         }
     }
-    trouvees.into_iter().min_by_key(|(p, _)| *p).map(|(_, c)| c)
+    trouvees.sort_by_key(|(p, _)| *p);
+    trouvees
+}
+
+/// Numéro de la pièce d'une page : le premier numéro de facture ou d'avoir (une facture cite
+/// souvent ses BL, parfois avant son propre numéro), sinon le premier numéro de BL.
+fn cle_page(texte: &str) -> Option<Cle> {
+    let cles = cles_page(texte);
+    cles.iter()
+        .find(|(_, c)| c.genre != "bl")
+        .or_else(|| cles.first())
+        .map(|(_, c)| c.clone())
+}
+
+static PAGINATION_NUE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?:^|[^\d/.\-])(\d{1,3})\s?/\s?(\d{1,3})(?:$|[^\d/.\-])")
+        .expect("expression valide")
+});
+
+/// Le fichier porte sa propre pagination sur (presque) chaque page : « 3/9 » sur la page 3
+/// d'un fichier de 9 pages, avec ou sans le mot « page ». C'est alors une seule pièce, quels
+/// que soient les numéros de BL cités au fil des pages.
+fn pagine_d_un_bout_a_l_autre(textes: &[String]) -> bool {
+    let n = textes.len();
+    let porte = |i: usize, t: &str| {
+        PAGINATION
+            .captures_iter(t)
+            .chain(PAGINATION_NUE.captures_iter(t))
+            .any(|c| c[1].parse::<usize>() == Ok(i + 1) && c[2].parse::<usize>() == Ok(n))
+    };
+    let paginees = textes
+        .iter()
+        .enumerate()
+        .filter(|(i, t)| porte(*i, t))
+        .count();
+    paginees >= 2 && paginees + 1 >= n
 }
 
 /// Pagination imprimée sur la page (« Page 2/3 », « page 1 sur 4 »).
@@ -113,7 +147,7 @@ type InfoPage = (Option<Cle>, Option<(u32, u32)>);
 /// Décision du code d'après le texte de chaque page.
 pub fn analyser(textes: &[String]) -> Verdict {
     let n = textes.len();
-    if !(2..=PAGES_MAX).contains(&n) {
+    if !(2..=PAGES_MAX).contains(&n) || pagine_d_un_bout_a_l_autre(textes) {
         return Verdict::Une;
     }
     let infos: Vec<InfoPage> = textes
@@ -131,6 +165,12 @@ pub fn analyser(textes: &[String]) -> Verdict {
         let repart = matches!(pag, Some((1, _))) && infos[i - 1].1.is_some();
         let suite = matches!(pag, Some((k, _)) if *k > 1);
         match cle {
+            // La page cite aussi le numéro de la pièce en cours : c'en est la suite.
+            Some(c)
+                if cle_segment.as_ref() != Some(c)
+                    && cle_segment
+                        .as_ref()
+                        .is_some_and(|s| cles_page(&textes[i]).iter().any(|(_, k)| k == s)) => {}
             Some(c) if cle_segment.as_ref() != Some(c) => {
                 if suite {
                     // « Page 2/3 » avec un autre numéro : une pièce citée, ou une erreur.
@@ -413,9 +453,57 @@ mod tests {
         // Une page qui cite un BL sans pagination : doute, pas de découpage par le code.
         let t = pages(&["FACTURE N° F-1", "BL n° 4512 du 10/11 : 3 articles"]);
         assert_eq!(analyser(&t), Verdict::Doute);
-        // Page 2/2 qui cite un autre numéro : doute.
+        // Page 2/2 qui cite un autre numéro, pagination du fichier : une seule pièce.
         let t = pages(&["FACTURE N° F-1 Page 1/2", "Facture n° F-0 rappel Page 2/2"]);
+        assert_eq!(analyser(&t), Verdict::Une);
+        // Pagination qui ne suit pas le fichier : doute.
+        let t = pages(&["FACTURE N° F-1 Page 1/3", "Facture n° F-0 rappel Page 2/3"]);
         assert_eq!(analyser(&t), Verdict::Doute);
+    }
+
+    #[test]
+    fn facture_qui_cite_ses_bl_page_apres_page() {
+        // Facture U10 / Homea : numéros de BL en tête de bloc, pagination « 3/9 » sans le
+        // mot page (cas réel : coupée en pièces de 3 pages, totaux perdus).
+        let mut v = Vec::new();
+        for i in 1..=9 {
+            let bl = if i <= 3 { "0427694" } else { "0427695" };
+            v.push(format!(
+                "30/11/2026 FOIRFROS43 001 {i}/9\nBL N° {bl} du 02/12/2026\nFacture N° FH1261102676"
+            ));
+        }
+        assert_eq!(analyser(&v), Verdict::Une);
+        // Sans pagination non plus : le numéro de facture l'emporte sur les BL cités.
+        let v: Vec<String> = (1..=9)
+            .map(|i| {
+                let bl = if i <= 3 { "0427694" } else { "0427695" };
+                format!("BL N° {bl}\nFacture N° FH1261102676")
+            })
+            .collect();
+        assert_eq!(analyser(&v), Verdict::Une);
+        // Pagination seule (« 3/9 ») et BL qui changent : une seule pièce.
+        let v: Vec<String> = (1..=9)
+            .map(|i| format!("{i}/9 du 30/11/2026\nBL n° {}", 100 + i))
+            .collect();
+        assert_eq!(analyser(&v), Verdict::Une);
+        // Une date « 30/11 » n'est pas une pagination.
+        assert!(!pagine_d_un_bout_a_l_autre(&pages(&[
+            "le 1/2/2026",
+            "le 2/2/2026"
+        ])));
+    }
+
+    #[test]
+    fn suite_qui_cite_le_numero_en_cours() {
+        // Page 2 : un autre BL d'abord, puis le BL en cours : la suite du BL 101.
+        let t = pages(&["BL n° 101", "BL n° 999 (reliquat) BL n° 101", "BL n° 102"]);
+        let Verdict::Plusieurs(p) = analyser(&t) else {
+            panic!("{:?}", analyser(&t))
+        };
+        assert_eq!(
+            p.iter().map(|p| (p.debut, p.fin)).collect::<Vec<_>>(),
+            [(1, 2), (3, 3)]
+        );
     }
 
     #[test]
