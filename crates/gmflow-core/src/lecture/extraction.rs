@@ -81,9 +81,76 @@ pub struct Ligne {
     /// Prix de vente conseillé TTC imprimé par le fournisseur.
     #[serde(default)]
     pub pv_conseille: Option<Decimal>,
+    /// Ce que le code a changé à la valeur lue (colonne `ligne_document.ajustements`).
+    #[serde(default, skip_serializing_if = "Trace::est_vide")]
+    pub ajustements: Trace,
+}
+
+/// Une valeur lue que le code a remplacée : la règle, le champ, la valeur lue et la valeur
+/// retenue. La première entrée d'un champ donne ce que le document (ou Claude) disait.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Ajustement {
+    pub regle: String,
+    pub champ: String,
+    pub avant: Option<Decimal>,
+    pub apres: Option<Decimal>,
+}
+
+/// Règles des ajustements (`Ajustement::regle`), expliquées dans `docs/trace-valeurs.md`.
+pub mod regle {
+    /// Quantité imprimée en colis : quantité = colis × conditionnement.
+    pub const COLIS_X_PCB: &str = "colis_x_pcb";
+    /// Quantité non entière ou égale au montant : quantité = montant ÷ prix unitaire.
+    pub const MONTANT_SUR_PRIX: &str = "montant_sur_prix";
+    /// Colis ou conditionnement non entier : oublié.
+    pub const NON_ENTIER: &str = "non_entier";
+    /// Colis × conditionnement ne donne pas la quantité facturée : la quantité fait foi.
+    pub const QUANTITE_FAIT_FOI: &str = "quantite_fait_foi";
+    /// La colonne lue comme montant était le prix : montant = prix × quantité.
+    pub const PRIX_X_QUANTITE: &str = "prix_x_quantite";
+    /// Montant absent du document : calculé (quantité × prix unitaire).
+    pub const MONTANT_CALCULE: &str = "montant_calcule";
+    /// Valeur impossible pour sa colonne (trop grande, code pris pour un montant) : oubliée.
+    pub const HORS_LIMITES: &str = "hors_limites";
+}
+
+/// Les ajustements d'une ligne. Deux lignes qui ne diffèrent que par leur trace sont égales
+/// (les comparaisons de lignes portent sur ce qui est lu).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Trace(pub Vec<Ajustement>);
+
+impl Trace {
+    pub fn est_vide(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl PartialEq for Trace {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
 }
 
 impl Ligne {
+    /// Note un ajustement (rien si la valeur n'a pas changé).
+    pub fn noter(
+        &mut self,
+        regle: &str,
+        champ: &str,
+        avant: Option<Decimal>,
+        apres: Option<Decimal>,
+    ) {
+        if avant != apres {
+            self.ajustements.0.push(Ajustement {
+                regle: regle.into(),
+                champ: champ.into(),
+                avant,
+                apres,
+            });
+        }
+    }
+
     /// Ligne sans aucune information utile.
     pub fn vide(&self) -> bool {
         let rien = |s: &Option<String>| s.as_deref().is_none_or(|v| v.trim().is_empty());
@@ -121,6 +188,15 @@ impl Ligne {
         let b = |v: &mut Option<Decimal>, f: fn(Decimal) -> Option<Decimal>| {
             *v = v.and_then(f);
         };
+        let avant = [
+            self.quantite,
+            self.prix_unitaire_ht,
+            self.montant_ht,
+            self.colis,
+            self.pcb,
+            self.deee_ht,
+            self.ecomob_ht,
+        ];
         b(&mut self.quantite, montant::quantite);
         b(&mut self.prix_unitaire_ht, montant::prix);
         b(&mut self.montant_ht, montant::montant);
@@ -131,6 +207,19 @@ impl Ligne {
         b(&mut self.deee_ht, eco_unitaire);
         b(&mut self.ecomob_ht, eco_unitaire);
         b(&mut self.pv_conseille, montant::prix);
+        for (champ, lu, garde) in [
+            ("quantite", avant[0], self.quantite),
+            ("prix_unitaire_ht", avant[1], self.prix_unitaire_ht),
+            ("montant_ht", avant[2], self.montant_ht),
+            ("colis", avant[3], self.colis),
+            ("pcb", avant[4], self.pcb),
+            ("deee_ht", avant[5], self.deee_ht),
+            ("ecomob_ht", avant[6], self.ecomob_ht),
+        ] {
+            if lu.is_some() && garde.is_none() {
+                self.noter(regle::HORS_LIMITES, champ, lu, None);
+            }
+        }
         self.recaler_quantite_en_colis();
         self.recaler_quantite_entiere();
         self.accorder_colis();
@@ -216,12 +305,15 @@ impl Ligne {
             return false;
         }
         let mut change = false;
+        let (colis, pcb) = (self.colis, self.pcb);
         for v in [&mut self.colis, &mut self.pcb] {
             if v.is_some_and(|x| !x.fract().is_zero()) {
                 *v = None;
                 change = true;
             }
         }
+        self.noter(regle::NON_ENTIER, "colis", colis, self.colis);
+        self.noter(regle::NON_ENTIER, "pcb", pcb, self.pcb);
         let (Some(q), Some(pu), Some(m)) = (
             self.quantite,
             self.prix_unitaire_ht.filter(|p| *p > Decimal::ZERO),
@@ -246,6 +338,7 @@ impl Ligne {
                 && let Some(e) = montant::quantite(entier)
             {
                 self.quantite = Some(e);
+                self.noter(regle::MONTANT_SUR_PRIX, "quantite", Some(q), Some(e));
                 return true;
             }
         }
@@ -294,6 +387,7 @@ impl Ligne {
         }
         let colis = q / p;
         self.colis = colis.fract().is_zero().then_some(colis);
+        self.noter(regle::QUANTITE_FAIT_FOI, "colis", Some(c), self.colis);
         true
     }
 
@@ -328,8 +422,11 @@ impl Ligne {
             && colle(q * p)
             && let Some(total) = montant::quantite(q * p)
         {
+            let colis = self.colis;
             self.colis = Some(q);
             self.quantite = Some(total);
+            self.noter(regle::COLIS_X_PCB, "quantite", Some(q), Some(total));
+            self.noter(regle::COLIS_X_PCB, "colis", colis, Some(q));
         }
     }
 }
@@ -409,8 +506,16 @@ pub fn recaler_montants_lignes(
         return false;
     }
     for (l, (pu, m)) in lignes.iter_mut().zip(recalcules) {
+        let (prix, lu) = (l.prix_unitaire_ht, l.montant_ht);
         l.prix_unitaire_ht = Some(pu);
         l.montant_ht = montant::montant(m);
+        l.noter(
+            regle::PRIX_X_QUANTITE,
+            "prix_unitaire_ht",
+            prix,
+            l.prix_unitaire_ht,
+        );
+        l.noter(regle::PRIX_X_QUANTITE, "montant_ht", lu, l.montant_ht);
     }
     true
 }
@@ -446,6 +551,7 @@ pub fn completer_montants_bl(
                 .unwrap_or_default();
             l.montant_ht =
                 montant::montant(q * pu * (Decimal::ONE - remise / Decimal::ONE_HUNDRED));
+            l.noter(regle::MONTANT_CALCULE, "montant_ht", None, l.montant_ht);
         }
     }
     if lignes.is_empty()
@@ -523,6 +629,7 @@ pub fn completer_montants_facture(
                 .unwrap_or_default();
             l.montant_ht =
                 montant::montant(q * pu * (Decimal::ONE - remise / Decimal::ONE_HUNDRED));
+            l.noter(regle::MONTANT_CALCULE, "montant_ht", None, l.montant_ht);
         }
     }
     if lignes.is_empty() || lignes.iter().any(|l| l.montant_ht.is_none()) {
@@ -1328,6 +1435,7 @@ mod tests_montants_bl {
             deee_ht: None,
             ecomob_ht: None,
             pv_conseille: None,
+            ajustements: Default::default(),
         }
     }
 
@@ -1775,5 +1883,78 @@ mod tests_pages {
         let c = consigne_nouvel_essai(&["x".into()], Some("document.pdf"), Some(30));
         assert!(c.contains("document.pdf") && c.contains("pages 28-30"));
         assert!(!consigne_nouvel_essai(&[], None, Some(1)).contains("pages"));
+    }
+    #[test]
+    fn ajustements_notes_avec_la_valeur_lue() {
+        // Quantité imprimée en colis (2 colis de 10 à 1,50 € = 30 €) : 2 devient 20.
+        let mut l = Ligne {
+            quantite: Some(dec!(2)),
+            pcb: Some(dec!(10)),
+            prix_unitaire_ht: Some(dec!(1.5)),
+            montant_ht: Some(dec!(30)),
+            ..Default::default()
+        };
+        l.normaliser();
+        assert_eq!(l.quantite, Some(dec!(20)));
+        let a = &l.ajustements.0;
+        assert!(a.iter().any(|a| a.regle == regle::COLIS_X_PCB
+            && a.champ == "quantite"
+            && a.avant == Some(dec!(2))
+            && a.apres == Some(dec!(20))));
+
+        // Code pris pour une éco-participation : oublié, la valeur lue reste dans la trace.
+        let mut l = Ligne {
+            quantite: Some(dec!(1)),
+            ecomob_ht: Some(dec!(2020123456)),
+            ..Default::default()
+        };
+        l.normaliser();
+        assert_eq!(l.ecomob_ht, None);
+        assert_eq!(l.ajustements.0[0].regle, regle::HORS_LIMITES);
+        assert_eq!(l.ajustements.0[0].avant, Some(dec!(2020123456)));
+
+        // Ligne lue juste : aucune trace, et rien dans le JSON.
+        let mut l = Ligne {
+            quantite: Some(dec!(3)),
+            prix_unitaire_ht: Some(dec!(2)),
+            montant_ht: Some(dec!(6)),
+            ..Default::default()
+        };
+        l.normaliser();
+        assert!(l.ajustements.est_vide());
+        assert!(
+            serde_json::to_value(&l)
+                .unwrap()
+                .get("ajustements")
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn montants_recales_notes_ligne_par_ligne() {
+        // La colonne « montant » était le prix : 3 × 2 + 2 × 5 = 16 = HT.
+        let mut lignes = vec![
+            Ligne {
+                quantite: Some(dec!(3)),
+                montant_ht: Some(dec!(2)),
+                ..Default::default()
+            },
+            Ligne {
+                quantite: Some(dec!(2)),
+                montant_ht: Some(dec!(5)),
+                ..Default::default()
+            },
+        ];
+        assert!(recaler_montants_lignes(
+            &mut lignes,
+            Some(dec!(16)),
+            None,
+            None
+        ));
+        let a = &lignes[0].ajustements.0;
+        assert!(a.iter().any(|a| a.regle == regle::PRIX_X_QUANTITE
+            && a.champ == "montant_ht"
+            && a.avant == Some(dec!(2))
+            && a.apres == Some(dec!(6))));
     }
 }

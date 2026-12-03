@@ -341,6 +341,7 @@ async fn lignes_pour_totaux(
             deee_ht: r.deee,
             ecomob_ht: r.ecomob,
             pv_conseille: None,
+            ajustements: Default::default(),
         })
         .collect();
     Ok((rangs, l))
@@ -356,11 +357,13 @@ async fn ecrire_montants_calcules(
     for ((rang, sans_montant), ligne) in rangs.iter().zip(lignes) {
         if *sans_montant && ligne.montant_ht.is_some() {
             sqlx::query!(
-                "update ligne_document set montant_ht = $3::numeric(14, 2)
+                "update ligne_document set montant_ht = $3::numeric(14, 2),
+                        ajustements = ajustements || $4
                  where document_id = $1 and rang = $2",
                 id,
                 rang,
-                ligne.montant_ht
+                ligne.montant_ht,
+                serde_json::to_value(&ligne.ajustements).unwrap_or_else(|_| json!([]))
             )
             .execute(&mut *tx)
             .await?;
@@ -587,11 +590,14 @@ pub async fn recaler_quantites_lues(pool: &PgPool) -> anyhow::Result<usize> {
             continue;
         }
         sqlx::query!(
-            "update ligne_document set quantite = $2, colis = $3, pcb = $4 where id = $1",
+            "update ligne_document set quantite = $2, colis = $3, pcb = $4,
+                    ajustements = ajustements || $5
+             where id = $1",
             r.id,
             l.quantite,
             l.colis,
-            l.pcb
+            l.pcb,
+            serde_json::to_value(&l.ajustements)?
         )
         .execute(pool)
         .await?;
@@ -746,10 +752,10 @@ async fn reprendre_identique(pool: &PgPool, id: i64, sha: &[u8]) -> anyhow::Resu
         "insert into ligne_document (document_id, rang, reference, designation, quantite, unite,
                                      prix_unitaire_ht, montant_ht, gencod, colis, pcb, remise_taux,
                                      taux_tva, deee_ht, ecomob_ht, pv_conseille, magasin,
-                                     corrigee_le, corrigee_par)
+                                     corrigee_le, corrigee_par, ajustements)
          select $1, rang, reference, designation, quantite, unite, prix_unitaire_ht, montant_ht,
                 gencod, colis, pcb, remise_taux, taux_tva, deee_ht, ecomob_ht, pv_conseille, magasin,
-                corrigee_le, corrigee_par
+                corrigee_le, corrigee_par, ajustements
          from ligne_document where document_id = $2",
         id,
         source

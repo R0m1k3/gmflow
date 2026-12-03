@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update ligne_document set quantite = $2, colis = $3, pcb = $4,\n                    ajustements = ajustements || $5\n             where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Numeric",
+        "Numeric",
+        "Numeric",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f83b23352a361984167f8bf5002f1e897d9502b6d5438ccefb1c4f3a98f40cf8"
+}

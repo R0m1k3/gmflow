@@ -212,6 +212,7 @@ impl LigneSaisie {
             deee_ht: self.deee_ht,
             ecomob_ht: self.ecomob_ht,
             pv_conseille: None,
+            ajustements: Default::default(),
         }
     }
 }
@@ -338,6 +339,7 @@ fn vers_ligne(l: &LigneEdit) -> Ligne {
         deee_ht: l.deee_ht,
         ecomob_ht: l.ecomob_ht,
         pv_conseille: None,
+        ajustements: Default::default(),
     }
 }
 

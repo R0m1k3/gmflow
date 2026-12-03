@@ -2,6 +2,14 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.12.0 — 3 décembre 2026
+
+- Valeurs lues gardées : quand GMFlow corrige de lui-même une ligne (quantité imprimée en
+  colis, colonne prise pour une autre, montant calculé, code lu à la place d'un montant), la
+  valeur lue sur le document et la règle appliquée restent notées sur la ligne, à la lecture
+  comme lors des rattrapages du démarrage. Pas encore affiché sur la fiche ; visible par
+  l'accès de diagnostic. Détail : `docs/trace-valeurs.md`.
+
 ## 0.11.0 — 3 décembre 2026
 
 - Accès de diagnostic (Réglages > Avancé) : un administrateur crée une clé qui ouvre, en
