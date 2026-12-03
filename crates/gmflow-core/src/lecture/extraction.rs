@@ -187,6 +187,10 @@ impl Ligne {
     /// Arrondit chaque nombre à la précision de sa colonne (`ligne_document`) ; un nombre qui
     /// n'y tient pas est oublié. À faire une fois, à l'entrée (réponse de Claude, tableur).
     pub fn normaliser(&mut self) {
+        // « ---->8621295 » (LUANCE) : composant d'un présentoir, sa référence sans la flèche.
+        if let Some(r) = self.reference.as_deref().and_then(reference_sans_fleche) {
+            self.reference = Some(r);
+        }
         let b = |v: &mut Option<Decimal>, f: fn(Decimal) -> Option<Decimal>| {
             *v = v.and_then(f);
         };
@@ -457,6 +461,86 @@ fn quantite_ligne(l: &Ligne) -> Option<Decimal> {
         (Some(c), Some(p)) => Some(c * p),
         _ => None,
     })
+}
+
+/// Référence précédée d'une flèche (« ---->8621295 », « -> 123 ») : la référence seule.
+pub fn reference_sans_fleche(r: &str) -> Option<String> {
+    let t = r.trim_start();
+    let reste = t.trim_start_matches(['-', '=', '>', ' ']);
+    (t.starts_with('-') || t.starts_with('='))
+        .then_some(reste)
+        .filter(|x| t.len() > x.len() && t[..t.len() - x.len()].contains('>') && !x.is_empty())
+        .map(str::to_string)
+}
+
+/// Lignes d'un avoir imprimées en négatif (somme des montants < 0) : montants, quantités et
+/// prix remis en positif, comme les totaux de l'avoir. Rend vrai si elles ont changé.
+pub fn lignes_d_avoir_en_positif(lignes: &mut [Ligne]) -> bool {
+    let somme: Decimal = lignes.iter().filter_map(|l| l.montant_ht).sum();
+    if somme >= Decimal::ZERO {
+        return false;
+    }
+    for l in lignes.iter_mut() {
+        l.montant_ht = l.montant_ht.map(|m| -m);
+        for v in [&mut l.quantite, &mut l.prix_unitaire_ht, &mut l.colis] {
+            *v = v.map(|x| x.abs());
+        }
+    }
+    true
+}
+
+/// Montant d'une ligne qui n'en imprime pas : quantité × prix unitaire, moins sa remise.
+fn montant_calcule(l: &Ligne) -> Option<Decimal> {
+    let (q, pu) = (quantite_ligne(l)?, l.prix_unitaire_ht?);
+    let remise = l
+        .remise_taux
+        .filter(|r| *r > Decimal::ZERO && *r < Decimal::ONE_HUNDRED)
+        .unwrap_or_default();
+    montant::montant(q * pu * (Decimal::ONE - remise / Decimal::ONE_HUNDRED))
+}
+
+/// Pièce avec son total HT dont des lignes n'impriment pas leur montant (JJA : articles sans
+/// montant ; CMP : détail Excel sans colonne de montant) : chacune prend quantité × prix
+/// unitaire, si les lignes ainsi complétées font le HT (`controles::lignes_font_le_ht`). Une
+/// ligne sans montant alors que les autres font déjà le HT (composant d'un présentoir LUANCE,
+/// compris dans le prix du présentoir) reste sans montant. Trace `montant_calcule`. Rend le
+/// nombre de lignes complétées.
+pub fn completer_montants_lignes(
+    lignes: &mut [Ligne],
+    ht: Option<Decimal>,
+    remise_ht: Option<Decimal>,
+    remise_taux: Option<Decimal>,
+    annexes_ht: Option<Decimal>,
+) -> usize {
+    let Some(ht) = ht else {
+        return 0;
+    };
+    let calcules: Vec<(usize, Decimal)> = lignes
+        .iter()
+        .enumerate()
+        .filter(|(_, l)| l.montant_ht.is_none())
+        .filter_map(|(i, l)| montant_calcule(l).map(|m| (i, m)))
+        .collect();
+    if calcules.is_empty() {
+        return 0;
+    }
+    let lus: Decimal = lignes.iter().filter_map(|l| l.montant_ht).sum();
+    let eco = eco_lignes(lignes);
+    let font = |somme| {
+        crate::controles::lignes_font_le_ht(somme, eco, ht, remise_ht, remise_taux, annexes_ht)
+    };
+    let complete = lus + calcules.iter().map(|(_, m)| *m).sum::<Decimal>();
+    // Il faut que toutes les lignes aient alors un montant et que l'écart se comble.
+    let toutes = lignes.iter().filter(|l| l.montant_ht.is_none()).count() == calcules.len();
+    if !toutes || !font(complete) || (lus != Decimal::ZERO && font(lus)) {
+        return 0;
+    }
+    for (i, m) in &calcules {
+        let l = &mut lignes[*i];
+        l.montant_ht = Some(*m);
+        l.noter(regle::MONTANT_CALCULE, "montant_ht", None, l.montant_ht);
+    }
+    calcules.len()
 }
 
 /// Montants de ligne qui sont en fait le prix unitaire (une colonne « net » ou « majoré » prise
@@ -1425,6 +1509,70 @@ pub fn numeros_utiles(numeros: Vec<String>) -> Vec<String> {
 #[cfg(test)]
 mod tests_montants_bl {
     use super::*;
+
+    fn chiffree(q: Decimal, pu: Decimal, m: Option<Decimal>) -> Ligne {
+        Ligne {
+            montant_ht: m,
+            ..ligne(q, Some(pu))
+        }
+    }
+
+    /// JJA 1709 : lignes sans montant ; avec quantité × prix, les lignes + annexes font le HT.
+    #[test]
+    fn montants_absents_completes_si_le_ht_s_explique() {
+        let mut l = vec![
+            chiffree(dec!(2), dec!(10), Some(dec!(20))),
+            chiffree(dec!(3), dec!(4), None),
+        ];
+        let n = completer_montants_lignes(&mut l, Some(dec!(37)), None, None, Some(dec!(5)));
+        assert_eq!(n, 1);
+        assert_eq!(l[1].montant_ht, Some(dec!(12)));
+        assert_eq!(l[1].ajustements.0[0].regle, regle::MONTANT_CALCULE);
+        // HT inexpliqué : rien.
+        let mut l = vec![
+            chiffree(dec!(2), dec!(10), Some(dec!(20))),
+            chiffree(dec!(3), dec!(4), None),
+        ];
+        assert_eq!(
+            completer_montants_lignes(&mut l, Some(dec!(90)), None, None, None),
+            0
+        );
+        assert_eq!(l[1].montant_ht, None);
+    }
+
+    /// LUANCE : présentoir 2 × 105,30 = 210,60, puis son composant 180 × 1,17 sans montant ;
+    /// les lignes font déjà le HT : le composant reste sans montant.
+    #[test]
+    fn composant_de_presentoir_sans_montant() {
+        let mut l = vec![
+            chiffree(dec!(2), dec!(105.3), Some(dec!(210.6))),
+            chiffree(dec!(180), dec!(1.17), None),
+        ];
+        assert_eq!(
+            completer_montants_lignes(&mut l, Some(dec!(210.6)), None, None, None),
+            0
+        );
+        assert_eq!(l[1].montant_ht, None);
+        assert_eq!(
+            reference_sans_fleche("---->8621295").as_deref(),
+            Some("8621295")
+        );
+        assert_eq!(reference_sans_fleche("-> A12").as_deref(), Some("A12"));
+        assert_eq!(reference_sans_fleche("-12"), None);
+        assert_eq!(reference_sans_fleche("AB-12"), None);
+    }
+
+    /// Avoir U10 : lignes à -14,00 et -5,40 avec 0,19 d'éco : remises en positif.
+    #[test]
+    fn avoir_aux_lignes_negatives() {
+        let mut l = vec![
+            chiffree(dec!(5), dec!(2.8), Some(dec!(-14))),
+            chiffree(dec!(1), dec!(5.4), Some(dec!(-5.4))),
+        ];
+        assert!(lignes_d_avoir_en_positif(&mut l));
+        assert_eq!(l[0].montant_ht, Some(dec!(14)));
+        assert!(!lignes_d_avoir_en_positif(&mut l));
+    }
 
     /// Récapitulatif douanier (Pyramid) : des nombres sans article ne font pas une ligne.
     #[test]

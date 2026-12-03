@@ -1089,3 +1089,90 @@ pub async fn ignorer(pool: &PgPool, document_id: i64, ignore: bool) -> anyhow::R
     .await?;
     recalculer(pool, document_id).await
 }
+
+/// Complète en base les montants absents des lignes d'un document
+/// (`extraction::completer_montants_lignes`, sur son HT, sa remise et ses annexes) ; une ligne
+/// corrigée à la main n'est jamais touchée. Rend le nombre de lignes complétées.
+pub async fn completer_montants_lignes(
+    c: &mut PgConnection,
+    document_id: i64,
+) -> sqlx::Result<usize> {
+    type Totaux = (
+        Option<Decimal>,
+        Option<Decimal>,
+        Option<Decimal>,
+        Option<Decimal>,
+    );
+    let Some((ht, remise_ht, remise_taux, annexes_ht)) = sqlx::query_as::<_, Totaux>(
+        "select montant_ht, remise_ht, remise_taux, annexes_ht from document where id = $1",
+    )
+    .bind(document_id)
+    .fetch_optional(&mut *c)
+    .await?
+    else {
+        return Ok(0);
+    };
+    type Rang = (
+        i64,
+        Option<Decimal>,
+        Option<Decimal>,
+        Option<Decimal>,
+        Option<Decimal>,
+        Option<Decimal>,
+        Option<Decimal>,
+        Option<Decimal>,
+        Option<Decimal>,
+        bool,
+    );
+    let rangs: Vec<Rang> = sqlx::query_as(
+        "select id, quantite, prix_unitaire_ht, montant_ht, colis, pcb, remise_taux, deee_ht,
+                ecomob_ht, corrigee_le is not null
+         from ligne_document where document_id = $1 order by rang",
+    )
+    .bind(document_id)
+    .fetch_all(&mut *c)
+    .await?;
+    let mut lignes: Vec<Ligne> = rangs
+        .iter()
+        .map(|r| Ligne {
+            quantite: r.1,
+            prix_unitaire_ht: r.2,
+            // Une ligne corrigée à la main garde ce qui y a été saisi : prise comme chiffrée.
+            montant_ht: if r.9 {
+                r.3.or(Some(Decimal::ZERO))
+            } else {
+                r.3
+            },
+            colis: r.4,
+            pcb: r.5,
+            remise_taux: r.6,
+            deee_ht: r.7,
+            ecomob_ht: r.8,
+            ..Default::default()
+        })
+        .collect();
+    let n = crate::lecture::extraction::completer_montants_lignes(
+        &mut lignes,
+        ht,
+        remise_ht,
+        remise_taux,
+        annexes_ht,
+    );
+    if n == 0 {
+        return Ok(0);
+    }
+    for (r, l) in rangs.iter().zip(&lignes) {
+        if r.3.is_none() && !r.9 && l.montant_ht.is_some() {
+            sqlx::query(
+                "update ligne_document set montant_ht = $2, ajustements = ajustements || $3
+                 where id = $1",
+            )
+            .bind(r.0)
+            .bind(l.montant_ht)
+            .bind(serde_json::to_value(&l.ajustements).unwrap_or_else(|_| serde_json::json!([])))
+            .execute(&mut *c)
+            .await?;
+        }
+    }
+    Ok(n)
+}

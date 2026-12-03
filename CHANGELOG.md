@@ -2,6 +2,21 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.13.2 — 3 décembre 2026
+
+- Lignes sans montant imprimé (JJA, détail Excel CMP) : elles prennent quantité × prix
+  unitaire quand les lignes ainsi complétées font le total HT ; le contrôle « la somme des
+  lignes fait le HT » joue alors aussi pour ces pièces. Le composant d'un présentoir (LUANCE,
+  compris dans le prix du présentoir) reste sans montant, et sa référence perd la flèche
+  (« ---->8621295 » devient « 8621295 »).
+- Avoir aux lignes imprimées en négatif (U10) : lignes remises en positif comme ses totaux.
+- Détail Excel d'une facture déjà envoyée lu avec une colonne mal prise (CMP 000857798) :
+  relu aussi, seules ses lignes changent.
+- Traitements, dépôt vers Dext ou Yooz : une facture validée sans société destinataire n'est
+  plus annoncée « sans adresse de collecte » ; le message dit de choisir la société sur la
+  pièce, ou de l'écarter.
+- Au démarrage, les pièces déjà lues sont rattrapées (flèches, avoirs, montants calculés).
+
 ## 0.13.1 — 3 décembre 2026
 
 Corrections trouvées sur les vraies pièces après la 0.13.0 :

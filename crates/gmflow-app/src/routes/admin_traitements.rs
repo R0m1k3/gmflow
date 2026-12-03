@@ -407,7 +407,11 @@ async fn depot(etat: &Etat, b: &HashMap<String, OffsetDateTime>) -> Resultat<Eta
                       where (d.valide_le is not null and d.statut_depot in ('a_verifier', 'pret'))
                          or (d.valide_le is null and d.statut_depot = 'pret'
                              and coalesce(s.depot_auto, false))) as plus_vieux,
-                  count(*) filter (where s.adresse_depot is null
+                  count(*) filter (where d.societe_id is null
+                                     and ((d.valide_le is not null and d.statut_depot in ('a_verifier', 'pret'))
+                                          or (d.valide_le is null and d.statut_depot = 'pret'
+                                              and coalesce(s.depot_auto, false)))) as "sans_societe!",
+                  count(*) filter (where d.societe_id is not null and s.adresse_depot is null
                                      and ((d.valide_le is not null and d.statut_depot in ('a_verifier', 'pret'))
                                           or (d.valide_le is null and d.statut_depot = 'pret'
                                               and coalesce(s.depot_auto, false)))) as "sans_adresse!",
@@ -431,6 +435,13 @@ async fn depot(etat: &Etat, b: &HashMap<String, OffsetDateTime>) -> Resultat<Eta
             "L’adresse d’envoi de GMFlow n’est pas réglée (Réglages > Envoi vers Dext / Yooz)"
                 .to_string(),
         )
+    } else if c.sans_societe > 0 {
+        // Société destinataire non reconnue : rien à régler dans les Réglages, la société se
+        // choisit sur la pièce (ou la pièce est écartée).
+        Some(format!(
+            "{} sans société destinataire : choisir la société sur la pièce, ou l’écarter",
+            pluriel(c.sans_societe, "facture", "factures")
+        ))
     } else if c.sans_adresse > 0 {
         Some(format!(
             "{} sans adresse de collecte (Réglages > Sociétés)",
