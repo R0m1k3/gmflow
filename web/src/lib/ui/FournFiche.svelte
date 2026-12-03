@@ -656,9 +656,13 @@
           <CodesMagasin
             {id}
             onassocie={async () => {
-              info = 'Code BO Phénix associé';
+              info = 'Code BO Phénix associé : la fiche porte le nom du magasin';
               await charger();
               onmodifie?.();
+            }}
+            onfusion={(cible, n) => {
+              info = `Fiches fusionnées : ${n} document${n > 1 ? 's' : ''} déplacé${n > 1 ? 's' : ''}`;
+              onfusion?.(cible);
             }}
           />
         {/if}

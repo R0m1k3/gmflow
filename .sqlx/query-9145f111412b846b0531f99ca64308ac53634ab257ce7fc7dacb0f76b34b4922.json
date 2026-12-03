@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select f.nom, f.noms_documents, m.nom as magasin\n         from fournisseur f\n         join fournisseur_magasin m on lower(m.code) = lower(f.code_gestion)\n         where f.id = $1 and f.fusionne_dans is null",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "nom",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "fournisseur",
+            "name": "nom"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "noms_documents",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "fournisseur",
+            "name": "noms_documents"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "magasin",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "fournisseur_magasin",
+            "name": "nom"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "9145f111412b846b0531f99ca64308ac53634ab257ce7fc7dacb0f76b34b4922"
+}

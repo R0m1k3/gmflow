@@ -276,6 +276,10 @@ pub fn routeur(etat: Etat, store: PostgresStore, web: Option<PathBuf>) -> Router
             "/admin/fournisseurs/{id}/codes-magasin",
             get(admin_serveur_api::codes),
         )
+        .route(
+            "/admin/fournisseurs/{id}/code-magasin",
+            post(fournisseurs::associer_code),
+        )
         .route("/admin/documents/{id}/relire", post(documents::relire))
         .route(
             "/admin/claude/reglages",

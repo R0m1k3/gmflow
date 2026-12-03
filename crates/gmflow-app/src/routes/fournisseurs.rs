@@ -7,7 +7,7 @@ use axum::extract::{Path, Query, State};
 use gmflow_core::controles::{chiffres, siret_valide, tva_compacte, tva_valide};
 use gmflow_core::fournisseurs::{domaine, normaliser};
 use gmflow_core::montant::Decimal;
-use gmflow_core::{depot, journal};
+use gmflow_core::{depot, journal, serveur_api};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
@@ -508,7 +508,10 @@ async fn code_libre(etat: &Etat, e: &EntreeFournisseur, id: Option<i64>) -> Resu
     match autre {
         Some(nom) => Err(faute(
             "code_gestion",
-            format!("le code BO Phénix « {code} » est déjà celui de {nom}"),
+            format!(
+                "le code BO Phénix « {code} » est déjà celui de {nom} : si c'est le même \
+                 fournisseur, « Associer » ce code depuis la fiche sans code fusionne les deux"
+            ),
         )),
         None => Ok(()),
     }
@@ -822,6 +825,18 @@ async fn enregistrer(
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(ErreurApi::Absent)?;
+    // Une fiche avec un code BO Phénix porte le nom du serveur du magasin.
+    let mut f = f;
+    if serveur_api::reprendre_nom(&mut tx, id).await? {
+        let r = sqlx::query!(
+            "select nom, noms_documents from fournisseur where id = $1",
+            id
+        )
+        .fetch_one(&mut *tx)
+        .await?;
+        f.nom = r.nom;
+        f.noms_documents = r.noms_documents;
+    }
     journal::ecrire(
         &mut *tx,
         Some(a.utilisateur_id),
@@ -891,6 +906,106 @@ pub async fn fusionner(
         .await
         .map_err(ErreurApi::Interne)?;
     Ok(Json(ResultatFusion { documents: n }))
+}
+
+#[derive(Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export, optional_fields = nullable))]
+pub struct AssociationCode {
+    code: String,
+}
+
+#[derive(Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct ResultatAssociation {
+    /// Fiche gardée : celle qui avait déjà ce code (fusion), sinon la fiche elle-même.
+    id: i64,
+    /// Vrai si la fiche a été fusionnée dans celle qui avait déjà ce code.
+    fusionnee: bool,
+    /// Documents passés sur la fiche gardée.
+    documents: u64,
+}
+
+/// Associe un code BO Phénix (code fournisseur du serveur du magasin) à la fiche `id`. Un
+/// code identifie un fournisseur : s'il est déjà celui d'une autre fiche, les deux sont le
+/// même fournisseur et `id` y est fusionnée. La fiche gardée prend le nom du magasin.
+pub async fn associer_code(
+    AccesAdmin(a): AccesAdmin,
+    State(etat): State<Etat>,
+    Path(id): Path<i64>,
+    Json(c): Json<AssociationCode>,
+) -> Resultat<Json<ResultatAssociation>> {
+    let code = c.code.trim();
+    if code.is_empty() {
+        return Err(faute("code_gestion", "code vide"));
+    }
+    let mut tx = etat.pool.begin().await?;
+    let active = sqlx::query_scalar!(
+        r#"select exists (select 1 from fournisseur where id = $1 and fusionne_dans is null) as "ok!""#,
+        id
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    if !active {
+        return Err(ErreurApi::Absent);
+    }
+    let autre = sqlx::query_scalar!(
+        "select id from fournisseur
+         where fusionne_dans is null and lower(code_gestion) = lower($1) and id <> $2
+         order by id limit 1",
+        code,
+        id
+    )
+    .fetch_optional(&mut *tx)
+    .await?;
+    let (garde, documents) = match autre {
+        Some(cible) => {
+            let n = gmflow_core::fournisseurs::fusionner(&mut tx, id, cible).await?;
+            journal::ecrire(
+                &mut *tx,
+                Some(a.utilisateur_id),
+                "fusion",
+                "fournisseur",
+                Some(id.to_string()),
+                json!({ "cible_id": cible, "documents": n, "code_gestion": code }),
+            )
+            .await?;
+            (cible, n)
+        }
+        None => {
+            sqlx::query!(
+                "update fournisseur set code_gestion = $2 where id = $1",
+                id,
+                code
+            )
+            .execute(&mut *tx)
+            .await?;
+            journal::ecrire(
+                &mut *tx,
+                Some(a.utilisateur_id),
+                "modification",
+                "fournisseur",
+                Some(id.to_string()),
+                json!({ "code_gestion": code }),
+            )
+            .await?;
+            (id, 0)
+        }
+    };
+    serveur_api::reprendre_nom(&mut tx, garde).await?;
+    tx.commit().await?;
+    depot::reevaluer(&etat.pool, None, Some(garde))
+        .await
+        .map_err(ErreurApi::Interne)?;
+    if autre.is_some() {
+        gmflow_core::rapprochement::recalculer_fournisseur(&etat.pool, garde)
+            .await
+            .map_err(ErreurApi::Interne)?;
+    }
+    Ok(Json(ResultatAssociation {
+        id: garde,
+        fusionnee: autre.is_some(),
+        documents,
+    }))
 }
 
 #[derive(Deserialize)]

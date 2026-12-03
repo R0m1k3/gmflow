@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select f.id from fournisseur f\n         join fournisseur_magasin m on lower(m.code) = lower(f.code_gestion)\n         where f.fusionne_dans is null and nullif(trim(m.nom), '') is not null\n           and f.nom <> trim(m.nom)\n         order by f.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "fournisseur",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9f064e532b7af4769d1c433590893312e0fb8992dcc370ccaef095803d4a82e4"
+}
