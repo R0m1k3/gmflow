@@ -196,14 +196,37 @@ pub async fn exemples(
     Ok(s)
 }
 
-/// Claude choisit parmi les candidates. Rien si Claude est indisponible ou hésite.
+/// Réponse de Claude à une question de rattachement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Avis {
+    Choisi(i64),
+    /// Claude a répondu « aucune » ou n'a pas tranché.
+    Aucun,
+    /// Claude n'a pas pu répondre (quota, accès absent, appel en échec) : à redemander.
+    Indisponible,
+}
+
+impl Avis {
+    fn choisi(self) -> Option<i64> {
+        match self {
+            Avis::Choisi(id) => Some(id),
+            _ => None,
+        }
+    }
+}
+
+/// Nombre de passages sans réponse de Claude après lesquels on n'attend plus : la fiche est
+/// créée « à confirmer », comme avant.
+const ESSAIS_SANS_CLAUDE: i64 = 5;
+
+/// Claude choisit parmi les candidates.
 async fn choisir(
     ctx: &Contexte,
     document_id: i64,
     ind: &Indices,
     expediteur: &str,
     candidats: &[Candidat],
-) -> anyhow::Result<Option<i64>> {
+) -> anyhow::Result<Avis> {
     let mut prompt = format!(
         "Fournisseur du document : nom {} ; SIRET {} ; TVA {} ; expéditeur du mail : {}\n\nFiches existantes :\n",
         ind.nom.as_deref().unwrap_or("?"),
@@ -230,24 +253,24 @@ async fn choisir(
 }
 
 /// Pose la question à Claude (sortie structurée `fournisseur_id`) : l'id choisi s'il est
-/// parmi `ids`, sinon rien (Claude indisponible, en échec ou qui hésite).
+/// parmi `ids` ; `Aucun` s'il hésite, `Indisponible` s'il n'a pas pu répondre.
 async fn demander(
     ctx: &Contexte,
     document_id: i64,
     systeme: &str,
     prompt: &str,
     ids: &[i64],
-) -> anyhow::Result<Option<i64>> {
+) -> anyhow::Result<Avis> {
     let pool = &ctx.pool;
     let r = reglages::lire(pool).await?;
     if crate::lecture::claude_indisponible(pool, &r)
         .await?
         .is_some()
     {
-        return Ok(None);
+        return Ok(Avis::Indisponible);
     }
     let Some(acces) = gmflow_core::claude::acces(pool, &ctx.chiffreur).await? else {
-        return Ok(None);
+        return Ok(Avis::Indisponible);
     };
     let reglage = r.pour(reglages::IDENTIFICATION_FOURNISSEUR).clone();
     let schema = schema().to_string();
@@ -274,7 +297,7 @@ async fn demander(
         Ok(s) => s,
         Err(e) => {
             tracing::warn!(document = document_id, erreur = %e, "identification du fournisseur par Claude impossible");
-            return Ok(None);
+            return Ok(Avis::Indisponible);
         }
     };
     let valeur = match sortie.json.get("structured_output") {
@@ -287,7 +310,9 @@ async fn demander(
             .unwrap_or(Value::Null),
     };
     let choisi = valeur.get("fournisseur_id").and_then(Value::as_i64);
-    Ok(choisi.filter(|id| ids.contains(id)))
+    Ok(choisi
+        .filter(|id| ids.contains(id))
+        .map_or(Avis::Aucun, Avis::Choisi))
 }
 
 const PROMPT_MARQUE: &str = "Une même société facture pour plusieurs marques, chacune avec sa \
@@ -343,6 +368,7 @@ async fn vers_marque(
     let ids: Vec<i64> = marques.iter().map(|m| m.id).collect();
     Ok(demander(ctx, document_id, PROMPT_MARQUE, &prompt, &ids)
         .await?
+        .choisi()
         .map(|id| (id, "marque par claude", false)))
 }
 
@@ -373,6 +399,78 @@ async fn rattraper(pool: &PgPool, groupe: i64) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// La pièce attend son fournisseur : le nombre de passages sans réponse de Claude est noté
+/// dans `confiance.fournisseur_en_attente`, et au journal la première fois.
+async fn mettre_en_attente(pool: &PgPool, document_id: i64, essais: i64) -> anyhow::Result<()> {
+    sqlx::query!(
+        "update document set confiance = coalesce(confiance, '{}'::jsonb)
+            || jsonb_build_object('fournisseur_en_attente', $2::bigint)
+         where id = $1",
+        document_id,
+        essais
+    )
+    .execute(pool)
+    .await?;
+    if essais == 1 {
+        journal::ecrire(
+            pool,
+            None,
+            "fournisseur_en_attente",
+            "document",
+            Some(document_id.to_string()),
+            json!({ "motif": "Claude indisponible, plusieurs fiches possibles" }),
+        )
+        .await?;
+    }
+    Ok(())
+}
+
+/// Pièces qui attendent leur fournisseur (Claude n'avait pas pu départager les fiches
+/// possibles) : la question est reposée, puis contrôles et rapprochement sont refaits. Rien
+/// tant que Claude est indisponible. Rend le nombre de pièces rattachées.
+pub async fn reprendre_en_attente(ctx: &Contexte) -> anyhow::Result<usize> {
+    let pool = &ctx.pool;
+    let ids = sqlx::query_scalar!(
+        "select id from document
+         where etat = 'lu' and fournisseur_id is null and confiance ? 'fournisseur_en_attente'
+         order by id limit 20"
+    )
+    .fetch_all(pool)
+    .await?;
+    if ids.is_empty() {
+        return Ok(0);
+    }
+    let r = reglages::lire(pool).await?;
+    if crate::lecture::claude_indisponible(pool, &r)
+        .await?
+        .is_some()
+    {
+        return Ok(0);
+    }
+    let mut n = 0;
+    for id in ids {
+        rattacher(ctx, id).await?;
+        let rattache = sqlx::query_scalar!(
+            r#"select fournisseur_id is not null as "ok!" from document where id = $1"#,
+            id
+        )
+        .fetch_optional(pool)
+        .await?
+        .unwrap_or(false);
+        if !rattache {
+            continue;
+        }
+        n += 1;
+        if let Err(e) = gmflow_core::depot::evaluer_et_deposer(pool, id).await {
+            tracing::warn!(document = id, erreur = ?e, "contrôles avant dépôt impossibles");
+        }
+        if let Err(e) = gmflow_core::rapprochement::recalculer(pool, id).await {
+            tracing::warn!(document = id, erreur = ?e, "rapprochement impossible");
+        }
+    }
+    Ok(n)
+}
+
 /// Rattache un document lu à une fiche fournisseur (trouvée, choisie par Claude ou créée « à
 /// confirmer »). Groupe et entité lus et distincts (« U10 », « Dép. : L3C ») : le document va
 /// à la fiche de l'entité dans la fiche du groupe, créées au besoin « à confirmer ».
@@ -382,6 +480,7 @@ pub async fn rattacher(ctx: &Contexte, document_id: i64) -> anyhow::Result<()> {
         r#"select d.fournisseur_nom, d.fournisseur_siret, d.fournisseur_tva, d.societe_id,
                   d.fournisseur_groupe, d.fournisseur_entite,
                   d.corrections ? 'fournisseur_id' as "fixe!", m.expediteur, m.objet,
+                  coalesce((d.confiance->>'fournisseur_en_attente')::bigint, 0) as "essais!",
                   coalesce(d.texte, '') as "texte!"
            from document d join mail m on m.id = d.mail_id
            where d.id = $1 and d.etat = 'lu'"#,
@@ -420,63 +519,81 @@ pub async fn rattacher(ctx: &Contexte, document_id: i64) -> anyhow::Result<()> {
         .as_deref()
         .or(d.fournisseur_nom.as_deref());
     // (fiche du document, comment, groupe qui a gagné une marque)
-    let (id, comment, nouvelle_marque) =
-        if let Some((g, e)) = fournisseurs::groupe_et_entite(nom_groupe, entite.as_deref()) {
-            // Les identifiants lus sont ceux du groupe (U10 facture pour L3C) : appris au groupe.
-            let ind_groupe = Indices {
-                nom: Some(g),
-                ..ind.clone()
-            };
-            let verrou = fournisseurs::verrouiller(pool).await?;
-            let (groupe, par_identifiant) = fournisseurs::groupe_lu(pool, &ind_groupe, &e).await?;
-            fournisseurs::apprendre(pool, groupe, &ind_groupe, par_identifiant).await?;
-            let (marque, nouvelle) = fournisseurs::marque_lue(pool, groupe, &e).await?;
-            verrou.commit().await?;
-            (marque, "groupe et entité lus", nouvelle.then_some(groupe))
-        } else {
-            // (fiche, comment, avec le domaine) ; les identifiants appris vont au groupe.
-            let (id, comment, apprendre) = match fournisseurs::identifier(pool, &ind).await? {
-                Identification::Trouve { id, par } => (Some(id), par, Some(par == "identifiant")),
-                Identification::Candidats(c) => {
-                    match choisir(ctx, document_id, &ind, &d.expediteur, &c).await? {
-                        Some(id) => (Some(id), "claude", Some(false)),
-                        None => (
-                            fournisseurs::creer_si_absent(pool, &ind).await?,
-                            "nouvelle fiche",
-                            None,
-                        ),
-                    }
-                }
-                Identification::Aucun => (
-                    fournisseurs::creer_si_absent(pool, &ind).await?,
-                    "nouvelle fiche",
-                    None,
-                ),
-            };
-            let Some(trouvee) = id else {
-                return Ok(());
-            };
-            let groupe =
-                sqlx::query_scalar!("select groupe_id from fournisseur where id = $1", trouvee)
-                    .fetch_one(pool)
-                    .await?
-                    .unwrap_or(trouvee);
-            if let Some(avec_domaine) = apprendre {
-                fournisseurs::apprendre(pool, groupe, &ind, avec_domaine).await?;
-            }
-            match vers_marque(
-                ctx,
-                document_id,
-                groupe,
-                &texte,
-                d.fournisseur_entite.as_deref(),
-            )
-            .await?
-            {
-                Some((m, par, nouvelle)) => (m, par, nouvelle.then_some(groupe)),
-                None => (trouvee, comment, None),
-            }
+    let (id, comment, nouvelle_marque) = if let Some((g, e)) =
+        fournisseurs::groupe_et_entite(nom_groupe, entite.as_deref())
+    {
+        // Les identifiants lus sont ceux du groupe (U10 facture pour L3C) : appris au groupe.
+        let ind_groupe = Indices {
+            nom: Some(g),
+            ..ind.clone()
         };
+        let verrou = fournisseurs::verrouiller(pool).await?;
+        let (groupe, par_identifiant) = fournisseurs::groupe_lu(pool, &ind_groupe, &e).await?;
+        if par_identifiant {
+            fournisseurs::apprendre(pool, groupe, &ind_groupe, true).await?;
+        } else {
+            fournisseurs::apprendre(pool, groupe, &ind_groupe.sans_identifiants(), false).await?;
+        }
+        let (marque, nouvelle) = fournisseurs::marque_lue(pool, groupe, &e).await?;
+        verrou.commit().await?;
+        (marque, "groupe et entité lus", nouvelle.then_some(groupe))
+    } else {
+        // (fiche, comment, avec le domaine) ; les identifiants appris vont au groupe.
+        let (id, comment, apprendre) = match fournisseurs::identifier(pool, &ind).await? {
+            Identification::Trouve { id, par } => (Some(id), par, Some(par == "identifiant")),
+            Identification::Candidats(c) => {
+                match choisir(ctx, document_id, &ind, &d.expediteur, &c).await? {
+                    Avis::Choisi(id) => (Some(id), "claude", Some(false)),
+                    // Claude n'a pas pu répondre : pas de fiche créée au hasard (ce serait
+                    // un doublon d'une des candidates), la pièce attend son fournisseur
+                    // et la question est reposée plus tard (`reprendre_en_attente`).
+                    Avis::Indisponible if d.essais < ESSAIS_SANS_CLAUDE => {
+                        mettre_en_attente(pool, document_id, d.essais + 1).await?;
+                        return Ok(());
+                    }
+                    Avis::Aucun | Avis::Indisponible => (
+                        fournisseurs::creer_si_absent(pool, &ind).await?,
+                        "nouvelle fiche",
+                        None,
+                    ),
+                }
+            }
+            Identification::Aucun => (
+                fournisseurs::creer_si_absent(pool, &ind).await?,
+                "nouvelle fiche",
+                None,
+            ),
+        };
+        let Some(trouvee) = id else {
+            return Ok(());
+        };
+        let groupe =
+            sqlx::query_scalar!("select groupe_id from fournisseur where id = $1", trouvee)
+                .fetch_one(pool)
+                .await?
+                .unwrap_or(trouvee);
+        // SIRET, TVA et domaine ne s'apprennent que d'un rattachement par identifiant ;
+        // sinon ils viendront de la validation de la pièce par un humain.
+        match apprendre {
+            Some(true) => fournisseurs::apprendre(pool, groupe, &ind, true).await?,
+            Some(false) => {
+                fournisseurs::apprendre(pool, groupe, &ind.sans_identifiants(), false).await?
+            }
+            None => {}
+        }
+        match vers_marque(
+            ctx,
+            document_id,
+            groupe,
+            &texte,
+            d.fournisseur_entite.as_deref(),
+        )
+        .await?
+        {
+            Some((m, par, nouvelle)) => (m, par, nouvelle.then_some(groupe)),
+            None => (trouvee, comment, None),
+        }
+    };
     let defaut = sqlx::query_scalar!(
         "select societe_defaut_id from fournisseur where id = $1",
         id
@@ -487,8 +604,8 @@ pub async fn rattacher(ctx: &Contexte, document_id: i64) -> anyhow::Result<()> {
     let maj = sqlx::query!(
         "update document set fournisseur_id = $2,
             societe_id = case when $3 then $4 else societe_id end,
-            confiance = case when $3 then confiance || '{\"societe\": 0.9, \"societe_par_regle\": true}'::jsonb
-                             else confiance end
+            confiance = (case when $3 then confiance || '{\"societe\": 0.9, \"societe_par_regle\": true}'::jsonb
+                              else confiance end) - 'fournisseur_en_attente'
          where id = $1",
         document_id,
         id,

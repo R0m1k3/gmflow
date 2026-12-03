@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select id from document\n         where etat = 'lu' and fournisseur_id is null and confiance ? 'fournisseur_en_attente'\n         order by id limit 20",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "document",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9aeb8b11cbc5a999f96cb46236e0cd2ce874e46032d51dde3bdf3bf8e8b71a75"
+}

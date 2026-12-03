@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select l.id, l.document_id, l.reference, l.designation, l.quantite, l.unite,\n                  l.prix_unitaire_ht as prix, l.montant_ht as montant, l.colis, l.pcb,\n                  l.remise_taux as remise\n           from ligne_document l join document d on d.id = l.document_id\n           where d.etat = 'lu' and d.type in ('facture', 'avoir', 'bl')\n             and d.verifie_le is null\n             and coalesce(d.statut_depot, 'a_verifier') in ('a_verifier', 'pret', 'doublon')\n             and (l.quantite <> trunc(l.quantite) or l.quantite = l.montant_ht\n                  or l.colis <> trunc(l.colis) or l.pcb <> trunc(l.pcb)\n                  or l.colis * l.pcb <> l.quantite)\n           order by l.document_id, l.rang",
+  "query": "select l.id, l.document_id, l.reference, l.designation, l.quantite, l.unite,\n                  l.prix_unitaire_ht as prix, l.montant_ht as montant, l.colis, l.pcb,\n                  l.remise_taux as remise\n           from ligne_document l join document d on d.id = l.document_id\n           where d.etat = 'lu' and d.type in ('facture', 'avoir', 'bl')\n             and d.verifie_le is null\n             and coalesce(d.statut_depot, 'a_verifier') in ('a_verifier', 'pret', 'doublon')\n             and l.corrigee_le is null\n             and (l.quantite <> trunc(l.quantite) or l.quantite = l.montant_ht\n                  or l.colis <> trunc(l.colis) or l.pcb <> trunc(l.pcb)\n                  or l.colis * l.pcb <> l.quantite)\n           order by l.document_id, l.rang",
   "describe": {
     "columns": [
       {
@@ -142,5 +142,5 @@
       true
     ]
   },
-  "hash": "d78e03356bc09890ddc38282fad266b3d54763857d6def80a54148e358f5b3e5"
+  "hash": "0f700013145c323cf57b2c492b0f288482d1ef80b42d33c75abcf8b0efdad338"
 }

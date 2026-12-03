@@ -67,10 +67,14 @@ pub fn montant_a_lier(
 }
 
 /// Le texte cite-t-il ce numéro, comme mot entier (les séparateurs `-/._` à l'intérieur d'un
-/// mot sont ignorés) ? Les numéros de moins de 4 caractères ne comptent pas.
+/// mot sont ignorés) ? Ne comptent pas : un numéro de moins de 4 caractères, un numéro sans
+/// chiffre (« AVOIR ») et un numéro tout en chiffres de moins de 5 chiffres (une année comme
+/// « 2026 » se trouve dans n'importe quel BL).
 pub fn cite(texte: &str, numero: &str) -> bool {
     let n = normaliser(numero);
-    if n.chars().count() < 4 {
+    let longueur = n.chars().count();
+    let chiffres = n.chars().filter(char::is_ascii_digit).count();
+    if longueur < 4 || chiffres == 0 || (chiffres == longueur && longueur < 5) {
         return false;
     }
     let mut mot = String::new();

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update document set confiance = coalesce(confiance, '{}'::jsonb)\n            || jsonb_build_object('fournisseur_en_attente', $2::bigint)\n         where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "416253bc364e6935018f7ab09b6c420e925d6a7f0dbd9f67b75ee9ef9f14601a"
+}

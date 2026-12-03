@@ -40,6 +40,24 @@ impl FauxClaude {
         Self { dossier }
     }
 
+    /// L'identification du fournisseur échoue (Claude en panne) ; la lecture répond.
+    fn identification_en_panne(extraction: &Value) -> Self {
+        let f = Self::new(extraction, &json!({}));
+        let rep = json!({ "type": "result", "is_error": false, "result": "", "structured_output": extraction })
+            .to_string();
+        let script = format!(
+            "#!/bin/sh\nfor a in \"$@\"; do case \"$a\" in *'rapproches le fournisseur'*) echo panne >&2\nexit 1;; esac; done\ncat <<'FIN'\n{rep}\nFIN\n"
+        );
+        std::fs::write(f.dossier.0.join("claude"), script).unwrap();
+        f
+    }
+
+    /// Claude répond de nouveau à l'identification.
+    fn reparer(&self, extraction: &Value, identification: &Value) {
+        let neuf = Self::new(extraction, identification);
+        std::fs::copy(neuf.dossier.0.join("claude"), self.dossier.0.join("claude")).unwrap();
+    }
+
     fn bin(&self) -> String {
         self.dossier.0.join("claude").display().to_string()
     }
@@ -371,6 +389,128 @@ async fn claude_departage_les_fiches_proches_et_structure_par_defaut() {
         codes(&d)
     );
     assert_eq!(d.statut_depot.as_deref(), Some("a_verifier"));
+    w.arreter();
+    m.b.fermer().await;
+}
+
+/// Claude ne répond pas quand il faut départager deux fiches : aucune fiche n'est créée, la
+/// pièce attend son fournisseur, puis elle est rattachée quand Claude répond de nouveau.
+#[tokio::test]
+async fn claude_en_panne_la_piece_attend_son_fournisseur() {
+    let extraction = json!({
+        "type": "facture", "societe_id": null,
+        "fournisseur": { "nom": "METRO", "siret": null, "tva": null },
+        "numero": "M-10", "date": null, "numero_commande": null,
+        "montant_ht": 10.0, "montant_tva": 2.0, "montant_ttc": 12.0,
+        "confiance": { "type": 0.95, "societe": 0.2, "fournisseur": 0.9, "numero": 1, "date": 0, "montants": 0.9 }
+    });
+    let faux = FauxClaude::identification_en_panne(&extraction);
+    let m = monde(Some(faux)).await;
+    let b = &m.b;
+    let a = societe(b, "Magasin Frouard", SIRET_A, false).await;
+    let cc = fournisseur(b, "Metro Cash & Carry", None, "valide").await;
+    fournisseur(b, "Metro Libre Service", None, "valide").await;
+    let pdf = fixtures::pdf_texte(&[
+        "FACTURE M-10 METRO",
+        "Total HT 10,00 EUR TVA 2,00 EUR Total TTC 12,00 EUR",
+        "Conditions de paiement : 30 jours fin de mois, pénalités de retard au taux légal",
+    ]);
+    let m1 = mail(
+        b,
+        a,
+        &fixtures::eml(
+            "panne1@test",
+            "Votre facture",
+            &[("M-10.pdf", "application/pdf", &pdf)],
+            false,
+        ),
+    )
+    .await;
+    let w = WorkersTest::demarrer(b.ctx.clone());
+    lire_tout(b, &[m1]).await;
+    let d = doc(b, m1).await;
+    assert_eq!(d.fournisseur_id, None, "pas de fiche prise au hasard");
+    assert_eq!(b.compter("select count(*) from fournisseur").await, 2);
+    assert_eq!(
+        b.compter("select count(*) from document where confiance ? 'fournisseur_en_attente'")
+            .await,
+        1
+    );
+    assert_eq!(
+        b.compter("select count(*) from journal where action = 'fournisseur_en_attente'")
+            .await,
+        1
+    );
+    // Claude répond de nouveau : la question est reposée, la pièce va à la bonne fiche.
+    m._faux
+        .as_ref()
+        .unwrap()
+        .reparer(&extraction, &json!({ "fournisseur_id": cc }));
+    assert_eq!(
+        gmflow_worker::fournisseur::reprendre_en_attente(&b.ctx)
+            .await
+            .unwrap(),
+        1
+    );
+    let d = doc(b, m1).await;
+    assert_eq!(d.fournisseur_id, Some(cc));
+    assert_eq!(b.compter("select count(*) from fournisseur").await, 2);
+    assert_eq!(
+        b.compter("select count(*) from document where confiance ? 'fournisseur_en_attente'")
+            .await,
+        0
+    );
+    w.arreter();
+    m.b.fermer().await;
+}
+
+/// Une fiche trouvée par son nom n'apprend pas le SIRET lu sur la pièce (une erreur de nom
+/// deviendrait un « identifiant sûr ») ; la validation de la pièce par un humain l'apprend.
+#[tokio::test]
+async fn siret_appris_a_la_validation_pas_au_rattachement_par_le_nom() {
+    let m = monde(None).await;
+    let b = &m.b;
+    let a = societe(b, "Magasin Frouard", SIRET_A, false).await;
+    let f = fournisseur(b, "Grossiste Durand & Fils", None, "valide").await;
+    let pdf = facture_electronique("FA-41");
+    let m1 = mail(
+        b,
+        a,
+        &fixtures::eml(
+            "siret1@test",
+            "Facture FA-41",
+            &[("FA-41.pdf", "application/pdf", &pdf)],
+            false,
+        ),
+    )
+    .await;
+    let w = WorkersTest::demarrer(b.ctx.clone());
+    lire_tout(b, &[m1]).await;
+    let d = doc(b, m1).await;
+    assert_eq!(d.fournisseur_id, Some(f), "trouvée par son nom");
+    let siret = |b: &Banc| {
+        let pool = b.pool().clone();
+        async move {
+            sqlx::query_as::<_, (Option<String>, Option<String>)>(
+                "select siret, tva from fournisseur where id = $1",
+            )
+            .bind(f)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    assert_eq!(siret(b).await, (None, None));
+    gmflow_core::fournisseurs::apprendre_de_la_piece_validee(b.pool(), d.id)
+        .await
+        .unwrap();
+    assert_eq!(
+        siret(b).await,
+        (
+            Some(SIRET_FOURNISSEUR.to_string()),
+            Some(TVA_FOURNISSEUR.to_string())
+        )
+    );
     w.arreter();
     m.b.fermer().await;
 }

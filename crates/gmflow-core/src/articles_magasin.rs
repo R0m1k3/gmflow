@@ -90,15 +90,28 @@ impl Source for Http {
         let url = reqwest::Url::parse_with_params(&format!("{}{chemin}", self.base), params)
             .map_err(|e| e.to_string())?;
         // 600 requêtes par minute au plus : sur un gros BL, on attend que le quota revienne.
+        // Coupure passagère (réseau, 502 à 504) : deux nouveaux essais rapprochés.
         for essai in 0..3 {
             match obtenir(url.as_str(), self.jeton.as_deref()).await {
                 Err(m) if m.contains("HTTP 429") && essai < 2 => {
                     tokio::time::sleep(Duration::from_secs(30)).await
                 }
+                Err(m) if passagere(&m) && essai < 2 => {
+                    tokio::time::sleep(Duration::from_secs(2)).await
+                }
                 r => return r,
             }
         }
         unreachable!()
+    }
+}
+
+/// Erreur qui a des chances de passer au nouvel essai : tout sauf un refus net du serveur
+/// (4xx : clé refusée, route inconnue).
+fn passagere(message: &str) -> bool {
+    match message.split_once("HTTP ") {
+        Some((_, code)) => code.starts_with('5'),
+        None => true,
     }
 }
 
@@ -405,6 +418,9 @@ pub async fn demander(pool: &PgPool, document_id: i64) -> anyhow::Result<()> {
     file::pousser_envoi(pool, file::TacheEnvoi::VerifierArticlesBl { document_id }).await
 }
 
+/// Échecs de suite au-delà desquels la recherche s'arrête (serveur du magasin injoignable).
+const ECHECS_DE_SUITE: usize = 3;
+
 /// Cherche chaque ligne du BL et note le résultat (ligne par ligne, puis sur le document).
 pub async fn verifier_document<S: Source>(
     pool: &PgPool,
@@ -421,11 +437,20 @@ pub async fn verifier_document<S: Source>(
     .await?;
     let mut cache = HashMap::new();
     let mut resultats = Vec::with_capacity(lignes.len());
+    // Une ligne en échec n'arrête pas les autres : ce qui est trouvé est gardé, la ligne en
+    // échec garde sa valeur d'avant. Trois échecs de suite : le serveur ne répond plus, on
+    // s'arrête là (les lignes restantes seront cherchées à la relance).
     let mut erreur = None;
+    let mut echecs = 0usize;
+    let mut de_suite = 0usize;
     for l in &lignes {
         // Pas un lot : rien à prendre au magasin, tout vient du BL.
         if !semble_lot(l.designation.as_deref()) {
             resultats.push((l.id, None));
+            continue;
+        }
+        if de_suite >= ECHECS_DE_SUITE {
+            echecs += 1;
             continue;
         }
         let r = Recherche {
@@ -433,25 +458,34 @@ pub async fn verifier_document<S: Source>(
             reference: l.reference.clone(),
         };
         match chercher(s, &r, &codes, &mut cache).await {
-            Ok(a) => resultats.push((l.id, a)),
+            Ok(a) => {
+                resultats.push((l.id, a));
+                de_suite = 0;
+            }
             Err(m) => {
-                erreur = Some(m);
-                break;
+                erreur.get_or_insert(m);
+                echecs += 1;
+                de_suite += 1;
             }
         }
     }
-    let mut tx = pool.begin().await?;
-    if erreur.is_none() {
-        for (id, a) in &resultats {
-            let v = a.as_ref().map(serde_json::to_value).transpose()?;
-            sqlx::query!(
-                "update ligne_document set magasin = $2 where id = $1",
-                id,
-                v
-            )
-            .execute(&mut *tx)
-            .await?;
+    let erreur = erreur.map(|m| {
+        if echecs > 1 {
+            format!("{echecs} lignes non cherchées : {m}")
+        } else {
+            m
         }
+    });
+    let mut tx = pool.begin().await?;
+    for (id, a) in &resultats {
+        let v = a.as_ref().map(serde_json::to_value).transpose()?;
+        sqlx::query!(
+            "update ligne_document set magasin = $2 where id = $1",
+            id,
+            v
+        )
+        .execute(&mut *tx)
+        .await?;
     }
     sqlx::query!(
         "update document set magasin_verifie_le = now(), magasin_erreur = $2 where id = $1",

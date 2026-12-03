@@ -173,6 +173,16 @@ pub struct Indices {
 }
 
 impl Indices {
+    /// Les mêmes indices sans SIRET ni TVA : un rattachement par le nom, le domaine ou Claude
+    /// n'apprend pas d'identifiant à la fiche (une erreur deviendrait un « identifiant sûr »).
+    pub fn sans_identifiants(&self) -> Indices {
+        Indices {
+            siret: None,
+            tva: None,
+            ..self.clone()
+        }
+    }
+
     /// SIRET (14 chiffres) ou SIREN (9) dont la clé est juste : un chiffre mal lu sur un scan
     /// ne devient pas l'identifiant d'une fiche.
     fn siret_net(&self) -> Option<String> {
@@ -487,6 +497,30 @@ pub async fn apprendre(
     .execute(pool)
     .await?;
     Ok(())
+}
+
+/// Pièce validée par un humain : le SIRET et le n° de TVA lus dessus sont appris à sa fiche
+/// (au groupe pour une marque) s'ils y manquent. Ceux de nos sociétés sont ignorés.
+pub async fn apprendre_de_la_piece_validee(pool: &PgPool, document_id: i64) -> sqlx::Result<()> {
+    let Some(d) = sqlx::query!(
+        r#"select coalesce(f.groupe_id, f.id) as "fiche!", d.fournisseur_siret, d.fournisseur_tva
+           from document d join fournisseur f on f.id = d.fournisseur_id
+           where d.id = $1 and (d.fournisseur_siret is not null or d.fournisseur_tva is not null)"#,
+        document_id
+    )
+    .fetch_optional(pool)
+    .await?
+    else {
+        return Ok(());
+    };
+    let mut ind = Indices {
+        nom: None,
+        siret: d.fournisseur_siret,
+        tva: d.fournisseur_tva,
+        domaine: None,
+    };
+    ind.sans_identifiants_de(&sirens_societes(pool).await?);
+    apprendre(pool, d.fiche, &ind, false).await
 }
 
 /// Fusionne la fiche `source` dans `cible` : documents rattachés à la cible, domaines et
