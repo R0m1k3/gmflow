@@ -1105,3 +1105,84 @@ async fn bl_recu_en_double_un_seul_garde() {
     assert_eq!(ecartement["avant"]["etat"], "lu");
     b.fermer().await;
 }
+
+/// Tableur lu avant 0.13.1 avec l'écotaxe de la ligne prise par unité (éco plus chère que
+/// l'article) : relu une fois au démarrage. Une ligne qui ne nomme aucun article est effacée.
+#[tokio::test]
+async fn colonnes_mal_prises_relues_et_lignes_sans_article_effacees() {
+    let faux = FauxClaude::new(&facture_ht_seul(), "{}");
+    let b = banc(&faux).await;
+    let a = societe(&b).await;
+    let m = mail(
+        &b,
+        a,
+        &fixtures::eml(
+            "tab-colonnes@test",
+            "Facture",
+            &[("facture.xlsx", "", &facture_sud_trading())],
+            false,
+        ),
+    )
+    .await;
+    let id = lire_le_document(&b, m).await;
+    assert_eq!(
+        lecture::relire_tableurs_colonnes(b.pool()).await.unwrap(),
+        0
+    );
+    let eco = "update ligne_document set deee_ht = prix_unitaire_ht * 5
+               where id = (select min(id) from ligne_document where document_id = $1)";
+    sqlx::query(eco).bind(id).execute(b.pool()).await.unwrap();
+    assert_eq!(
+        lecture::relire_tableurs_colonnes(b.pool()).await.unwrap(),
+        1
+    );
+    assert_eq!(lire_le_document(&b, m).await, id);
+    let aberrantes = "select count(*) from ligne_document where document_id = $1
+                      and prix_unitaire_ht > 0 and deee_ht >= prix_unitaire_ht";
+    let n: i64 = sqlx::query_scalar(aberrantes)
+        .bind(id)
+        .fetch_one(b.pool())
+        .await
+        .unwrap();
+    assert_eq!(n, 0);
+    // Une seule relecture.
+    sqlx::query(eco).bind(id).execute(b.pool()).await.unwrap();
+    assert_eq!(
+        lecture::relire_tableurs_colonnes(b.pool()).await.unwrap(),
+        0
+    );
+
+    let compte = "select count(*) from ligne_document where document_id = $1";
+    let avant: i64 = sqlx::query_scalar(compte)
+        .bind(id)
+        .fetch_one(b.pool())
+        .await
+        .unwrap();
+    sqlx::query(
+        "insert into ligne_document (document_id, rang, quantite, montant_ht)
+         values ($1, 999, 374, 702.25)",
+    )
+    .bind(id)
+    .execute(b.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        lecture::effacer_lignes_sans_article(b.pool())
+            .await
+            .unwrap(),
+        1
+    );
+    let apres: i64 = sqlx::query_scalar(compte)
+        .bind(id)
+        .fetch_one(b.pool())
+        .await
+        .unwrap();
+    assert_eq!(apres, avant);
+    assert_eq!(
+        lecture::effacer_lignes_sans_article(b.pool())
+            .await
+            .unwrap(),
+        0
+    );
+    b.fermer().await;
+}

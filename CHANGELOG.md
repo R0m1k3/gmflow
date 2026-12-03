@@ -2,6 +2,20 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.13.1 — 3 décembre 2026
+
+Corrections trouvées sur les vraies pièces après la 0.13.0 :
+
+- Détail Excel de CMP : la colonne « Poids Colis » (en kg) n'est plus prise pour le nombre de
+  colis, et « Ecotaxe unitaire » passe avant « Ecotaxe » (montant de la ligne) : l'écotaxe
+  d'un article est de nouveau 0,02 € et non 0,48 €. Les tableurs déjà lus avec une colonne
+  mal prise (écotaxe plus chère que l'article, ou « Code douanier » pris pour la référence de
+  plusieurs articles) sont relus une fois au démarrage, s'ils ne sont ni validés ni partis.
+- Facture Pyramid : le récapitulatif douanier de la dernière page n'ajoute plus deux lignes
+  sans article (702,25 € et 36,48 €) qui faussaient la somme des lignes. Une ligne qui ne
+  nomme aucun article (ni référence, ni désignation, ni gencod) n'est plus gardée ; celles
+  déjà lues sont effacées au démarrage.
+
 ## 0.13.0 — 3 décembre 2026
 
 - Notes internes : une case « Signaler un problème sur cette pièce (lecture, fournisseur, lien,
