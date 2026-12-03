@@ -252,6 +252,9 @@ pub(crate) fn message(plages: &[Plage]) -> String {
 /// totaux. Au démarrage du worker, chaque fichier découpé dont aucune partie n'est validée, ni
 /// contrôlée, ni partie est revu une fois (journal `revue_decoupage`) : si le code y voit
 /// maintenant une seule pièce, les parties sont supprimées et le fichier entier est relu.
+/// Une partie écartée comme doublon ne compte pas comme contrôlée : c'est la suite de la même
+/// facture, prise pour un doublon de la première partie. Passe 2 (0.13.0, numéro collé devant
+/// « FACTURE N° », U10) : les fichiers déjà revus le sont une seconde fois.
 /// Rend le nombre de fichiers remis en un seul morceau.
 pub async fn revoir_decoupages(ctx: &Contexte) -> anyhow::Result<usize> {
     let pool = &ctx.pool;
@@ -265,10 +268,13 @@ pub async fn revoir_decoupages(ctx: &Contexte) -> anyhow::Result<usize> {
              and not exists (
                  select 1 from piece_jointe q join document dq on dq.piece_jointe_id = q.id
                  where q.source_id = p.id
-                   and (dq.valide_le is not null or dq.verifie_le is not null
+                   and (dq.valide_le is not null
+                        or (dq.verifie_le is not null
+                            and coalesce(dq.ecartement->>'motif', '') <> 'doublon')
                         or exists (select 1 from envoi_depot e where e.document_id = dq.id)))
              and not exists (select 1 from journal j where j.action = 'revue_decoupage'
-                             and j.objet_type = 'document' and j.objet_id = d.id::text)
+                             and j.objet_type = 'document' and j.objet_id = d.id::text
+                             and j.details->>'passe' = '2')
            order by d.id"#
     )
     .fetch_all(pool)
@@ -316,7 +322,7 @@ pub async fn revoir_decoupages(ctx: &Contexte) -> anyhow::Result<usize> {
             "revue_decoupage",
             "document",
             Some(o.id.to_string()),
-            serde_json::json!({ "une_seule_piece": une }),
+            serde_json::json!({ "une_seule_piece": une, "passe": "2" }),
         )
         .await?;
     }

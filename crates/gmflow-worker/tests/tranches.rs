@@ -295,6 +295,49 @@ async fn tranche_toujours_en_echec_lecture_incomplete_avec_les_pages() {
     b.fermer().await;
 }
 
+/// Facture longue lue avant 0.12.1 sans aucun total (totaux avant des pages de CGV) : relue
+/// une seule fois au démarrage ; une facture déjà contrôlée n'est pas touchée.
+#[tokio::test]
+async fn facture_lue_sans_total_relue_une_fois() {
+    let (pdf, _, ht) = bl(400, 30);
+    let faux = FauxTranches::new(&entete(ht, 400));
+    faux.echec("4 *\n");
+    let b = banc(&faux).await;
+    let id = deposer_et_lire(&b, &pdf).await;
+    let maj = |sql: &'static str| {
+        let pool = b.pool().clone();
+        async move { sqlx::query(sql).bind(id).execute(&pool).await.unwrap() }
+    };
+    maj(
+        "update document set type = 'facture', montant_ht = null, montant_ttc = null,
+                verifie_le = now() where id = $1",
+    )
+    .await;
+    assert_eq!(
+        gmflow_worker::lecture::relire_totaux_manques(b.pool())
+            .await
+            .unwrap(),
+        0
+    );
+    maj("update document set verifie_le = null where id = $1").await;
+    assert_eq!(
+        gmflow_worker::lecture::relire_totaux_manques(b.pool())
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(doc(&b, id).await.etat, "a_lire");
+    // Relue une seule fois, même si elle reste sans total.
+    maj("update document set etat = 'lu' where id = $1").await;
+    assert_eq!(
+        gmflow_worker::lecture::relire_totaux_manques(b.pool())
+            .await
+            .unwrap(),
+        0
+    );
+    b.fermer().await;
+}
+
 #[tokio::test]
 async fn somme_des_lignes_fausse_lecture_incomplete() {
     let (pdf, _, ht) = bl(400, 30);

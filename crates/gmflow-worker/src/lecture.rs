@@ -516,12 +516,59 @@ pub async fn relire_tableurs_sans_quantite(pool: &PgPool) -> anyhow::Result<usiz
     Ok(ids.len())
 }
 
+/// Factures longues lues par parties avant 0.12.1 sans aucun total : l'appel d'en-tête lisait
+/// les deux dernières pages, des conditions générales de vente, et pas la page des totaux
+/// (U10 FH1261102677 : totaux page 4 sur 8). Ces pièces, pas encore contrôlées et sans ligne
+/// corrigée à la main, sont relues une fois. Rend leur nombre.
+pub async fn relire_totaux_manques(pool: &PgPool) -> anyhow::Result<usize> {
+    let ids: Vec<i64> = sqlx::query_scalar(
+        "select d.id from document d
+         where d.etat = 'lu' and d.type in ('facture', 'avoir')
+           and d.montant_ht is null and d.montant_ttc is null
+           and jsonb_array_length(coalesce(d.confiance->'tranches'->'pages_non_lues', '[]')) > 0
+           and d.verifie_le is null
+           and coalesce(d.statut_depot, 'a_verifier') in ('a_verifier', 'pret', 'doublon')
+           and not exists (select 1 from ligne_document l
+                           where l.document_id = d.id and l.corrigee_le is not null)
+           and not exists (select 1 from journal j where j.action = 'relecture_totaux_manques'
+                           and j.objet_type = 'document' and j.objet_id = d.id::text)
+         order by d.id",
+    )
+    .fetch_all(pool)
+    .await?;
+    for id in &ids {
+        sqlx::query(
+            "update document set etat = 'a_lire', planifie_le = now(), message = null
+             where id = $1 and etat = 'lu'",
+        )
+        .bind(id)
+        .execute(pool)
+        .await?;
+        file::pousser_lecture(pool, *id, true).await?;
+        journal::ecrire(
+            pool,
+            None,
+            "relecture_totaux_manques",
+            "document",
+            Some(id.to_string()),
+            json!({ "motif": "totaux après des pages de conditions de vente (0.13.0)" }),
+        )
+        .await?;
+    }
+    Ok(ids.len())
+}
+
+/// Motif de la passe en cours : un détail déjà relu par une passe précédente (0.12.1) l'est
+/// encore une fois (0.13.0 : colonnes « TaxeEcoMob », « TaxeDEEE » de STOF).
+const MOTIF_RELECTURE_DETAIL: &str = "lignes du détail Excel qui ne font pas le HT (0.13.0)";
+
 /// Factures dont les lignes viennent d'un détail Excel et ne font pas le HT (détail lu avant
-/// que les colonnes d'éco-participation soient reconnues : facture STOF) : le détail est relu
-/// une fois, ses lignes repassent dans la facture. Rend le nombre de détails relus.
+/// que les colonnes d'éco-participation soient reconnues : facture STOF) : ses détails (csv et
+/// xlsx : celui qui est recopié est choisi après) sont relus une fois, leurs lignes repassent
+/// dans la facture. Rend le nombre de détails relus.
 pub async fn relire_details_incomplets(pool: &PgPool) -> anyhow::Result<usize> {
     let ids: Vec<i64> = sqlx::query_scalar(
-        "select distinct on (x.detail_de) x.id
+        "select x.id
          from document x join document f on f.id = x.detail_de
          where x.voie = 'tableur' and f.etat = 'lu' and f.verifie_le is null
            and coalesce(f.statut_depot, '') not in ('en_envoi', 'depose')
@@ -529,9 +576,11 @@ pub async fn relire_details_incomplets(pool: &PgPool) -> anyhow::Result<usize> {
            and not exists (select 1 from ligne_document l
                            where l.document_id = f.id and l.corrigee_le is not null)
            and not exists (select 1 from journal j where j.action = 'relecture_detail'
-                           and j.objet_type = 'document' and j.objet_id = x.id::text)
-         order by x.detail_de, x.id desc",
+                           and j.objet_type = 'document' and j.objet_id = x.id::text
+                           and j.details->>'motif' = $1)
+         order by x.id",
     )
+    .bind(MOTIF_RELECTURE_DETAIL)
     .fetch_all(pool)
     .await?;
     for id in &ids {
@@ -549,7 +598,7 @@ pub async fn relire_details_incomplets(pool: &PgPool) -> anyhow::Result<usize> {
             "relecture_detail",
             "document",
             Some(id.to_string()),
-            json!({ "motif": "lignes du détail Excel qui ne font pas le HT (0.12.1)" }),
+            json!({ "motif": MOTIF_RELECTURE_DETAIL }),
         )
         .await?;
     }

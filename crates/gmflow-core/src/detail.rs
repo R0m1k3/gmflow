@@ -172,6 +172,7 @@ async fn recopier_lignes(pool: &PgPool, facture: i64) -> anyhow::Result<bool> {
         )
         .execute(&mut *tx)
         .await?;
+        eco_a_l_unite(&mut tx, facture).await?;
     }
     sqlx::query!(
         "update document set lignes_lues = lignes_lues or $3,
@@ -186,6 +187,49 @@ async fn recopier_lignes(pool: &PgPool, facture: i64) -> anyhow::Result<bool> {
     .await?;
     tx.commit().await?;
     Ok(true)
+}
+
+/// Éco-participations du détail données pour la ligne entière (STOF : « TaxeEcoMob » = 1,20
+/// pour 4 coussins à 0,30) : si la somme des lignes plus ces montants fait le HT de la facture
+/// et que, prises par unité, elles ne le font pas, elles sont ramenées à l'unité (÷ quantité),
+/// comme partout ailleurs (contrôle de la somme, trame Phénix). Trace `eco_par_ligne`.
+async fn eco_a_l_unite(c: &mut sqlx::PgConnection, facture: i64) -> sqlx::Result<u64> {
+    let r = sqlx::query(
+        r#"with s as (
+               select coalesce(sum(coalesce(montant_ht, quantite * prix_unitaire_ht)), 0) as m,
+                      coalesce(sum(coalesce(deee_ht, 0) + coalesce(ecomob_ht, 0)), 0) as e_ligne,
+                      coalesce(sum((coalesce(deee_ht, 0) + coalesce(ecomob_ht, 0))
+                                   * coalesce(quantite, 0)), 0) as e_unite
+               from ligne_document where document_id = $1),
+           h as (
+               select montant_ht as b, montant_ht - coalesce(annexes_ht, 0) as a
+               from document where id = $1 and montant_ht is not null)
+           update ligne_document l
+              set deee_ht = round(l.deee_ht / l.quantite, 4),
+                  ecomob_ht = round(l.ecomob_ht / l.quantite, 4),
+                  ajustements = l.ajustements
+                      || case when coalesce(l.deee_ht, 0) <> 0 then jsonb_build_array(
+                             jsonb_build_object('regle', $2::text, 'champ', 'deee_ht',
+                                 'avant', trim_scale(l.deee_ht)::text,
+                                 'apres', trim_scale(round(l.deee_ht / l.quantite, 4))::text))
+                         else '[]'::jsonb end
+                      || case when coalesce(l.ecomob_ht, 0) <> 0 then jsonb_build_array(
+                             jsonb_build_object('regle', $2::text, 'champ', 'ecomob_ht',
+                                 'avant', trim_scale(l.ecomob_ht)::text,
+                                 'apres', trim_scale(round(l.ecomob_ht / l.quantite, 4))::text))
+                         else '[]'::jsonb end
+             from s, h
+            where l.document_id = $1 and l.quantite > 0
+              and coalesce(l.deee_ht, 0) + coalesce(l.ecomob_ht, 0) <> 0
+              and s.e_ligne > 0 and s.e_ligne <> s.e_unite
+              and least(abs(s.m + s.e_ligne - h.a), abs(s.m + s.e_ligne - h.b)) <= 0.05
+              and least(abs(s.m + s.e_unite - h.a), abs(s.m + s.e_unite - h.b)) > 0.05"#,
+    )
+    .bind(facture)
+    .bind(crate::lecture::extraction::regle::ECO_PAR_LIGNE)
+    .execute(c)
+    .await?;
+    Ok(r.rows_affected())
 }
 
 /// Facture PDF d'un fournisseur « PDF puis détail Excel » dont le détail n'est pas encore

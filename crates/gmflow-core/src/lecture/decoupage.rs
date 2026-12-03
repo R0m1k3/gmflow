@@ -57,6 +57,16 @@ static CLE_NUMERO_PUIS_TYPE: LazyLock<Regex> = LazyLock::new(|| {
     .expect("expression valide")
 });
 
+/// Numéro collé devant son intitulé, en fin de ligne : « FH1261102676FACTURE N° » (U10 : le
+/// texte du PDF sort l'en-tête à l'envers). Collé seulement, pour ne pas prendre le code client
+/// qui précède un « Facture n° » dont le numéro est à la ligne suivante.
+static CLE_NUMERO_COLLE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?im)\b([A-Z0-9][A-Z0-9/_.\-]{3,24}?)(facture|avoir)\s*(?:n\s?[°ºo]\.?|num[ée]ro|no\.?)\s*:?\s*$",
+    )
+    .expect("expression valide")
+});
+
 static DATE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^\d{1,4}[/.\-]\d{1,2}[/.\-]\d{1,4}$").expect("expression valide")
 });
@@ -81,15 +91,19 @@ fn genre(mot: &str) -> &'static str {
 /// avec au moins un chiffre, et leur position dans le texte.
 fn cles_page(texte: &str) -> Vec<(usize, Cle)> {
     let mut trouvees: Vec<(usize, Cle)> = Vec::new();
-    for re in [&*CLE_TYPE_PUIS_NUMERO, &*CLE_NUMERO_PUIS_TYPE] {
+    for (re, i_type, i_numero) in [
+        (&*CLE_TYPE_PUIS_NUMERO, 1, 2),
+        (&*CLE_NUMERO_PUIS_TYPE, 1, 2),
+        (&*CLE_NUMERO_COLLE, 2, 1),
+    ] {
         for c in re.captures_iter(texte) {
-            let numero = c[2].trim_end_matches(['.', '-', '/']).to_uppercase();
+            let numero = c[i_numero].trim_end_matches(['.', '-', '/']).to_uppercase();
             if numero.chars().any(|c| c.is_ascii_digit()) && !DATE.is_match(&numero) {
                 let pos = c.get(0).map_or(0, |m| m.start());
                 trouvees.push((
                     pos,
                     Cle {
-                        genre: genre(&c[1]),
+                        genre: genre(&c[i_type]),
                         numero,
                     },
                 ));
@@ -481,6 +495,28 @@ mod tests {
             })
             .collect();
         assert_eq!(analyser(&v), Verdict::Une);
+        // Texte réel du PDF U10 (FH1261102676, 10 pages) : l'en-tête sort à l'envers, numéro
+        // collé devant « FACTURE N° » ; coupé en deux pièces « BL » avant 0.13.0.
+        let v: Vec<String> = (1..=10)
+            .map(|i| {
+                let bl = match i {
+                    1 => "BL N° : 0427694 FOIR'FOUILLE (FROUARD)",
+                    4 => "BL N° : 0427695 FOIR'FOUILLE (FROUARD)",
+                    _ => "",
+                };
+                format!(" FH1261102676FACTURE N°\n{bl}\nArticle 2,50 3,00 7,50")
+            })
+            .collect();
+        assert_eq!(analyser(&v), Verdict::Une);
+        assert_eq!(
+            cle_page(" FH1261102676FACTURE N°\nBL N° : 0427694"),
+            Some(Cle {
+                genre: "facture",
+                numero: "FH1261102676".into()
+            })
+        );
+        // Un code client suivi d'un « Facture n° » sans numéro (à la ligne) n'est pas un numéro.
+        assert_eq!(cle_page("Client 12345 Facture n°\n"), None);
         // Pagination seule (« 3/9 ») et BL qui changent : une seule pièce.
         let v: Vec<String> = (1..=9)
             .map(|i| format!("{i}/9 du 30/11/2026\nBL n° {}", 100 + i))

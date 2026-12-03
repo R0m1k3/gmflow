@@ -362,6 +362,11 @@ pub async fn lancer(config: Config) -> anyhow::Result<()> {
         Ok(n) => tracing::info!(pieces = n, "pièces au texte à caractère nul : relues"),
         Err(e) => tracing::warn!(erreur = %e, "relecture des textes à caractère nul"),
     }
+    match lecture::relire_totaux_manques(&ctx.pool).await {
+        Ok(0) => {}
+        Ok(n) => tracing::info!(pieces = n, "factures longues lues sans total : relues"),
+        Err(e) => tracing::warn!(erreur = %e, "relecture des factures sans total"),
+    }
     match lecture::relire_details_incomplets(&ctx.pool).await {
         Ok(0) => {}
         Ok(n) => tracing::info!(pieces = n, "détails Excel incomplets : relus"),

@@ -305,7 +305,8 @@ async fn doute_demande_a_claude_et_reponse_illisible_pas_de_decoupage() {
 }
 
 /// Facture U10 / Homea : BL cités en tête de bloc, pagination « 2/3 » sans le mot page. Jamais
-/// découpée ; un ancien découpage (avant 0.9.1) est défait au démarrage et le fichier relu.
+/// découpée ; un ancien découpage (avant 0.9.1) est défait au démarrage et le fichier relu, même
+/// si une partie a été écartée comme doublon.
 #[tokio::test]
 async fn facture_paginee_qui_cite_ses_bl_jamais_decoupee() {
     let faux = FauxClaude::new();
@@ -349,17 +350,38 @@ async fn facture_paginee_qui_cite_ses_bl_jamais_decoupee() {
         .fetch_one(b.pool())
         .await
         .unwrap();
+        // La seconde partie a été écartée comme doublon de la première (cas U10 FH1261102676).
         sqlx::query(
-            "insert into document (piece_jointe_id, mail_id, sha256, etat) values ($1, $2, $3, 'lu')",
+            "insert into document (piece_jointe_id, mail_id, sha256, etat, verifie_le, ecartement)
+             values ($1, $2, $3, $4, case when $5 then now() end,
+                     case when $5 then '{\"motif\": \"doublon\"}'::jsonb end)",
         )
         .bind(p)
         .bind(m)
         .bind(vec![k as u8; 32])
+        .bind(if k == 1 { "ignore" } else { "lu" })
+        .bind(k == 1)
         .execute(b.pool())
         .await
         .unwrap();
     }
     assert_eq!(docs(&b, m).await.len(), 3);
+    // Revu par la passe 1 (avant 0.13.0) : la passe 2 le revoit.
+    let o: i64 = sqlx::query_scalar("select id from document where piece_jointe_id = $1")
+        .bind(origine)
+        .fetch_one(b.pool())
+        .await
+        .unwrap();
+    gmflow_core::journal::ecrire(
+        b.pool(),
+        None,
+        "revue_decoupage",
+        "document",
+        Some(o.to_string()),
+        serde_json::json!({ "une_seule_piece": false }),
+    )
+    .await
+    .unwrap();
 
     assert_eq!(
         gmflow_worker::decoupage::revoir_decoupages(&b.ctx)
