@@ -169,12 +169,15 @@ fn tronquer(s: String, n: usize) -> String {
     .replace('\0', "")
 }
 
-/// Avoir : montants toujours positifs (certains fournisseurs les impriment en négatif).
+/// Avoir : montants toujours positifs (certains fournisseurs les impriment en négatif), ses
+/// lignes comprises quand elles sont en négatif (U10 : « -14,00 » pour 5 × 2,80), pour que la
+/// somme des lignes et les éco-participations (toujours positives) redonnent le HT.
 fn avoir_en_positif(lu: &mut Lu) {
     if lu.type_doc.as_deref() == Some("avoir") {
         for m in [&mut lu.ht, &mut lu.tva, &mut lu.ttc] {
             *m = m.map(|m| m.abs());
         }
+        extraction::lignes_d_avoir_en_positif(&mut lu.lignes);
     }
 }
 
@@ -188,6 +191,14 @@ async fn enregistrer(pool: &PgPool, id: i64, mut lu: Lu) -> anyhow::Result<()> {
     // Montants de ligne qui sont en fait le prix unitaire : recalculés sur le HT de la pièce.
     if lu.etat == "lu" && !lu.lignes_tronquees {
         extraction::recaler_montants_lignes(&mut lu.lignes, lu.ht, lu.remise_ht, lu.annexes_ht);
+        // Lignes sans montant imprimé : quantité × prix, si le HT s'en trouve expliqué.
+        extraction::completer_montants_lignes(
+            &mut lu.lignes,
+            lu.ht,
+            lu.remise_ht,
+            lu.remise_taux,
+            lu.annexes_ht,
+        );
     }
     // BL sans totaux imprimés : calculés depuis les lignes, et signalés comme tels. Pas
     // depuis des lignes incomplètes : le total serait faux.
@@ -683,16 +694,20 @@ const MOTIF_COLONNES_TABLEUR: &str = "poids, écotaxe de la ligne, code douanier
 /// Tableurs lus avec une colonne mal prise (avant 0.13.1) : « Code douanier » pris pour la
 /// référence (plusieurs articles de gencods différents sous la même référence), « Ecotaxe »
 /// de la ligne au lieu de « Ecotaxe unitaire » (éco plus chère que l'article), « Poids Colis »
-/// pris pour les colis. Le tableur (ou le détail Excel d'une facture) est relu une fois, si la
-/// pièce n'est ni validée ni partie et n'a pas de ligne corrigée à la main. Rend leur nombre.
+/// pris pour les colis. Le tableur est relu une fois s'il n'est ni validé ni parti, le détail
+/// Excel d'une facture même envoyée (ses lignes seules changent), jamais s'il y a une ligne
+/// corrigée à la main. Rend leur nombre.
 pub async fn relire_tableurs_colonnes(pool: &PgPool) -> anyhow::Result<usize> {
     let ids: Vec<i64> = sqlx::query_scalar(
         "select x.id
          from document x join document f on f.id = coalesce(x.detail_de, x.id)
          where x.voie = 'tableur' and x.type in ('facture', 'avoir', 'bl')
            and (x.etat = 'lu' or (x.detail_de is not null and x.etat = 'ignore'))
-           and f.etat = 'lu' and f.verifie_le is null
-           and coalesce(f.statut_depot, 'a_verifier') in ('a_verifier', 'pret', 'doublon')
+           and f.etat = 'lu'
+           -- Le détail d'une facture déjà envoyée est relu aussi : seules ses lignes changent.
+           and (x.detail_de is not null
+                or (f.verifie_le is null
+                    and coalesce(f.statut_depot, 'a_verifier') in ('a_verifier', 'pret', 'doublon')))
            and not exists (select 1 from ligne_document l
                            where l.document_id = f.id and l.corrigee_le is not null)
            and not exists (select 1 from journal j where j.action = 'relecture_tableur'
@@ -762,6 +777,139 @@ pub async fn effacer_lignes_sans_article(pool: &PgPool) -> anyhow::Result<usize>
         json!({ "regle": "lignes sans article effacées", "lignes": effacees.len(), "documents": docs }),
     )
     .await?;
+    let a_revoir: Vec<i64> = sqlx::query_scalar(
+        "select id from document where id = any($1) and etat = 'lu' and verifie_le is null
+           and coalesce(statut_depot, 'a_verifier') in ('a_verifier', 'pret', 'doublon')",
+    )
+    .bind(&docs)
+    .fetch_all(pool)
+    .await?;
+    for id in &a_revoir {
+        if let Err(e) = gmflow_core::depot::evaluer(pool, *id).await {
+            tracing::warn!(document = id, erreur = ?e, "contrôles avant dépôt impossibles");
+        }
+        gmflow_core::rapprochement::recalculer(pool, *id).await?;
+    }
+    Ok(docs.len())
+}
+
+/// Lignes lues avant 0.13.2, rattrapées au démarrage (jamais une ligne corrigée à la main) :
+/// - référence d'un composant de présentoir précédée d'une flèche (« ---->8621295 ») ;
+/// - avoir aux lignes en négatif : lignes (et totaux) remis en positif ;
+/// - lignes sans montant d'une pièce dont le HT s'explique par quantité × prix
+///   (`rapprochement::completer_montants_lignes`).
+///
+/// Les pièces pas encore validées sont contrôlées et rapprochées de nouveau. Chaque règle est
+/// notée au journal (`rattrapage`). Rend le nombre de pièces changées.
+pub async fn rattraper_lignes(pool: &PgPool) -> anyhow::Result<usize> {
+    let mut docs: Vec<i64> = Vec::new();
+    // Flèches : la référence seule.
+    let fleches: Vec<(i64, i64, String)> = sqlx::query_as(
+        r#"select id, document_id, reference from ligne_document
+           where corrigee_le is null and reference ~ '^\s*[-=][-= ]*>'"#,
+    )
+    .fetch_all(pool)
+    .await?;
+    let mut changees = Vec::new();
+    for (id, doc, r) in &fleches {
+        if let Some(nette) = extraction::reference_sans_fleche(r) {
+            sqlx::query("update ligne_document set reference = $2 where id = $1")
+                .bind(id)
+                .bind(&nette)
+                .execute(pool)
+                .await?;
+            changees.push(*doc);
+        }
+    }
+    if !changees.is_empty() {
+        changees.sort_unstable();
+        changees.dedup();
+        journal::ecrire(
+            pool,
+            None,
+            "rattrapage",
+            "document",
+            None,
+            json!({ "regle": "référence sans flèche", "documents": changees }),
+        )
+        .await?;
+        docs.extend(&changees);
+    }
+    // Avoirs aux lignes en négatif.
+    let avoirs: Vec<i64> = sqlx::query_scalar(
+        "select d.id from document d
+         where d.type = 'avoir' and d.etat = 'lu'
+           and (select sum(l.montant_ht) from ligne_document l where l.document_id = d.id) < 0
+           and not exists (select 1 from ligne_document l
+                           where l.document_id = d.id and l.corrigee_le is not null)",
+    )
+    .fetch_all(pool)
+    .await?;
+    for id in &avoirs {
+        sqlx::query(
+            "update ligne_document set montant_ht = -montant_ht, quantite = abs(quantite),
+                    prix_unitaire_ht = abs(prix_unitaire_ht), colis = abs(colis)
+             where document_id = $1",
+        )
+        .bind(id)
+        .execute(pool)
+        .await?;
+        sqlx::query(
+            "update document set montant_ht = abs(montant_ht), montant_tva = abs(montant_tva),
+                    montant_ttc = abs(montant_ttc)
+             where id = $1",
+        )
+        .bind(id)
+        .execute(pool)
+        .await?;
+    }
+    if !avoirs.is_empty() {
+        journal::ecrire(
+            pool,
+            None,
+            "rattrapage",
+            "document",
+            None,
+            json!({ "regle": "avoir en positif", "documents": avoirs }),
+        )
+        .await?;
+        docs.extend(&avoirs);
+    }
+    // Lignes sans montant.
+    let a_completer: Vec<i64> = sqlx::query_scalar(
+        "select d.id from document d
+         where d.etat in ('lu', 'ignore') and d.montant_ht is not null
+           and exists (select 1 from ligne_document l where l.document_id = d.id
+                       and l.montant_ht is null and l.corrigee_le is null
+                       and l.prix_unitaire_ht is not null
+                       and (l.quantite is not null or (l.colis is not null and l.pcb is not null)))
+         order by d.id",
+    )
+    .fetch_all(pool)
+    .await?;
+    let mut completes = Vec::new();
+    {
+        let mut c = pool.acquire().await?;
+        for id in &a_completer {
+            if gmflow_core::rapprochement::completer_montants_lignes(&mut c, *id).await? > 0 {
+                completes.push(*id);
+            }
+        }
+    }
+    if !completes.is_empty() {
+        journal::ecrire(
+            pool,
+            None,
+            "rattrapage",
+            "document",
+            None,
+            json!({ "regle": "montants de ligne calculés", "documents": completes }),
+        )
+        .await?;
+        docs.extend(&completes);
+    }
+    docs.sort_unstable();
+    docs.dedup();
     let a_revoir: Vec<i64> = sqlx::query_scalar(
         "select id from document where id = any($1) and etat = 'lu' and verifie_le is null
            and coalesce(statut_depot, 'a_verifier') in ('a_verifier', 'pret', 'doublon')",

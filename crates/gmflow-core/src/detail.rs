@@ -173,6 +173,7 @@ async fn recopier_lignes(pool: &PgPool, facture: i64) -> anyhow::Result<bool> {
         .execute(&mut *tx)
         .await?;
         eco_a_l_unite(&mut tx, facture).await?;
+        crate::rapprochement::completer_montants_lignes(&mut tx, facture).await?;
     }
     sqlx::query!(
         "update document set lignes_lues = lignes_lues or $3,

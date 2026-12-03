@@ -395,6 +395,11 @@ pub async fn lancer(config: Config) -> anyhow::Result<()> {
         Ok(n) => tracing::info!(pieces = n, "lignes sans article effacées"),
         Err(e) => tracing::warn!(erreur = %e, "effacement des lignes sans article"),
     }
+    match lecture::rattraper_lignes(&ctx.pool).await {
+        Ok(0) => {}
+        Ok(n) => tracing::info!(pieces = n, "lignes rattrapées (flèches, avoirs, montants)"),
+        Err(e) => tracing::warn!(erreur = %e, "rattrapage des lignes"),
+    }
     match lecture::recaler_quantites_lues(&ctx.pool).await {
         Ok(0) => {}
         Ok(n) => tracing::info!(pieces = n, "quantités lues recalées sur montant ÷ prix"),

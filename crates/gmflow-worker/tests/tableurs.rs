@@ -1186,3 +1186,81 @@ async fn colonnes_mal_prises_relues_et_lignes_sans_article_effacees() {
     );
     b.fermer().await;
 }
+
+/// Rattrapage des lignes (0.13.2) : flèche devant la référence retirée, montant absent
+/// recalculé quand le HT s'explique, avoir aux lignes négatives remis en positif.
+#[tokio::test]
+async fn lignes_rattrapees_au_demarrage() {
+    let faux = FauxClaude::new(&facture_ht_seul(), "{}");
+    let b = banc(&faux).await;
+    let a = societe(&b).await;
+    let m = mail(
+        &b,
+        a,
+        &fixtures::eml(
+            "tab-rattrapage@test",
+            "Facture",
+            &[("facture.xlsx", "", &facture_sud_trading())],
+            false,
+        ),
+    )
+    .await;
+    let id = lire_le_document(&b, m).await;
+    let premiere: i64 =
+        sqlx::query_scalar("select min(id) from ligne_document where document_id = $1")
+            .bind(id)
+            .fetch_one(b.pool())
+            .await
+            .unwrap();
+    let (montant, ht): (Option<Decimal>, Option<Decimal>) = sqlx::query_as(
+        "select l.montant_ht, d.montant_ht from ligne_document l join document d
+         on d.id = l.document_id where l.id = $1",
+    )
+    .bind(premiere)
+    .fetch_one(b.pool())
+    .await
+    .unwrap();
+    assert!(montant.is_some() && ht.is_some());
+    sqlx::query(
+        "update ligne_document set montant_ht = null,
+                reference = '---->' || coalesce(reference, 'X')
+         where id = $1",
+    )
+    .bind(premiere)
+    .execute(b.pool())
+    .await
+    .unwrap();
+    assert!(lecture::rattraper_lignes(b.pool()).await.unwrap() >= 1);
+    let (m2, r): (Option<Decimal>, Option<String>) =
+        sqlx::query_as("select montant_ht, reference from ligne_document where id = $1")
+            .bind(premiere)
+            .fetch_one(b.pool())
+            .await
+            .unwrap();
+    assert_eq!(m2, montant, "montant recalculé : quantité × prix");
+    assert!(!r.unwrap_or_default().contains('>'));
+    // Avoir aux lignes négatives.
+    sqlx::query("update document set type = 'avoir', montant_ht = -montant_ht where id = $1")
+        .bind(id)
+        .execute(b.pool())
+        .await
+        .unwrap();
+    sqlx::query("update ligne_document set montant_ht = -montant_ht where document_id = $1")
+        .bind(id)
+        .execute(b.pool())
+        .await
+        .unwrap();
+    assert!(lecture::rattraper_lignes(b.pool()).await.unwrap() >= 1);
+    let (neg, ht2): (i64, Decimal) = sqlx::query_as(
+        "select (select count(*) from ligne_document where document_id = $1 and montant_ht < 0),
+                montant_ht from document where id = $1",
+    )
+    .bind(id)
+    .fetch_one(b.pool())
+    .await
+    .unwrap();
+    assert_eq!(neg, 0);
+    assert!(ht2 > Decimal::ZERO);
+    assert_eq!(lecture::rattraper_lignes(b.pool()).await.unwrap(), 0);
+    b.fermer().await;
+}
