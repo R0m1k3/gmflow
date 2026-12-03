@@ -2,6 +2,17 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.9.0 — 3 décembre 2026
+
+- Code BO Phénix = identité du fournisseur. Sur une fiche sans code, un code du magasin déjà
+  pris par une autre fiche n'est plus grisé : « Fusionner » (après confirmation) verse la fiche
+  dans celle qui a déjà ce code, avec ses documents ; son nom devient un autre nom de la fiche
+  gardée.
+- Une fiche qui a un code BO Phénix porte toujours le nom du fournisseur sur le serveur du
+  magasin : à l'association du code, à chaque modification de la fiche et à chaque copie des
+  fournisseurs du magasin (toutes les 12 h). L'ancien nom passe dans « Noms sur les documents »,
+  les pièces à ce nom continuent d'aller sur la fiche.
+
 ## 0.8.0 — 3 décembre 2026
 
 - Fournisseurs : une fiche peut avoir d'autres noms (« Noms sur les documents », maintenant

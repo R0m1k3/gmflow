@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update fournisseur set nom = $2, nom_normalise = $3, noms_documents = $4 where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "10066ae52dafeb91f24e86e42a98fa4df7402ff0d72ec26e7d0610aeb2916856"
+}

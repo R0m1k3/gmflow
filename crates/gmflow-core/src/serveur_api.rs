@@ -249,7 +249,74 @@ pub async fn enregistrer(pool: &PgPool, liste: &[FournisseurMagasin]) -> sqlx::R
     )
     .execute(&mut *tx)
     .await?;
-    tx.commit().await
+    tx.commit().await?;
+    reprendre_noms(pool).await?;
+    Ok(())
+}
+
+// ---------- Nom du magasin ----------
+
+/// Le nom d'une fiche qui a un code BO Phénix est celui du serveur du magasin : la fiche le
+/// prend, son ancien nom rejoint ses autres noms (les pièces à ce nom y vont toujours). Rend
+/// vrai si le nom a changé.
+pub async fn reprendre_nom(tx: &mut sqlx::PgConnection, id: i64) -> sqlx::Result<bool> {
+    let Some(f) = sqlx::query!(
+        "select f.nom, f.noms_documents, m.nom as magasin
+         from fournisseur f
+         join fournisseur_magasin m on lower(m.code) = lower(f.code_gestion)
+         where f.id = $1 and f.fusionne_dans is null",
+        id
+    )
+    .fetch_optional(&mut *tx)
+    .await?
+    else {
+        return Ok(false);
+    };
+    let magasin = f.magasin.as_deref().map(str::trim).unwrap_or_default();
+    if magasin.is_empty() || magasin == f.nom {
+        return Ok(false);
+    }
+    let mut noms: Vec<String> = f
+        .noms_documents
+        .into_iter()
+        .filter(|n| n != magasin)
+        .collect();
+    if !noms.contains(&f.nom) && noms.len() < 20 {
+        noms.push(f.nom.clone());
+    }
+    sqlx::query!(
+        "update fournisseur set nom = $2, nom_normalise = $3, noms_documents = $4 where id = $1",
+        id,
+        magasin,
+        normaliser(magasin),
+        &noms
+    )
+    .execute(&mut *tx)
+    .await?;
+    Ok(true)
+}
+
+/// [`reprendre_nom`] pour toutes les fiches dont le nom n'est pas celui du magasin (après
+/// chaque copie des fournisseurs du magasin). Rend le nombre de fiches renommées.
+pub async fn reprendre_noms(pool: &PgPool) -> sqlx::Result<usize> {
+    let ids = sqlx::query_scalar!(
+        "select f.id from fournisseur f
+         join fournisseur_magasin m on lower(m.code) = lower(f.code_gestion)
+         where f.fusionne_dans is null and nullif(trim(m.nom), '') is not null
+           and f.nom <> trim(m.nom)
+         order by f.id"
+    )
+    .fetch_all(pool)
+    .await?;
+    let mut n = 0;
+    for id in ids {
+        let mut tx = pool.begin().await?;
+        if reprendre_nom(&mut tx, id).await? {
+            n += 1;
+        }
+        tx.commit().await?;
+    }
+    Ok(n)
 }
 
 // ---------- Codes proposés pour une fiche ----------

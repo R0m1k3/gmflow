@@ -1,13 +1,28 @@
 <script lang="ts">
   // Fiche fournisseur sans code BO Phénix (admin) : codes du serveur du magasin (Apiflow) les plus
-  // ressemblants, et recherche par code ou par nom. « Associer » remplit le code de la fiche.
+  // ressemblants, et recherche par code ou par nom. « Associer » remplit le code de la fiche et
+  // lui donne le nom du magasin ; un code déjà pris par une autre fiche = même fournisseur :
+  // « Fusionner » (après confirmation) verse cette fiche dans l'autre.
   // Rien ne s'affiche tant que les fournisseurs du magasin ne sont pas copiés.
-  import { api, message, modifierFournisseur } from '#lib/api.ts';
+  import { api, message } from '#lib/api.ts';
   import Aide from './Aide.svelte';
-  import type { CodesMagasin } from '#lib/types.ts';
+  import type { AssociationCode, CodesMagasin, ResultatAssociation, SuggestionCode } from '#lib/types.ts';
   import Bandeau from './Bandeau.svelte';
+  import Confirmation from './Confirmation.svelte';
 
-  let { id, onassocie }: { id: number; onassocie: () => Promise<void> | void } = $props();
+  let {
+    id,
+    onassocie,
+    onfusion
+  }: {
+    id: number;
+    onassocie: () => Promise<void> | void;
+    /** Fiche fusionnée dans celle qui avait déjà le code : ouvrir `cible`. */
+    onfusion: (cible: number, documents: number) => Promise<void> | void;
+  } = $props();
+
+  let aFusionner = $state<SuggestionCode | null>(null);
+  let confirmation = $state(false);
 
   let codes = $state<CodesMagasin | null>(null);
   let q = $state('');
@@ -35,13 +50,20 @@
     erreur = '';
     enCours = code;
     try {
-      await modifierFournisseur(id, { code_gestion: code });
-      await onassocie();
+      const r = await api.post<ResultatAssociation>(`/api/admin/fournisseurs/${id}/code-magasin`, { code } satisfies AssociationCode);
+      if (r.fusionnee) await onfusion(r.id, r.documents);
+      else await onassocie();
     } catch (e) {
       erreur = message(e);
+      throw e;
     } finally {
       enCours = null;
     }
+  }
+
+  function demanderFusion(s: SuggestionCode) {
+    aFusionner = s;
+    confirmation = true;
   }
 </script>
 
@@ -70,8 +92,9 @@
               class="btn"
               class:principal={!s.deja_pris_par && s.score >= 0.95}
               class:en-cours={enCours === s.code}
-              disabled={enCours !== null || !!s.deja_pris_par}
-              onclick={() => associer(s.code)}>Associer</button
+              disabled={enCours !== null}
+              onclick={() => (s.deja_pris_par ? demanderFusion(s) : associer(s.code).catch(() => {}))}
+              >{s.deja_pris_par ? 'Fusionner' : 'Associer'}</button
             >
           </li>
         {/each}
@@ -80,6 +103,21 @@
       <p class="t2 rien">{q.trim() ? 'Aucun fournisseur du magasin ne correspond.' : 'Aucun fournisseur du magasin ne ressemble à cette fiche : cherchez-le par son code ou son nom.'}</p>
     {/if}
   </section>
+  {#if aFusionner}
+    <Confirmation
+      bind:ouvert={confirmation}
+      titre="Même fournisseur que {aFusionner.deja_pris_par} ?"
+      libelle="Fusionner"
+      danger
+      onconfirmer={() => associer(aFusionner!.code)}
+    >
+      <p>
+        Le code <span class="num">{aFusionner.code}</span> est déjà celui de {aFusionner.deja_pris_par}. Cette fiche y est fusionnée : ses documents,
+        identifiants et domaines y passent, et son nom devient un autre nom de {aFusionner.deja_pris_par}.
+      </p>
+      <p>La fiche gardée prend le nom du magasin{aFusionner.nom ? ` : « ${aFusionner.nom} »` : ''}.</p>
+    </Confirmation>
+  {/if}
 {/if}
 
 <style>

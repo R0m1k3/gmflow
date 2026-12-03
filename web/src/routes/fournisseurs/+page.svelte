@@ -288,7 +288,7 @@
           />
         {:else if idOuvert !== null}
           {#key idOuvert}
-            <FournFiche id={idOuvert} onmodifie={() => charger()} onfusion={(cible) => ouvrir(cible)} />
+            <FournFiche id={idOuvert} onmodifie={() => charger()} onfusion={(cible) => { charger(); ouvrir(cible); }} />
           {/key}
         {/if}
       </div>
