@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select etat, statut_depot, type, societe_id, fournisseur_id, numero, date_document,\n                  numero_commande, montant_ht as ht, montant_tva as tva, montant_ttc as ttc,\n                  corrections, date_echeance\n           from document where id = $1 for update",
+  "query": "select etat, statut_depot, type, societe_id, fournisseur_id, numero, date_document,\n                  numero_commande, montant_ht as ht, montant_tva as tva, montant_ttc as ttc,\n                  corrections, date_echeance, fournisseur_nom\n           from document where id = $1 for update",
   "describe": {
     "columns": [
       {
@@ -145,6 +145,17 @@
             "name": "date_echeance"
           }
         }
+      },
+      {
+        "ordinal": 13,
+        "name": "fournisseur_nom",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "document",
+            "name": "fournisseur_nom"
+          }
+        }
       }
     ],
     "parameters": {
@@ -165,8 +176,9 @@
       true,
       true,
       false,
+      true,
       true
     ]
   },
-  "hash": "4be66ed6f446986695df23c3cf388cbbd6dcb303ae1ee6bab9e2810691af9d98"
+  "hash": "77dd3f11f971a665202aaf4cff5d20f8516a08b4f03f10d11f0514a848c387e6"
 }

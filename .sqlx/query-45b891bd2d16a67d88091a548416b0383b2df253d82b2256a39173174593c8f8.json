@@ -1,0 +1,47 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select nom, noms_documents,\n                  exists (select 1 from fournisseur m where m.groupe_id = f.id and m.fusionne_dans is null) as \"groupe!\"\n           from fournisseur f where id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "nom",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "fournisseur",
+            "name": "nom"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "noms_documents",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "fournisseur",
+            "name": "noms_documents"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "groupe!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "45b891bd2d16a67d88091a548416b0383b2df253d82b2256a39173174593c8f8"
+}

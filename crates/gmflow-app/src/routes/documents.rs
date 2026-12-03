@@ -8,7 +8,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use gmflow_core::lecture::extraction::TYPES;
 use gmflow_core::montant::{self, Decimal};
-use gmflow_core::{depot, file, journal, parametre};
+use gmflow_core::{depot, file, fournisseurs, journal, parametre};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -1077,7 +1077,7 @@ async fn appliquer_correction(
     let a = sqlx::query!(
         r#"select etat, statut_depot, type, societe_id, fournisseur_id, numero, date_document,
                   numero_commande, montant_ht as ht, montant_tva as tva, montant_ttc as ttc,
-                  corrections, date_echeance
+                  corrections, date_echeance, fournisseur_nom
            from document where id = $1 for update"#,
         id
     )
@@ -1158,6 +1158,15 @@ async fn appliquer_correction(
     )
     .execute(&mut *tx)
     .await?;
+    // Fournisseur choisi à la main : le nom lu sur la pièce devient un autre nom de la fiche,
+    // les prochaines pièces à ce nom y vont seules (sauf fiche de groupe, que ses marques
+    // départagent). Seul l'admin modifie les fiches.
+    if let (Some(f), Some(lu)) = (c.fournisseur_id, a.fournisseur_nom.as_deref())
+        && a.fournisseur_id != Some(f)
+        && acces.est_admin()
+    {
+        fournisseurs::retenir_nom_choisi(&mut *tx, f, lu).await?;
+    }
     let details: serde_json::Map<String, Value> = changements
         .iter()
         .map(|(c, av, ap)| (c.to_string(), json!({ "avant": av, "apres": ap })))

@@ -158,3 +158,35 @@ async fn groupe_et_marques() {
     );
     b.fermer().await;
 }
+
+#[tokio::test]
+async fn autres_noms_de_la_fiche() {
+    let b = BaseTest::nouvelle().await;
+    let pool = &b.pool;
+    let jja = fiche(pool, "JJA", &[]).await;
+    sqlx::query("update fournisseur set noms_documents = '{\"Jean-Jacques Aubert Diffusion\"}' where id = $1")
+        .bind(jja)
+        .execute(pool)
+        .await
+        .unwrap();
+    for n in [
+        "Jean-Jacques Aubert Diffusion",
+        "JEAN JACQUES AUBERT DIFFUSION SAS",
+    ] {
+        assert_eq!(
+            fournisseurs::identifier(pool, &nom(n)).await.unwrap(),
+            Identification::Trouve {
+                id: jja,
+                par: "nom"
+            },
+            "{n}"
+        );
+    }
+    // Deux relèves en parallèle : une seule fiche créée.
+    let durand = nom("Durand Frères");
+    let (a, b2) = tokio::join!(
+        fournisseurs::creer_si_absent(pool, &durand),
+        fournisseurs::creer_si_absent(pool, &durand)
+    );
+    assert_eq!(a.unwrap(), b2.unwrap());
+}

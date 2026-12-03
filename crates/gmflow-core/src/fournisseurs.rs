@@ -320,19 +320,26 @@ pub async fn identifier(pool: &PgPool, ind: &Indices) -> sqlx::Result<Identifica
         return Ok(Identification::Aucun);
     }
     let fiches = sqlx::query!(
-        "select id, nom, nom_normalise, domaines from fournisseur where fusionne_dans is null order by id"
+        "select id, nom, nom_normalise, domaines, noms_documents from fournisseur
+         where fusionne_dans is null order by id"
     )
     .fetch_all(pool)
     .await?;
     let mut exacts: Vec<i64> = Vec::new();
     let mut scores: Vec<(f64, i64)> = Vec::new();
     for f in &fiches {
+        // Les autres noms de la fiche (« Noms sur les documents ») comptent comme son nom.
+        let autres: Vec<String> = f.noms_documents.iter().map(|n| normaliser(n)).collect();
         let colles_fiche: Vec<String> = std::iter::once(compact(&f.nom))
             .chain(std::iter::once(f.nom_normalise.replace(' ', "")))
             .chain(f.domaines.iter().map(|d| compact(d)))
+            .chain(f.noms_documents.iter().map(|n| compact(&nom_propre(n))))
+            .chain(autres.iter().map(|n| n.replace(' ', "")))
             .filter(|c| c.len() >= 3)
             .collect();
-        let meme_nom = nom.as_deref().is_some_and(|n| *n == f.nom_normalise);
+        let meme_nom = nom
+            .as_deref()
+            .is_some_and(|n| *n == f.nom_normalise || autres.iter().any(|a| a == n));
         let meme_colle = colle
             .iter()
             .chain(colle_domaine.iter())
@@ -505,7 +512,8 @@ pub async fn fusionner(tx: &mut PgConnection, source: i64, cible: i64) -> sqlx::
             notes = case when s.notes is null then c.notes when c.notes is null then s.notes
                          else c.notes || E'\n' || s.notes end,
             domaines = array(select distinct unnest(c.domaines || s.domaines) order by 1),
-            noms_documents = array(select distinct unnest(c.noms_documents || s.noms_documents) order by 1),
+            noms_documents = array(select distinct n from unnest(c.noms_documents || s.noms_documents || s.nom) n
+                                   where n <> c.nom order by 1),
             groupe_id = case when c.groupe_id = s.id then s.groupe_id else coalesce(c.groupe_id, s.groupe_id) end
          from fournisseur s where c.id = $2 and s.id = $1",
         source,
@@ -862,6 +870,19 @@ pub fn marque_du_document<'a>(
     }
 }
 
+/// Nouvelle fiche « à confirmer », sauf si une fiche est apparue entre-temps : sous le verrou,
+/// le fournisseur est cherché de nouveau (deux relèves en parallèle ne créent pas deux fois
+/// « JJA »). Rend la fiche, ou rien sans nom ni identifiant.
+pub async fn creer_si_absent(pool: &PgPool, ind: &Indices) -> sqlx::Result<Option<i64>> {
+    let verrou = verrouiller(pool).await?;
+    let id = match identifier(pool, ind).await? {
+        Identification::Trouve { id, .. } => Some(id),
+        _ => creer(pool, ind).await?,
+    };
+    verrou.commit().await?;
+    Ok(id)
+}
+
 /// Verrou des créations de fiches de groupe et de marque (deux lectures en parallèle ne
 /// créent pas deux fois U10) : tenu jusqu'à la fin de la transaction rendue.
 pub async fn verrouiller(
@@ -913,8 +934,43 @@ pub async fn groupe_lu(pool: &PgPool, ind: &Indices, entite: &str) -> sqlx::Resu
     Ok((id, false))
 }
 
+/// Nom lu sur une pièce rattachée à la main à la fiche `id` : retenu comme autre nom de la
+/// fiche s'il en diffère (« JJA SA » pour « JJA » ne change rien), sauf pour une fiche de
+/// groupe (ses marques ont leurs propres noms).
+pub async fn retenir_nom_choisi(
+    tx: &mut sqlx::PgConnection,
+    id: i64,
+    lu: &str,
+) -> sqlx::Result<()> {
+    let lu = nom_propre(lu);
+    let Some(f) = sqlx::query!(
+        r#"select nom, noms_documents,
+                  exists (select 1 from fournisseur m where m.groupe_id = f.id and m.fusionne_dans is null) as "groupe!"
+           from fournisseur f where id = $1"#,
+        id
+    )
+    .fetch_optional(&mut *tx)
+    .await?
+    else {
+        return Ok(());
+    };
+    if f.groupe
+        || normaliser(&lu).is_empty()
+        || std::iter::once(&f.nom)
+            .chain(f.noms_documents.iter())
+            .any(|n| meme_nom(n, &lu))
+    {
+        return Ok(());
+    }
+    retenir_nom(&mut *tx, id, &lu).await
+}
+
 /// Ajoute `nom` aux noms sur les documents de la fiche s'il est écrit autrement que son nom.
-async fn retenir_nom(pool: &PgPool, id: i64, nom: &str) -> sqlx::Result<()> {
+pub async fn retenir_nom<'e>(
+    pool: impl sqlx::PgExecutor<'e>,
+    id: i64,
+    nom: &str,
+) -> sqlx::Result<()> {
     sqlx::query!(
         "update fournisseur set noms_documents = array_append(noms_documents, $2)
          where id = $1 and nom <> $2 and not ($2 = any(noms_documents))
