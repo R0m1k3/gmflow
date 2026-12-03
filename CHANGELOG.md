@@ -13,6 +13,18 @@ Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.
 - Deux relèves en même temps (les deux boîtes EasyRé@ de JJA, par exemple) ne créent plus deux
   fiches pour le même nouveau fournisseur.
 
+## 0.7.3 — 2 décembre 2026
+
+- BL JJA (tableur EasyRé@) : la feuille « détail gencod fille » n'est plus lue comme des lignes
+  en plus. Elle reprend chaque article du bon avec ses gencods « filles » sans prix, d'où des
+  lignes en trop (130 au lieu de 64) et l'alerte « prix d'achat absent du BL » à l'export Phénix.
+  Une feuille dont au moins la moitié des articles (référence ou gencod) sont déjà lus est
+  ignorée.
+- Tableurs : la colonne « Code produit éco-mobilier » (ou « Code douanier ») n'est plus prise
+  pour la référence de l'article ; la « Référence JJA » est reprise dans les fichiers Phénix.
+- Au démarrage du worker, les tableurs déjà lus avec l'un de ces défauts, pas encore validés ni
+  envoyés et sans ligne corrigée à la main, sont relus une fois.
+
 ## 0.7.2 — 2 décembre 2026
 
 - Écarts facture – BL : une ligne dont le nombre de colis a été mal lu (par exemple 4 colis
