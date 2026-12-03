@@ -911,6 +911,7 @@ fn extraire(grille: &Grille, c: &Correspondance) -> (Vec<Ligne>, Vec<String>, Ve
             deee_ht: n("deee_ht"),
             ecomob_ht: n("ecomob_ht"),
             pv_conseille: n("pv_conseille"),
+            ajustements: Default::default(),
         };
         ligne.normaliser();
         lignes.push(ligne);

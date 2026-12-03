@@ -583,6 +583,17 @@ async fn quantite_lue_comme_montant_recalee_au_demarrage() {
     .await
     .unwrap();
     assert_eq!(q, juste);
+    // La valeur d'avant et la règle restent sur la ligne.
+    let trace: Value = sqlx::query_scalar(
+        "select ajustements from ligne_document where document_id = $1 and rang = $2",
+    )
+    .bind(id)
+    .bind(rang)
+    .fetch_one(b.pool())
+    .await
+    .unwrap();
+    assert_eq!(trace[0]["regle"], "montant_sur_prix");
+    assert_eq!(trace[0]["champ"], "quantite");
     // Rien à refaire au démarrage suivant.
     assert_eq!(lecture::recaler_quantites_lues(b.pool()).await.unwrap(), 0);
     // Colis mal lu (7 × PCB = 7 fois la quantité, qui seule donne le montant) : colis 1.
@@ -897,5 +908,50 @@ async fn code_eco_mobilier_pris_pour_un_montant_relu_au_demarrage() {
         .await
         .unwrap();
     assert_eq!(n, 0);
+    b.fermer().await;
+}
+
+/// Quantité imprimée en colis (2 colis de 10 à 1,50 € = 30 €) : la quantité devient 20, et la
+/// valeur lue (2) reste sur la ligne avec la règle appliquée.
+#[tokio::test]
+async fn quantite_recalee_gardee_dans_la_trace() {
+    let faux = FauxClaude::new(&bl_sans_lignes(), "{}");
+    let b = banc(&faux).await;
+    let a = societe(&b).await;
+    let l = vec![
+        v(&[
+            "Référence",
+            "Désignation",
+            "Cond.",
+            "Quantité",
+            "Prix unitaire HT",
+            "Montant HT",
+        ]),
+        v(&["Z1", "Lampe", "10", "2", "1.5", "30"]),
+        v(&["Z2", "Vase", "1", "3", "2", "6"]),
+    ];
+    let m = mail(
+        &b,
+        a,
+        &fixtures::eml("tab-trace@test", "BL", &[("bl.xlsx", "", &xlsx(&l))], false),
+    )
+    .await;
+    let id = lire_le_document(&b, m).await;
+    let lignes: Vec<(String, Decimal, Value)> = sqlx::query_as(
+        "select reference, quantite, ajustements from ligne_document
+         where document_id = $1 order by rang",
+    )
+    .bind(id)
+    .fetch_all(b.pool())
+    .await
+    .unwrap();
+    assert_eq!(lignes.len(), 2);
+    assert_eq!(lignes[0].1, Decimal::from(20));
+    let trace = lignes[0].2.as_array().unwrap();
+    assert!(trace.iter().any(|t| t["regle"] == "colis_x_pcb"
+        && t["champ"] == "quantite"
+        && t["avant"].to_string().contains('2')
+        && t["apres"].to_string().contains("20")));
+    assert_eq!(lignes[1].2, json!([]), "ligne lue juste : aucune trace");
     b.fermer().await;
 }
