@@ -441,14 +441,14 @@ pub async fn rattacher(ctx: &Contexte, document_id: i64) -> anyhow::Result<()> {
                     match choisir(ctx, document_id, &ind, &d.expediteur, &c).await? {
                         Some(id) => (Some(id), "claude", Some(false)),
                         None => (
-                            fournisseurs::creer(pool, &ind).await?,
+                            fournisseurs::creer_si_absent(pool, &ind).await?,
                             "nouvelle fiche",
                             None,
                         ),
                     }
                 }
                 Identification::Aucun => (
-                    fournisseurs::creer(pool, &ind).await?,
+                    fournisseurs::creer_si_absent(pool, &ind).await?,
                     "nouvelle fiche",
                     None,
                 ),

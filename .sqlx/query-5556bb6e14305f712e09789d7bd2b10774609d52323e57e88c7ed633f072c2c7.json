@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select id, nom, nom_normalise, domaines from fournisseur where fusionne_dans is null order by id",
+  "query": "select id, nom, nom_normalise, domaines, noms_documents from fournisseur\n         where fusionne_dans is null order by id",
   "describe": {
     "columns": [
       {
@@ -46,6 +46,17 @@
             "name": "domaines"
           }
         }
+      },
+      {
+        "ordinal": 4,
+        "name": "noms_documents",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "fournisseur",
+            "name": "noms_documents"
+          }
+        }
       }
     ],
     "parameters": {
@@ -55,8 +66,9 @@
       false,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "203c2a008f069a4a0af869a0d06a77c8ae47c80a728c2a56f3b4c72b54fe4dc6"
+  "hash": "5556bb6e14305f712e09789d7bd2b10774609d52323e57e88c7ed633f072c2c7"
 }

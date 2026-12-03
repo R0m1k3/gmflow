@@ -216,8 +216,8 @@
       { libelle: 'Export Phénix', valeur: COLONNES_EXPORT[f.colonnes_export ?? ''], toujours: true },
       { libelle: 'Factures en Excel', valeur: FACTURES_EXCEL[f.factures_excel ?? ''], toujours: true }
     ];
+    if (!estGroupe) c.push({ libelle: 'Noms sur les documents', valeur: f.noms_documents.join(', ') });
     if (f.groupe_id !== null) {
-      c.push({ libelle: 'Noms sur les documents', valeur: f.noms_documents.join(', ') });
       c.push({ libelle: 'Préfixes des codes', valeur: f.prefixes_codes.join(', '), mono: true });
     }
     c.push(
@@ -612,16 +612,16 @@
               {#if fautes.groupe_id}<div class="erreur-champ" role="alert">{fautes.groupe_id}</div>{/if}
               <div class="aide">Pour une marque d'un groupe qui facture pour plusieurs marques (U10 pour L3C, Homea, Decor10)</div>
             </div>
+            <div class="plein">
+              <Champ
+                libelle="Noms sur les documents"
+                bind:valeur={ed.noms_documents}
+                placeholder="ex. JJA NOEL PLEIN AIR, J.J.A SA"
+                erreur={fautes.noms_documents}
+                aide="Autres noms de ce fournisseur sur les factures et BL, séparés par des virgules : une pièce à l'un de ces noms va sur cette fiche. Son nom est toujours cherché ; un fournisseur choisi à la main sur une pièce ajoute le nom lu ici"
+              />
+            </div>
             {#if ed.groupe_id !== null}
-              <div class="plein">
-                <Champ
-                  libelle="Noms sur les documents"
-                  bind:valeur={ed.noms_documents}
-                  placeholder="ex. HOMEA DECO, homea.fr"
-                  erreur={fautes.noms_documents}
-                  aide="Autres écritures de cette marque dans les factures et BL du groupe, séparées par des virgules ; son nom est toujours cherché"
-                />
-              </div>
               <div class="plein">
                 <Champ
                   libelle="Préfixes des codes"

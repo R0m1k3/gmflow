@@ -2,6 +2,17 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.8.0 — 3 décembre 2026
+
+- Fournisseurs : une fiche peut avoir d'autres noms (« Noms sur les documents », maintenant
+  sur toutes les fiches, plus seulement les marques d'un groupe). Une facture ou un BL à l'un de
+  ces noms va directement sur la fiche, sans en créer une nouvelle.
+- Quand un administrateur choisit à la main le fournisseur d'une pièce, le nom lu sur la pièce
+  est ajouté aux autres noms de la fiche : les pièces suivantes à ce nom y vont seules.
+- Fusionner deux fiches garde le nom de la fiche fusionnée comme autre nom de celle qu'on garde.
+- Deux relèves en même temps (les deux boîtes EasyRé@ de JJA, par exemple) ne créent plus deux
+  fiches pour le même nouveau fournisseur.
+
 ## 0.7.3 — 2 décembre 2026
 
 - BL JJA (tableur EasyRé@) : la feuille « détail gencod fille » n'est plus lue comme des lignes

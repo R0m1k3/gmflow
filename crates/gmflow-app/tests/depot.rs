@@ -371,6 +371,24 @@ async fn fusion_de_fiches() {
         .await
         .unwrap();
     assert_eq!(d, Some(cible));
+    // Le nom de la fiche fusionnée devient un autre nom de la cible : les prochaines pièces
+    // à ce nom y vont seules.
+    assert_eq!(fiche.json["noms_documents"], json!(["Grossiste Durand"]));
+    assert_eq!(
+        gmflow_core::fournisseurs::identifier(
+            app.pool(),
+            &gmflow_core::fournisseurs::Indices {
+                nom: Some("GROSSISTE DURAND".into()),
+                ..Default::default()
+            }
+        )
+        .await
+        .unwrap(),
+        gmflow_core::fournisseurs::Identification::Trouve {
+            id: cible,
+            par: "nom"
+        }
+    );
     // La fiche cible est validée : le contrôle « fournisseur » ne bloque plus.
     assert_eq!(statut(app, doc).await.as_deref(), Some("pret"));
     // La fiche fusionnée disparaît de la liste.
@@ -378,6 +396,102 @@ async fn fusion_de_fiches() {
         .requete("GET", "/api/fournisseurs", None, Some(&m.c_resp_a))
         .await;
     assert_eq!(r.json["total"], 1);
+    m.app.fermer().await;
+}
+
+#[tokio::test]
+async fn nom_lu_retenu_quand_l_admin_choisit_la_fiche() {
+    let m = monde().await;
+    let app = &m.app;
+    let admin = Some(m.c_admin.as_str());
+    let r = app
+        .requete(
+            "POST",
+            "/api/admin/fournisseurs",
+            Some(json!({ "nom": "JJA", "statut": "valide" })),
+            admin,
+        )
+        .await;
+    assert_eq!(r.code, StatusCode::OK, "{}", r.json);
+    let jja = r.json["id"].as_i64().unwrap();
+    let corriger = |_doc: i64, numero: &str| {
+        json!({
+            "type": "facture", "societe_id": m.sa, "fournisseur_id": jja,
+            "numero": numero, "date_document": null, "numero_commande": null,
+            "montant_ht": 50.0, "montant_tva": 10.0, "montant_ttc": 60.0
+        })
+    };
+    let noms = || async {
+        sqlx::query_scalar::<_, Vec<String>>("select noms_documents from fournisseur where id = $1")
+            .bind(jja)
+            .fetch_one(app.pool())
+            .await
+            .unwrap()
+    };
+    // Responsable : la pièce change de fiche, la fiche ne change pas.
+    let doc = facture(&m, &[m.boite_a], m.sa, "F-40").await;
+    sqlx::query("update document set fournisseur_nom = 'J.J.A. Noël Plein Air' where id = $1")
+        .bind(doc)
+        .execute(app.pool())
+        .await
+        .unwrap();
+    let r = app
+        .requete(
+            "PUT",
+            &format!("/api/documents/{doc}"),
+            Some(corriger(doc, "F-40")),
+            Some(&m.c_resp_a),
+        )
+        .await;
+    assert_eq!(r.code, StatusCode::NO_CONTENT, "{}", r.json);
+    assert!(noms().await.is_empty());
+    // Admin : le nom lu devient un autre nom de JJA.
+    let doc = facture(&m, &[m.boite_a], m.sa, "F-41").await;
+    sqlx::query(
+        "update document set fournisseur_nom = 'J.J.A. Noël Plein Air (Paris)' where id = $1",
+    )
+    .bind(doc)
+    .execute(app.pool())
+    .await
+    .unwrap();
+    let r = app
+        .requete(
+            "PUT",
+            &format!("/api/documents/{doc}"),
+            Some(corriger(doc, "F-41")),
+            admin,
+        )
+        .await;
+    assert_eq!(r.code, StatusCode::NO_CONTENT, "{}", r.json);
+    assert_eq!(noms().await, vec!["J.J.A. Noël Plein Air".to_string()]);
+    let ind = |n: &str| gmflow_core::fournisseurs::Indices {
+        nom: Some(n.into()),
+        ..Default::default()
+    };
+    assert_eq!(
+        gmflow_core::fournisseurs::identifier(app.pool(), &ind("JJA NOEL PLEIN AIR"))
+            .await
+            .unwrap(),
+        gmflow_core::fournisseurs::Identification::Trouve {
+            id: jja,
+            par: "nom"
+        }
+    );
+    // Le nom même de la fiche, écrit autrement : rien à retenir.
+    let doc = facture(&m, &[m.boite_a], m.sa, "F-42").await;
+    sqlx::query("update document set fournisseur_nom = 'J J A' where id = $1")
+        .bind(doc)
+        .execute(app.pool())
+        .await
+        .unwrap();
+    app.requete(
+        "PUT",
+        &format!("/api/documents/{doc}"),
+        Some(corriger(doc, "F-42")),
+        admin,
+    )
+    .await;
+    assert_eq!(noms().await.len(), 1);
     m.app.fermer().await;
 }
 
