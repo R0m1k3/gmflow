@@ -303,3 +303,80 @@ async fn doute_demande_a_claude_et_reponse_illisible_pas_de_decoupage() {
     );
     b.fermer().await;
 }
+
+/// Facture U10 / Homea : BL cités en tête de bloc, pagination « 2/3 » sans le mot page. Jamais
+/// découpée ; un ancien découpage (avant 0.9.1) est défait au démarrage et le fichier relu.
+#[tokio::test]
+async fn facture_paginee_qui_cite_ses_bl_jamais_decoupee() {
+    let faux = FauxClaude::new();
+    let (b, a) = banc(&faux).await;
+    let pdf = fixtures::pdf_pages(vec![
+        bl("0427694", "30/11/2026 FOIRFROS43 001 1/3"),
+        bl("0427695", "30/11/2026 FOIRFROS43 001 2/3"),
+        bl("0427696", "30/11/2026 FOIRFROS43 001 3/3"),
+    ]);
+    let brut = fixtures::eml(
+        "homea@test",
+        "Facture",
+        &[("facture.pdf", "application/pdf", &pdf)],
+        false,
+    );
+    let m = mail(&b, a, &brut).await;
+    lire_le_mail(&b, m).await;
+    let d = docs(&b, m).await;
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].etat, "lu");
+
+    // État laissé par l'ancienne règle : l'origine ignorée, deux parties.
+    let origine = d[0].piece_id;
+    sqlx::query("update document set etat = 'ignore' where piece_jointe_id = $1")
+        .bind(origine)
+        .execute(b.pool())
+        .await
+        .unwrap();
+    for (k, (debut, fin)) in [(1, 1), (2, 3)].into_iter().enumerate() {
+        let p: i64 = sqlx::query_scalar(
+            "insert into piece_jointe (mail_id, rang, nom, type_mime, taille, sha256, source_id,
+                                       page_debut, page_fin)
+             values ($1, $2, 'p.pdf', 'application/pdf', 1, $3, $4, $5, $6) returning id",
+        )
+        .bind(m)
+        .bind(-(k as i32 + 101))
+        .bind(vec![k as u8; 32])
+        .bind(origine)
+        .bind(debut)
+        .bind(fin)
+        .fetch_one(b.pool())
+        .await
+        .unwrap();
+        sqlx::query(
+            "insert into document (piece_jointe_id, mail_id, sha256, etat) values ($1, $2, $3, 'lu')",
+        )
+        .bind(p)
+        .bind(m)
+        .bind(vec![k as u8; 32])
+        .execute(b.pool())
+        .await
+        .unwrap();
+    }
+    assert_eq!(docs(&b, m).await.len(), 3);
+
+    assert_eq!(
+        gmflow_worker::decoupage::revoir_decoupages(&b.ctx)
+            .await
+            .unwrap(),
+        1
+    );
+    lire_le_mail(&b, m).await;
+    let d = docs(&b, m).await;
+    assert_eq!(d.len(), 1, "{d:?}");
+    assert_eq!(d[0].etat, "lu");
+    // Revu une seule fois.
+    assert_eq!(
+        gmflow_worker::decoupage::revoir_decoupages(&b.ctx)
+            .await
+            .unwrap(),
+        0
+    );
+    b.fermer().await;
+}

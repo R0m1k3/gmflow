@@ -2,6 +2,16 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.9.1 — 3 décembre 2026
+
+- Une facture de plusieurs pages qui cite ses BL page après page (Homea / U10) n'est plus
+  coupée en morceaux de quelques pages : un PDF qui porte sa pagination (« 3/9 », avec ou sans
+  le mot page) sur chaque page est une seule pièce, et le numéro de facture l'emporte sur les
+  numéros de BL cités. Au démarrage, les fichiers déjà coupés ainsi (aucune partie validée) sont
+  remis en un seul morceau et relus en entier.
+- Scan lu par l'OCR : un montant mal lu par l'OCR (petits chiffres) ne déclenche plus « le
+  montant … n'apparaît pas dans le texte » quand HT + TVA = TTC.
+
 ## 0.9.0 — 3 décembre 2026
 
 - Code BO Phénix = identité du fournisseur. Sur une fiche sans code, un code du magasin déjà

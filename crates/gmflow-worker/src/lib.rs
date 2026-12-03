@@ -333,6 +333,14 @@ pub async fn lancer(config: Config) -> anyhow::Result<()> {
         }
         Err(e) => tracing::warn!(erreur = %e, "rattachement des détails Excel"),
     }
+    match decoupage::revoir_decoupages(&ctx).await {
+        Ok(0) => {}
+        Ok(n) => tracing::info!(
+            fichiers = n,
+            "PDF découpés à tort remis en un seul morceau : relus"
+        ),
+        Err(e) => tracing::warn!(erreur = %e, "revue des PDF découpés"),
+    }
     match lecture::relire_tableurs_mal_lus(&ctx.pool).await {
         Ok(0) => {}
         Ok(n) => tracing::info!(
