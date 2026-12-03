@@ -1,0 +1,47 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select coalesce(f.groupe_id, f.id) as \"fiche!\", d.fournisseur_siret, d.fournisseur_tva\n           from document d join fournisseur f on f.id = d.fournisseur_id\n           where d.id = $1 and (d.fournisseur_siret is not null or d.fournisseur_tva is not null)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "fiche!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "fournisseur_siret",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "document",
+            "name": "fournisseur_siret"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "fournisseur_tva",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "document",
+            "name": "fournisseur_tva"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null,
+      true,
+      true
+    ]
+  },
+  "hash": "7d98c925e3539b81ea6999f92949761474c7ce9b8612b136908e00639de504a6"
+}

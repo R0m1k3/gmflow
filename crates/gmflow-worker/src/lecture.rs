@@ -513,16 +513,32 @@ pub async fn relire_codes_eco_mobilier(pool: &PgPool) -> anyhow::Result<usize> {
         )
         .await?;
     }
-    // Pièces validées, parties ou corrigées à la main : le code ne vaut pas un montant.
-    sqlx::query!(
+    // Pièces validées ou parties : le code ne vaut pas un montant. Une ligne corrigée à la main
+    // n'est jamais touchée (la valeur saisie fait foi).
+    let effacees = sqlx::query_scalar!(
         "update ligne_document set
            ecomob_ht = case when abs(ecomob_ht) >= $1 then null else ecomob_ht end,
            deee_ht = case when abs(deee_ht) >= $1 then null else deee_ht end
-         where abs(ecomob_ht) >= $1 or abs(deee_ht) >= $1",
+         where (abs(ecomob_ht) >= $1 or abs(deee_ht) >= $1) and corrigee_le is null
+         returning document_id",
         max
     )
-    .execute(pool)
+    .fetch_all(pool)
     .await?;
+    if !effacees.is_empty() {
+        let mut pieces = effacees.clone();
+        pieces.sort_unstable();
+        pieces.dedup();
+        journal::ecrire(
+            pool,
+            None,
+            "rattrapage",
+            "document",
+            None,
+            json!({ "regle": "code éco-mobilier effacé", "lignes": effacees.len(), "documents": pieces }),
+        )
+        .await?;
+    }
     Ok(ids.len())
 }
 
@@ -531,7 +547,8 @@ pub async fn relire_codes_eco_mobilier(pool: &PgPool) -> anyhow::Result<usize> {
 /// montant prise pour la quantité), colis ou PCB non entiers, colis × PCB qui ne donne pas la
 /// quantité (`Ligne::accorder_colis`). Recalées au démarrage du worker
 /// sans Claude, puis les pièces sont contrôlées et rapprochées de nouveau. Seulement les pièces
-/// pas encore validées ni parties. Rend le nombre de pièces changées.
+/// pas encore validées ni parties, et jamais une ligne corrigée à la main ; chaque changement
+/// est noté au journal (`rattrapage`). Rend le nombre de pièces changées.
 pub async fn recaler_quantites_lues(pool: &PgPool) -> anyhow::Result<usize> {
     let lignes = sqlx::query!(
         r#"select l.id, l.document_id, l.reference, l.designation, l.quantite, l.unite,
@@ -541,6 +558,7 @@ pub async fn recaler_quantites_lues(pool: &PgPool) -> anyhow::Result<usize> {
            where d.etat = 'lu' and d.type in ('facture', 'avoir', 'bl')
              and d.verifie_le is null
              and coalesce(d.statut_depot, 'a_verifier') in ('a_verifier', 'pret', 'doublon')
+             and l.corrigee_le is null
              and (l.quantite <> trunc(l.quantite) or l.quantite = l.montant_ht
                   or l.colis <> trunc(l.colis) or l.pcb <> trunc(l.pcb)
                   or l.colis * l.pcb <> l.quantite)
@@ -549,7 +567,9 @@ pub async fn recaler_quantites_lues(pool: &PgPool) -> anyhow::Result<usize> {
     .fetch_all(pool)
     .await?;
     let mut docs = Vec::new();
+    let mut changes: Vec<serde_json::Value> = Vec::new();
     for r in lignes {
+        let avant = (r.quantite, r.colis, r.pcb);
         let mut l = extraction::Ligne {
             reference: r.reference,
             designation: r.designation,
@@ -575,9 +595,28 @@ pub async fn recaler_quantites_lues(pool: &PgPool) -> anyhow::Result<usize> {
         )
         .execute(pool)
         .await?;
+        changes.push(json!({
+            "document": r.document_id, "ligne": r.id,
+            "avant": { "quantite": avant.0, "colis": avant.1, "pcb": avant.2 },
+            "apres": { "quantite": l.quantite, "colis": l.colis, "pcb": l.pcb },
+        }));
         if docs.last() != Some(&r.document_id) {
             docs.push(r.document_id);
         }
+    }
+    // Trace de ce que le rattrapage a changé (au plus 200 lignes détaillées).
+    if !changes.is_empty() {
+        let n = changes.len();
+        changes.truncate(200);
+        journal::ecrire(
+            pool,
+            None,
+            "rattrapage",
+            "document",
+            None,
+            json!({ "regle": "quantités recalées", "lignes": n, "detail": changes }),
+        )
+        .await?;
     }
     for id in &docs {
         if let Err(e) = gmflow_core::depot::evaluer(pool, *id).await {

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update ligne_document set\n           ecomob_ht = case when abs(ecomob_ht) >= $1 then null else ecomob_ht end,\n           deee_ht = case when abs(deee_ht) >= $1 then null else deee_ht end\n         where (abs(ecomob_ht) >= $1 or abs(deee_ht) >= $1) and corrigee_le is null\n         returning document_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "document_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ligne_document",
+            "name": "document_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Numeric"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "dac925cfaa34f768a15f87c171a2b841923716e3027c178fedbc14f00e3d8f99"
+}

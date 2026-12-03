@@ -117,6 +117,12 @@ fn numeros_normalises_et_citations() {
     assert!(!cite("XFA2026118", "FA-2026-118"));
     // Numéro trop court : ignoré.
     assert!(!cite("BL 12", "12"));
+    // Une année ou un mot sans chiffre se trouve dans n'importe quel BL : jamais une preuve.
+    assert!(!cite("Livraison du 03/12/2026", "2026"));
+    assert!(!cite("Avoir sur facture", "AVOIR"));
+    assert!(!cite("Colis 1234 sur palette", "1234"));
+    assert!(cite("Votre facture 26118 du 12/11", "26118"));
+    assert!(cite("Livraison pour facture FA-31", "FA-31"));
 }
 
 #[test]

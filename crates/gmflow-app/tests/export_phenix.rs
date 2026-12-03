@@ -436,3 +436,76 @@ async fn trame_commune_des_bl_d_une_facture() {
     assert_eq!(r.json["trame_prete"], true);
     app.fermer().await;
 }
+
+/// Serveur du magasin qui échoue pour une référence précise et ne connaît aucun article.
+struct MagasinCapricieux;
+
+impl gmflow_core::articles_magasin::Source for MagasinCapricieux {
+    async fn obtenir(
+        &self,
+        chemin: &str,
+        params: &[(&str, &str)],
+    ) -> Result<serde_json::Value, String> {
+        if chemin.contains("PANNE") || params.iter().any(|(_, v)| v.contains("PANNE")) {
+            return Err("le serveur a répondu HTTP 500".into());
+        }
+        Ok(json!({ "data": [], "total": 0 }))
+    }
+}
+
+/// Une ligne en échec n'annule pas la recherche des autres : ce qui est cherché est gardé, la
+/// ligne en échec garde sa valeur d'avant et l'erreur est notée sur la pièce.
+#[tokio::test]
+async fn recherche_au_magasin_garde_les_lignes_trouvees() {
+    let app = Appli::new().await;
+    let sa = app.societe("Frouard").await;
+    let ba = app.boite(sa, "Compta Frouard").await;
+    let eml = gmflow_core::fixtures::eml(
+        "bl-panne@test",
+        "BL 8",
+        &[("bl.pdf", "application/pdf", b"%PDF-1.4 y")],
+        false,
+    );
+    let mail = app.mail_vu(&eml, &[ba]).await;
+    let piece = app.piece_de(mail).await;
+    let bl: i64 = sqlx::query_scalar(
+        "insert into document (piece_jointe_id, mail_id, sha256, etat, voie, type, societe_id,
+             numero, lignes_lues, lu_le)
+         select id, mail_id, sha256, 'lu', 'pdf_texte', 'bl', $2, 'BL/8', true, now()
+         from piece_jointe where id = $1 returning id",
+    )
+    .bind(piece)
+    .bind(sa)
+    .fetch_one(app.pool())
+    .await
+    .unwrap();
+    sqlx::query(
+        r#"insert into ligne_document (document_id, rang, reference, designation, quantite, magasin)
+           values ($1, 0, 'REF-A', 'BOITES LOT DE 3', 2, '{"ancien": true}'),
+                  ($1, 1, 'PANNE', 'VERRES LOT DE 6', 1, '{"ancien": true}'),
+                  ($1, 2, 'REF-C', 'BOLS LOT DE 4', 5, '{"ancien": true}')"#,
+    )
+    .bind(bl)
+    .execute(app.pool())
+    .await
+    .unwrap();
+    gmflow_core::articles_magasin::verifier_document(app.pool(), &MagasinCapricieux, bl)
+        .await
+        .unwrap();
+    let gardees: Vec<(i32, bool)> = sqlx::query_as(
+        "select rang, magasin is not null from ligne_document where document_id = $1 order by rang",
+    )
+    .bind(bl)
+    .fetch_all(app.pool())
+    .await
+    .unwrap();
+    // Lignes 0 et 2 cherchées (inconnues du magasin) ; la ligne 1 garde sa valeur d'avant.
+    assert_eq!(gardees, vec![(0, false), (1, true), (2, false)]);
+    let erreur: Option<String> =
+        sqlx::query_scalar("select magasin_erreur from document where id = $1")
+            .bind(bl)
+            .fetch_one(app.pool())
+            .await
+            .unwrap();
+    assert_eq!(erreur.as_deref(), Some("le serveur a répondu HTTP 500"));
+}

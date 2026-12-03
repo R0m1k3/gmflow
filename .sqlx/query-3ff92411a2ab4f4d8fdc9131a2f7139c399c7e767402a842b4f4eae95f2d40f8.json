@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select fournisseur_id is not null as \"ok!\" from document where id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ok!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "3ff92411a2ab4f4d8fdc9131a2f7139c399c7e767402a842b4f4eae95f2d40f8"
+}

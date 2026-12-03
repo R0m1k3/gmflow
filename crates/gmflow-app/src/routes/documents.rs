@@ -1544,6 +1544,9 @@ pub async fn valider(
             .await
             .map_err(ErreurApi::Interne)?;
     }
+    // Validation humaine : le SIRET et la TVA lus sur la pièce sont appris à sa fiche (le
+    // worker ne les apprend plus d'un rattachement par le nom ou par Claude).
+    gmflow_core::fournisseurs::apprendre_de_la_piece_validee(&etat.pool, id).await?;
     gmflow_core::rapprochement::recalculer(&etat.pool, id)
         .await
         .map_err(ErreurApi::Interne)?;

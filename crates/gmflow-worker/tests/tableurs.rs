@@ -606,6 +606,34 @@ async fn quantite_lue_comme_montant_recalee_au_demarrage() {
     .unwrap();
     assert_eq!((q, colis), (juste, Some(Decimal::ONE)));
     assert_eq!(lecture::recaler_quantites_lues(b.pool()).await.unwrap(), 0);
+    // Chaque recalage est noté au journal, avec la valeur d'avant.
+    let traces: i64 = sqlx::query_scalar(
+        "select count(*) from journal where action = 'rattrapage'
+           and details->>'regle' = 'quantités recalées'",
+    )
+    .fetch_one(b.pool())
+    .await
+    .unwrap();
+    assert_eq!(traces, 2);
+    // Une ligne corrigée à la main n'est jamais recalée, même si sa quantité semble fausse.
+    sqlx::query(
+        "update ligne_document set colis = 7, corrigee_le = now()
+         where document_id = $1 and rang = $2",
+    )
+    .bind(id)
+    .bind(rang)
+    .execute(b.pool())
+    .await
+    .unwrap();
+    assert_eq!(lecture::recaler_quantites_lues(b.pool()).await.unwrap(), 0);
+    let colis: Option<Decimal> =
+        sqlx::query_scalar("select colis from ligne_document where document_id = $1 and rang = $2")
+            .bind(id)
+            .bind(rang)
+            .fetch_one(b.pool())
+            .await
+            .unwrap();
+    assert_eq!(colis, Some(Decimal::from(7)));
     b.fermer().await;
 }
 

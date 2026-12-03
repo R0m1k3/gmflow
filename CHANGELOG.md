@@ -2,6 +2,26 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.10.2 — 3 décembre 2026
+
+Premier lot du chantier « fiabilité » : des corrections sans changement d'écran.
+
+- Une ligne corrigée à la main n'est plus jamais modifiée par les rattrapages du démarrage
+  (quantités recalées, code éco-mobilier effacé). Chaque rattrapage note au journal ce qu'il
+  a changé, avec la valeur d'avant.
+- Fournisseurs : une fiche trouvée par son nom, son domaine ou par Claude n'apprend plus le
+  SIRET ni la TVA lus sur la pièce (une erreur devenait un identifiant sûr). Ils sont appris
+  quand la fiche est trouvée par un identifiant, ou quand vous validez la pièce.
+- Fournisseurs : si Claude ne peut pas répondre au moment de départager plusieurs fiches
+  possibles, aucune fiche n'est plus créée en double. La pièce reste « sans fournisseur » et
+  la question est reposée toutes les quelques minutes (5 essais, puis fiche « à confirmer »
+  comme avant).
+- Liaison BL / facture : un n° de facture « retrouvé » dans le texte d'un BL ne compte que
+  s'il contient un chiffre et, s'il est tout en chiffres, s'il en a au moins 5 (une année
+  comme « 2026 » liait à tort).
+- Recherche au magasin : une coupure passagère est réessayée deux fois ; une ligne en échec
+  n'annule plus la recherche des autres lignes, qui sont gardées.
+
 ## 0.10.1 — 3 décembre 2026
 
 - Tableurs JJA : la colonne « Code produit éco-mobilier » n'est plus prise pour l'éco-mobilier
