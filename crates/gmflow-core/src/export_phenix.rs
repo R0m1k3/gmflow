@@ -595,6 +595,68 @@ pub fn trame(lignes: &[LigneBl], fournisseur: Option<&str>, colonnes: Colonnes) 
     e
 }
 
+/// BL d'une trame commune : son n° et ses lignes.
+#[derive(Debug, Clone, Default)]
+pub struct PieceTrame {
+    pub numero: Option<String>,
+    pub lignes: Vec<LigneBl>,
+}
+
+/// Trame des BL d'une même facture : un seul fichier, les lignes BL après BL. Les alertes d'une
+/// ligne disent de quel BL elle vient, sauf celles de la pièce ouverte (`courant`, son index), qui
+/// gardent leur rang comme dans [`trame`].
+pub fn trame_commune(
+    pieces: &[PieceTrame],
+    courant: Option<usize>,
+    fournisseur: Option<&str>,
+    colonnes: Colonnes,
+) -> Export {
+    let mut origine = Vec::new();
+    let mut lignes = Vec::new();
+    for (p, piece) in pieces.iter().enumerate() {
+        for l in &piece.lignes {
+            origine.push((p, l.rang));
+            lignes.push(LigneBl {
+                rang: lignes.len() as i32,
+                ..l.clone()
+            });
+        }
+    }
+    let mut e = trame(&lignes, fournisseur, colonnes);
+    for a in &mut e.alertes {
+        let Some(&(p, rang)) = a.rang.and_then(|g| origine.get(g as usize)) else {
+            continue;
+        };
+        if Some(p) == courant {
+            a.rang = Some(rang);
+            continue;
+        }
+        let bl = pieces[p]
+            .numero
+            .as_deref()
+            .map(str::trim)
+            .filter(|n| !n.is_empty())
+            .map_or_else(
+                || "BL sans n°".to_string(),
+                |n| {
+                    if n.to_uppercase().starts_with("BL") {
+                        n.to_string()
+                    } else {
+                        format!("BL {n}")
+                    }
+                },
+            );
+        let article = a
+            .article
+            .take()
+            .map(|x| format!(" ({x})"))
+            .unwrap_or_default();
+        a.message = format!("{bl}, ligne {}{article} : {}", rang + 1, a.message);
+        a.rang = None;
+    }
+    e
+}
+
 fn classeur(onglet: &str, colonnes: &[&str], rangees: &[Rangee]) -> Result<Vec<u8>, XlsxError> {
     let mut wb = Workbook::new();
     let ws = wb.add_worksheet();

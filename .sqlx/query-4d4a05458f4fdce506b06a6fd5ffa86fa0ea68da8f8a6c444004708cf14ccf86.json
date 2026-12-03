@@ -1,0 +1,115 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "with f as (\n               select $1::bigint as id where $2\n               union all\n               (select r.facture_id from rapprochement r\n                join document fd on fd.id = r.facture_id\n                where not $2 and r.bl_id = $1 and not r.rejete and fd.etat <> 'ignore'\n                order by (select count(*) from rapprochement x\n                          where x.facture_id = r.facture_id and not x.rejete) desc,\n                         r.facture_id\n                limit 1)\n           )\n           select f.id as \"facture_id!\", fd.numero as facture_numero, b.id, b.numero, b.etat,\n                  b.magasin_demande_le, b.magasin_verifie_le, b.magasin_erreur,\n                  coalesce((b.confiance->>'lignes_tronquees')::boolean, false) as \"tronque!\"\n           from f join document fd on fd.id = f.id\n           join rapprochement r on r.facture_id = f.id and not r.rejete\n           join document b on b.id = r.bl_id\n           where b.type = 'bl' and b.etat <> 'ignore'\n           order by b.date_document nulls last, b.numero, b.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "facture_id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "facture_numero",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "document",
+            "name": "numero"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "document",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "numero",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "document",
+            "name": "numero"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "etat",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "document",
+            "name": "etat"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "magasin_demande_le",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "document",
+            "name": "magasin_demande_le"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "magasin_verifie_le",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "document",
+            "name": "magasin_verifie_le"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "magasin_erreur",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "document",
+            "name": "magasin_erreur"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "tronque!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      null,
+      true,
+      false,
+      true,
+      false,
+      true,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "4d4a05458f4fdce506b06a6fd5ffa86fa0ea68da8f8a6c444004708cf14ccf86"
+}
