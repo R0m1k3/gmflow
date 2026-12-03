@@ -819,3 +819,55 @@ async fn tableur_lu_avec_une_feuille_de_detail_relu_au_demarrage() {
     assert_eq!(lecture::relire_tableurs_mal_lus(b.pool()).await.unwrap(), 0);
     b.fermer().await;
 }
+
+#[tokio::test]
+async fn code_eco_mobilier_pris_pour_un_montant_relu_au_demarrage() {
+    let faux = FauxClaude::new(&facture_ht_seul(), "{}");
+    let b = banc(&faux).await;
+    let a = societe(&b).await;
+    let m = mail(
+        &b,
+        a,
+        &fixtures::eml(
+            "tab-ecomob@test",
+            "Facture",
+            &[("facture.xlsx", "", &facture_sud_trading())],
+            false,
+        ),
+    )
+    .await;
+    let id = lire_le_document(&b, m).await;
+    assert_eq!(
+        lecture::relire_codes_eco_mobilier(b.pool()).await.unwrap(),
+        0
+    );
+    // Lu avant 0.10.1 : « Code produit éco-mobilier » pris pour l'éco-mobilier HT.
+    let code = "update ligne_document set ecomob_ht = 2020123456
+                where id = (select min(id) from ligne_document where document_id = $1)";
+    sqlx::query(code).bind(id).execute(b.pool()).await.unwrap();
+    assert_eq!(
+        lecture::relire_codes_eco_mobilier(b.pool()).await.unwrap(),
+        1
+    );
+    assert_eq!(lire_le_document(&b, m).await, id);
+    let codes = "select count(*) from ligne_document where document_id = $1 and ecomob_ht >= 1000";
+    let n: i64 = sqlx::query_scalar(codes)
+        .bind(id)
+        .fetch_one(b.pool())
+        .await
+        .unwrap();
+    assert_eq!(n, 0);
+    // Une seule relecture ; ensuite (ou sur une pièce validée) le code est seulement effacé.
+    sqlx::query(code).bind(id).execute(b.pool()).await.unwrap();
+    assert_eq!(
+        lecture::relire_codes_eco_mobilier(b.pool()).await.unwrap(),
+        0
+    );
+    let n: i64 = sqlx::query_scalar(codes)
+        .bind(id)
+        .fetch_one(b.pool())
+        .await
+        .unwrap();
+    assert_eq!(n, 0);
+    b.fermer().await;
+}

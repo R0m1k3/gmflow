@@ -2,6 +2,13 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.10.1 — 3 décembre 2026
+
+- Tableurs JJA : la colonne « Code produit éco-mobilier » n'est plus prise pour l'éco-mobilier
+  HT ; c'est la colonne « ECOMOB HT » qui est lue (la trame Phénix portait le code, 2,02E+09,
+  au lieu du montant). Une éco-participation par unité de 1 000 € ou plus est ignorée.
+- Au démarrage, les tableurs touchés pas encore validés sont relus une fois ; sur les autres
+  pièces, le code est effacé (éco-mobilier vide, donc 0 dans la trame).
 ## 0.10.0 — 3 décembre 2026
 
 - Export Phénix : quand une facture a plusieurs BL liés, la trame BO Phénix est un seul fichier
