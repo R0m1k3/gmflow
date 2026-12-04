@@ -859,6 +859,65 @@ async fn tableur_lu_avec_une_feuille_de_detail_relu_au_demarrage() {
     b.fermer().await;
 }
 
+/// Lu avant 0.14.0 : la feuille de détail était ignorée. Une pièce avec un lot présumé et sans
+/// composant est relue une fois au démarrage.
+#[tokio::test]
+async fn tableur_avec_un_lot_relu_une_fois_pour_ses_composants() {
+    let faux = FauxClaude::new(&facture_ht_seul(), "{}");
+    let b = banc(&faux).await;
+    let a = societe(&b).await;
+    let m = mail(
+        &b,
+        a,
+        &fixtures::eml(
+            "tab-lot@test",
+            "Facture",
+            &[("facture.xlsx", "", &facture_sud_trading())],
+            false,
+        ),
+    )
+    .await;
+    let id = lire_le_document(&b, m).await;
+    // Pas de lot : rien à relire.
+    assert_eq!(
+        lecture::relire_tableurs_sans_enfants(b.pool())
+            .await
+            .unwrap(),
+        0
+    );
+    sqlx::query(
+        "update ligne_document set designation = 'LOT DE 3 PANIERS'
+         where id = (select min(id) from ligne_document where document_id = $1)",
+    )
+    .bind(id)
+    .execute(b.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        lecture::relire_tableurs_sans_enfants(b.pool())
+            .await
+            .unwrap(),
+        1
+    );
+    assert_eq!(lire_le_document(&b, m).await, id);
+    // Une seule fois, même si la pièce n'a toujours pas de composant.
+    sqlx::query(
+        "update ligne_document set designation = 'LOT DE 3 PANIERS'
+         where id = (select min(id) from ligne_document where document_id = $1)",
+    )
+    .bind(id)
+    .execute(b.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        lecture::relire_tableurs_sans_enfants(b.pool())
+            .await
+            .unwrap(),
+        0
+    );
+    b.fermer().await;
+}
+
 #[tokio::test]
 async fn code_eco_mobilier_pris_pour_un_montant_relu_au_demarrage() {
     let faux = FauxClaude::new(&facture_ht_seul(), "{}");

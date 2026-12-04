@@ -555,19 +555,23 @@ pub async fn ecrire_lignes(
         .iter()
         .map(|l| serde_json::to_value(&l.ajustements).unwrap_or_else(|_| serde_json::json!([])))
         .collect();
+    let enfants: Vec<serde_json::Value> = lignes
+        .iter()
+        .map(|l| serde_json::to_value(&l.enfants).unwrap_or_else(|_| serde_json::json!([])))
+        .collect();
     sqlx::query!(
         r#"insert into ligne_document (document_id, rang, reference, designation, quantite, unite,
                                        prix_unitaire_ht, montant_ht, gencod, colis, pcb,
                                        remise_taux, taux_tva, deee_ht, ecomob_ht, pv_conseille,
-                                       ajustements)
+                                       ajustements, enfants)
            select $1, r, re, de, q::numeric(14, 3), u, p::numeric(14, 4), m::numeric(14, 2), g,
                   c::numeric(14, 3), pc::numeric(14, 3), rt::numeric(8, 4), tv::numeric(6, 3),
-                  dh::numeric(14, 4), eh::numeric(14, 4), pv::numeric(14, 4), aj
+                  dh::numeric(14, 4), eh::numeric(14, 4), pv::numeric(14, 4), aj, en
            from unnest($2::int[], $3::text[], $4::text[], $5::numeric[], $6::text[], $7::numeric[],
                        $8::numeric[], $9::text[], $10::numeric[], $11::numeric[], $12::numeric[],
                        $13::numeric[], $14::numeric[], $15::numeric[], $16::numeric[],
-                       $17::jsonb[])
-                as t(r, re, de, q, u, p, m, g, c, pc, rt, tv, dh, eh, pv, aj)"#,
+                       $17::jsonb[], $18::jsonb[])
+                as t(r, re, de, q, u, p, m, g, c, pc, rt, tv, dh, eh, pv, aj, en)"#,
         document_id,
         &rangs,
         &refs as &[Option<String>],
@@ -584,7 +588,8 @@ pub async fn ecrire_lignes(
         &deee as &[Option<Decimal>],
         &ecomob as &[Option<Decimal>],
         &pvc as &[Option<Decimal>],
-        &ajustements
+        &ajustements,
+        &enfants
     )
     .execute(&mut *c)
     .await?;

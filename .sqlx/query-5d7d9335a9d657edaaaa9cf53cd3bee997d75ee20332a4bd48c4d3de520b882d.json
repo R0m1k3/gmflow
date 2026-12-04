@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into ligne_document (document_id, rang, reference, designation, quantite, unite,\n                                     prix_unitaire_ht, montant_ht, gencod, colis, pcb, remise_taux,\n                                     taux_tva, deee_ht, ecomob_ht, pv_conseille, magasin,\n                                     corrigee_le, corrigee_par, ajustements, enfants)\n         select $1, rang, reference, designation, quantite, unite, prix_unitaire_ht, montant_ht,\n                gencod, colis, pcb, remise_taux, taux_tva, deee_ht, ecomob_ht, pv_conseille, magasin,\n                corrigee_le, corrigee_par, ajustements, enfants\n         from ligne_document where document_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5d7d9335a9d657edaaaa9cf53cd3bee997d75ee20332a4bd48c4d3de520b882d"
+}
