@@ -2,6 +2,16 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.15.1 — 4 décembre 2026
+
+- Fiche d'un BL ou d'une facture : nouveau bloc **Lots**, au-dessus de l'export Phénix. Une ligne
+  par lot avec son état (nouveau, sans composants, existe, identique), ses composants et leurs
+  prix d'achat, et le choix « Créer | Ne pas créer » (cliquer de nouveau le choix fait le remet à
+  décider). En dépliant la ligne : les composants T1, T2… avec gencod, PA et PV conseillé
+  modifiables, le total comparé au prix du lot, « Ajouter un composant » pour un lot dont le
+  nombre n'a pas pu être lu. « Tout créer » crée d'un clic les lots dont les composants sont
+  connus (BL JJA). L'export Phénix se met à jour à chaque décision.
+
 ## 0.15.0 — 4 décembre 2026
 
 - Export Phénix, refonte des lots. La **matrice** (commande) reprend chaque ligne du BL telle

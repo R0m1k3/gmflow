@@ -47,6 +47,13 @@ modèles du magasin :
 - **Décision** (bloc Lots, `lot_decision`) : « Créer le lot » ou « Ne pas créer » (le lot reste un
   seul article). Tant qu'un lot attend sa décision, la trame n'est pas téléchargeable (la matrice
   l'est). Une relecture de la pièce efface les décisions.
+- **Bloc Lots** (`web/src/lib/ui/DocLots.svelte`, au-dessus du bloc Export Phénix) : une ligne par
+  lot (désignation ; état · composants · PA), « Créer | Ne pas créer » à droite (re-cliquer le choix
+  fait = `DELETE`, le lot redevient à décider) ; la ligne se déplie sur les composants (PA, PV
+  conseillé modifiables, gencod aussi pour des composants proposés ou saisis, « Ajouter un
+  composant », total comparé au prix du lot). « Tout créer » : lots à décider ayant au moins deux
+  composants. Lot existant ou identique : étiquette, sans choix. Trame commune : le n° du BL
+  d'origine est donné.
 - **Dans la trame**, un lot créé : la ligne mère telle que sur le BL (quantité, colisage, prix,
   éco-participation), puis chaque composant : `NUMERO DE LOT` = n° de ligne de la mère, réf. de la
   mère + `/1`, `/2`…, libellé de la mère + ` T1`, ` T2`…, gencod du composant, colisage 1, prix
