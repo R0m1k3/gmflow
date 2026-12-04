@@ -2,6 +2,22 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.15.0 — 4 décembre 2026
+
+- Export Phénix, refonte des lots. La **matrice** (commande) reprend chaque ligne du BL telle
+  quelle : un lot reste sa ligne, il n'est plus remplacé par les composants du magasin. La
+  **trame** ne sert plus qu'à créer ce qui n'existe pas : seulement les articles inconnus du
+  magasin (une fois chacun, quantités additionnées) et les lots à créer, toutes les lignes
+  numérotées.
+- Chaque ligne d'un BL est désormais cherchée au magasin, pas seulement les lots présumés.
+- Lots : un lot inconnu, ou connu sans composants, attend une décision (« Créer le lot » ou
+  « Ne pas créer ») avant que la trame soit téléchargeable. Composants proposés : ceux de JJA
+  (feuille de détail), sinon calculés d'après la désignation (« X3 », « LOT DE 3 ») avec les prix
+  répartis selon la taille. Un lot créé : la mère, puis T1 (le plus petit), T2… : réf. de la
+  mère + « /1 », libellé + « T1 », gencod, colisage 1, prix d'achat et PV conseillé, « NUMERO DE
+  LOT » = n° de ligne de la mère ; chaque lot sur son fond de couleur. Lot de produits
+  identiques : pas de délotage.
+
 ## 0.14.0 — 4 décembre 2026
 
 - BL JJA en Excel : la feuille « détail gencod fille » n'est plus ignorée. Chaque article garde

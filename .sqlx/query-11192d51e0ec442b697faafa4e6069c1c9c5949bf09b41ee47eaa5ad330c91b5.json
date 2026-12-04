@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into lot_decision (ligne_id, creer, enfants, decide_par)\n         values ($1, $2, $3, $4)\n         on conflict (ligne_id) do update\n         set creer = excluded.creer, enfants = excluded.enfants,\n             decide_par = excluded.decide_par, decide_le = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Bool",
+        "Jsonb",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "11192d51e0ec442b697faafa4e6069c1c9c5949bf09b41ee47eaa5ad330c91b5"
+}

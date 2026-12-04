@@ -1,10 +1,21 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select rang, reference, designation, quantite, prix_unitaire_ht as prix,\n                  montant_ht as montant, gencod, colis, pcb, remise_taux as remise,\n                  taux_tva as tva, deee_ht as deee, ecomob_ht as ecomob, pv_conseille as pvc,\n                  magasin\n           from ligne_document where document_id = $1 order by rang",
+  "query": "select l.id, l.rang, l.reference, l.designation, l.quantite,\n                  l.prix_unitaire_ht as prix, l.montant_ht as montant, l.gencod, l.colis, l.pcb,\n                  l.remise_taux as remise, l.taux_tva as tva, l.deee_ht as deee,\n                  l.ecomob_ht as ecomob, l.pv_conseille as pvc, l.magasin, l.enfants,\n                  d.creer as \"creer?\", d.enfants as decision_enfants\n           from ligne_document l left join lot_decision d on d.ligne_id = l.id\n           where l.document_id = $1 order by l.rang",
   "describe": {
     "columns": [
       {
         "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "ligne_document",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
         "name": "rang",
         "type_info": "Int4",
         "origin": {
@@ -15,7 +26,7 @@
         }
       },
       {
-        "ordinal": 1,
+        "ordinal": 2,
         "name": "reference",
         "type_info": "Text",
         "origin": {
@@ -26,7 +37,7 @@
         }
       },
       {
-        "ordinal": 2,
+        "ordinal": 3,
         "name": "designation",
         "type_info": "Text",
         "origin": {
@@ -37,7 +48,7 @@
         }
       },
       {
-        "ordinal": 3,
+        "ordinal": 4,
         "name": "quantite",
         "type_info": "Numeric",
         "origin": {
@@ -48,7 +59,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 5,
         "name": "prix",
         "type_info": "Numeric",
         "origin": {
@@ -59,7 +70,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 6,
         "name": "montant",
         "type_info": "Numeric",
         "origin": {
@@ -70,7 +81,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "gencod",
         "type_info": "Text",
         "origin": {
@@ -81,7 +92,7 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "colis",
         "type_info": "Numeric",
         "origin": {
@@ -92,7 +103,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "pcb",
         "type_info": "Numeric",
         "origin": {
@@ -103,7 +114,7 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "remise",
         "type_info": "Numeric",
         "origin": {
@@ -114,7 +125,7 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "tva",
         "type_info": "Numeric",
         "origin": {
@@ -125,7 +136,7 @@
         }
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "deee",
         "type_info": "Numeric",
         "origin": {
@@ -136,7 +147,7 @@
         }
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "ecomob",
         "type_info": "Numeric",
         "origin": {
@@ -147,7 +158,7 @@
         }
       },
       {
-        "ordinal": 13,
+        "ordinal": 14,
         "name": "pvc",
         "type_info": "Numeric",
         "origin": {
@@ -158,13 +169,46 @@
         }
       },
       {
-        "ordinal": 14,
+        "ordinal": 15,
         "name": "magasin",
         "type_info": "Jsonb",
         "origin": {
           "Table": {
             "table": "ligne_document",
             "name": "magasin"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "enfants",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "ligne_document",
+            "name": "enfants"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "creer?",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "lot_decision",
+            "name": "creer"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "decision_enfants",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "lot_decision",
+            "name": "enfants"
           }
         }
       }
@@ -175,6 +219,7 @@
       ]
     },
     "nullable": [
+      false,
       false,
       true,
       true,
@@ -189,8 +234,11 @@
       true,
       true,
       true,
+      true,
+      false,
+      true,
       true
     ]
   },
-  "hash": "6d23f6b28957b8b1da1d8cadf535b2eed3d6aa45f77457a69b65cc63673b585e"
+  "hash": "86bb44efe2636ff1c62eaf589a6867c9dfa70e8ec60f85849dc32539a49d31ff"
 }

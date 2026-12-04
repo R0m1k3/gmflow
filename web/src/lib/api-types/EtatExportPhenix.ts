@@ -22,12 +22,14 @@ export type EtatExportPhenix = {
   colonnes: Colonnes;
   lignes: number;
   /**
-   * Lignes cherchées au magasin : celles qui ressemblent à un lot.
+   * Lignes retrouvées au magasin (toutes les lignes y sont cherchées).
    */
-  cherchees: number;
   trouves: number;
+  /**
+   * Lots de la trame (pièce, ou BL de la facture) ; ceux qui attendent une décision.
+   */
   lots: number;
-  composants: number;
+  lots_a_decider: number;
   /**
    * Aucun gencod ni colisage lu : BL lu avant l'export, à relire.
    */
@@ -45,7 +47,8 @@ export type EtatExportPhenix = {
    */
   trame_commune: TrameCommune | null;
   /**
-   * La trame peut être téléchargée (tous les BL de la trame commune lus et cherchés).
+   * La trame peut être téléchargée (tous les BL de la trame commune lus et cherchés, chaque
+   * lot décidé).
    */
   trame_prete: boolean;
 };

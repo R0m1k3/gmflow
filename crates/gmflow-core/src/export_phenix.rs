@@ -4,16 +4,20 @@
 //! - la **trame d'import** des fiches produits (le plus d'informations possible, code
 //!   fournisseur BO renseigné).
 //!
-//! Tout vient du BL (prix, quantités, TVA, éco-participations), sauf pour les lots : une ligne
-//! de lot est remplacée par ses composants tels que le magasin les connaît, et le prix
-//! d'achat des composants est rééquilibré pour que leur total redonne le prix du lot sur le BL.
-//! Dans la trame, un lot est un « lot de vente » : ligne mère puis composants (« NUM LOT
-//! VENTE » = n° de la ligne mère, « QTE LOT VENTE » = quantité dans le lot).
+//! Tout vient du BL (prix, quantités, TVA, éco-participations). La matrice (commande) reprend
+//! toutes les lignes telles quelles, un lot compris. La trame (création des fiches) ne reprend
+//! que ce que le magasin ne connaît pas : les articles inconnus, et les lots que l'utilisateur
+//! a décidé de créer (`crate::lots`) : ligne mère puis ses composants T1, T2… (« NUMERO DE
+//! LOT » = n° de ligne de la mère), sur un fond de couleur propre à chaque lot.
 
-use rust_xlsxwriter::{Workbook, XlsxError};
+use rust_xlsxwriter::{Color, Format, Workbook, XlsxError};
 use serde::Serialize;
 
-use crate::articles_magasin::{ArticleMagasin, Composant};
+use std::collections::{HashMap, HashSet};
+
+use crate::articles_magasin::ArticleMagasin;
+use crate::lecture::extraction::Enfant;
+use crate::lots::{self, DecisionLot};
 use crate::montant::{self, Decimal, dec};
 
 /// En-têtes de la matrice, à l'identique du modèle (« REMISE » suivi d'une espace).
@@ -131,7 +135,7 @@ pub const COLONNES_TRAME: [&str; 105] = [
 
 /// Colonnes d'identification remplies depuis le BL, réglées par fournisseur (fiche, sinon son
 /// groupe ; les deux par défaut) : certains fournisseurs impriment une référence ou un gencod
-/// que le magasin ne veut pas reprendre. Les composants d'un lot gardent ceux du magasin.
+/// que le magasin ne veut pas reprendre.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
 #[serde(rename_all = "snake_case")]
@@ -164,6 +168,8 @@ impl Colonnes {
 /// Ligne de BL telle que lue, avec l'article retrouvé au magasin.
 #[derive(Debug, Clone, Default)]
 pub struct LigneBl {
+    /// `ligne_document.id`.
+    pub id: i64,
     pub rang: i32,
     pub reference: Option<String>,
     pub designation: Option<String>,
@@ -179,6 +185,10 @@ pub struct LigneBl {
     pub ecomob_ht: Option<Decimal>,
     pub pv_conseille: Option<Decimal>,
     pub magasin: Option<ArticleMagasin>,
+    /// Filles données par le fournisseur (composants d'un lot, assortiment).
+    pub enfants: Vec<Enfant>,
+    /// Décision de l'utilisateur sur le lot de cette ligne.
+    pub decision: Option<DecisionLot>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -204,7 +214,12 @@ pub struct Alerte {
 pub struct Export {
     pub rangees: Vec<Rangee>,
     pub alertes: Vec<Alerte>,
+    /// Couleur de fond (RVB) de chaque rangée ; absente ou `None` : pas de fond.
+    pub fonds: Vec<Option<u32>>,
 }
+
+/// Fonds des lots créés dans la trame, en alternance (vert, jaune, bleu pâles).
+pub const FONDS_LOTS: [u32; 3] = [0xD8F3DC, 0xFFF3BF, 0xDCEBFA];
 
 fn arrondi(x: Decimal, decimales: u32) -> Decimal {
     montant::arrondi(x, decimales)
@@ -213,8 +228,6 @@ fn arrondi(x: Decimal, decimales: u32) -> Decimal {
 const ZERO: Decimal = Decimal::ZERO;
 /// Écart (en unités) au-delà duquel la quantité imprimée et colis × PCB diffèrent.
 const ECART_QUANTITE: Decimal = dec!(0.001);
-/// Écart sous lequel le total des prix du magasin vaut déjà le prix du lot.
-const DEMI_CENTIME: Decimal = dec!(0.005);
 
 fn texte(v: Option<&str>) -> Option<Cellule> {
     v.map(str::trim)
@@ -275,73 +288,6 @@ pub fn prix_achat(l: &LigneBl) -> (Option<Decimal>, Option<Decimal>) {
     }
 }
 
-/// Prix d'achat de chaque composant pour que Σ prix × quantité = `prix_lot`. On garde la
-/// répartition du magasin (prix d'achat, sinon prix de vente, sinon à parts égales) ; si le
-/// total colle déjà, les prix du magasin restent tels quels. Sans prix du lot : ceux du magasin.
-/// Les prix ont 4 décimales ; le reste d'arrondi va sur le composant qui pèse le plus parmi
-/// ceux en quantité 1 (Σ prix × quantité retombe alors exactement sur le prix du lot), à
-/// défaut sur celui qui pèse le plus (au plus près).
-pub fn prix_composants(
-    prix_lot: Option<Decimal>,
-    composants: &[Composant],
-) -> Vec<Option<Decimal>> {
-    let Some(p) = prix_lot.filter(|p| *p > ZERO) else {
-        return composants.iter().map(|c| c.pa).collect();
-    };
-    let poids = |f: fn(&Composant) -> Option<Decimal>| -> Option<Vec<Decimal>> {
-        composants
-            .iter()
-            .map(|c| f(c).filter(|x| *x > ZERO))
-            .collect()
-    };
-    let (base, du_magasin) = match poids(|c| c.pa) {
-        Some(v) => (v, true),
-        None => match poids(|c| c.pv) {
-            Some(v) => (v, false),
-            None => (vec![Decimal::ONE; composants.len()], false),
-        },
-    };
-    let total: Decimal = base
-        .iter()
-        .zip(composants)
-        .map(|(b, c)| b * c.quantite)
-        .sum();
-    if total <= ZERO {
-        return vec![None; composants.len()];
-    }
-    if du_magasin && (total - p).abs() < DEMI_CENTIME {
-        return base.into_iter().map(Some).collect();
-    }
-    let mut prix: Vec<Decimal> = base
-        .iter()
-        .map(|b| arrondi(b * p / total, montant::DEC_PRIX))
-        .collect();
-    let reste = p - prix
-        .iter()
-        .zip(composants)
-        .map(|(x, c)| x * c.quantite)
-        .sum::<Decimal>();
-    let part = |i: usize| base[i] * composants[i].quantite;
-    let plus_lourd = |unite: bool| {
-        (0..composants.len())
-            .filter(|i| !unite || composants[*i].quantite == Decimal::ONE)
-            .max_by_key(|i| part(*i))
-    };
-    if !reste.is_zero()
-        && let Some(k) = plus_lourd(true).or_else(|| plus_lourd(false))
-    {
-        let corrige = arrondi(prix[k] + reste / composants[k].quantite, montant::DEC_PRIX);
-        if corrige > ZERO {
-            prix[k] = corrige;
-        }
-    }
-    prix.into_iter().map(Some).collect()
-}
-
-fn lot(l: &LigneBl) -> Option<&ArticleMagasin> {
-    l.magasin.as_ref().filter(|a| !a.composants.is_empty())
-}
-
 fn alerte(a: &mut Vec<Alerte>, l: &LigneBl, m: impl Into<String>) {
     a.push(Alerte {
         rang: Some(l.rang),
@@ -392,46 +338,19 @@ fn controler(l: &LigneBl, colonnes: Colonnes, a: &mut Vec<Alerte>) {
         );
     }
     if prix_achat(l).0.is_none() {
-        alerte(
-            a,
-            l,
-            if lot(l).is_some() {
-                "prix du lot absent du BL : prix des composants du magasin"
-            } else {
-                "prix d'achat absent du BL"
-            },
-        );
+        alerte(a, l, "prix d'achat absent du BL");
     }
 }
 
-/// Matrice d'intégration (commande) : une rangée par article, les lots remplacés par leurs
-/// composants.
+/// Matrice d'intégration (commande) : une rangée par ligne du BL, telle quelle (un lot reste
+/// une ligne), sans code article.
 pub fn matrice(lignes: &[LigneBl], colonnes: Colonnes) -> Export {
     let mut e = Export::default();
     for l in lignes {
         controler(l, colonnes, &mut e.alertes);
         let u = unites(l);
         let (pa, remise) = prix_achat(l);
-        if let Some(a) = lot(l) {
-            let prix = prix_composants(pa, &a.composants);
-            for (c, p) in a.composants.iter().zip(prix) {
-                let mut r = Rangee::new();
-                pousser(&mut r, "CODEIN", texte(c.codein.as_deref()));
-                pousser(&mut r, "GENCOD", texte(c.gencod.as_deref()));
-                pousser(&mut r, "REFERENCE", texte(c.reference.as_deref()));
-                pousser(
-                    &mut r,
-                    "QTECDE",
-                    nombre(u.map(|u| arrondi(u * c.quantite, montant::DEC_QUANTITE))),
-                );
-                pousser(&mut r, "PA", nombre(p));
-                pousser(&mut r, "REMISE ", nombre(remise));
-                e.rangees.push(r);
-            }
-            continue;
-        }
-        // Hors lot : gencod et référence du BL seulement (selon le réglage du fournisseur),
-        // pas de code article.
+        // Gencod et référence du BL seulement (selon le réglage du fournisseur).
         let gencod = gencod_bl(l).filter(|_| colonnes.gencod());
         let reference = l.reference.as_deref().filter(|_| colonnes.reference());
         if gencod.is_none() && reference.is_none() {
@@ -456,24 +375,18 @@ pub fn matrice(lignes: &[LigneBl], colonnes: Colonnes) -> Export {
     e
 }
 
-/// Colonne d'éco-participation d'un composant : celle que le BL donne pour le lot.
-fn colonne_eco(l: &LigneBl) -> Option<&'static str> {
-    match (
-        l.deee_ht.is_some_and(|x| x > ZERO),
-        l.ecomob_ht.is_some_and(|x| x > ZERO),
-    ) {
-        (true, false) => Some("DEEE HT"),
-        (false, true) => Some("Ecomob HT"),
-        _ => None,
-    }
-}
-
 /// Éco-participation de la trame : 0 quand le BL n'en donne pas (colonne jamais vide).
 fn eco(v: Option<Decimal>) -> Option<Cellule> {
     nombre(Some(v.filter(|x| *x > ZERO).unwrap_or_default()))
 }
 
-/// Trame d'import BO Phénix (fiches produits). `fournisseur` : code BO Phénix.
+/// Trame d'import BO Phénix (création des fiches produits). `fournisseur` : code BO Phénix.
+/// Seulement ce que le magasin ne connaît pas : un article inconnu (une fois, quantités de ses
+/// lignes additionnées), et chaque lot à créer (`lots::Lot::a_creer`) : sa ligne mère, puis ses
+/// composants T1, T2… (réf. de la mère + « /n », libellé + « Tn », gencod du fournisseur,
+/// colisage 1, prix d'achat et PV conseillé ; ni quantité ni éco-participation, que Phénix
+/// calcule), « NUMERO DE LOT » = n° de ligne de la mère, sur un fond propre au lot. Toutes les
+/// lignes sont numérotées (« NUMERO LIGNE »).
 pub fn trame(lignes: &[LigneBl], fournisseur: Option<&str>, colonnes: Colonnes) -> Export {
     let mut e = Export::default();
     if fournisseur.is_none() {
@@ -485,20 +398,60 @@ pub fn trame(lignes: &[LigneBl], fournisseur: Option<&str>, colonnes: Colonnes) 
         });
     }
     let fou = || texte(fournisseur);
-    let mut numero = 0;
+    let lots = lots::analyser(lignes);
+    let mut quantites: HashMap<String, Decimal> = HashMap::new();
     for l in lignes {
+        if let (Some(k), Some(u)) = (lots::cle_article(l), unites(l)) {
+            *quantites.entry(k).or_default() += u;
+        }
+    }
+    let mut vus = HashSet::new();
+    let (mut numero, mut n_lots) = (0, 0);
+    for l in lignes {
+        let cle = lots::cle_article(l);
+        if let Some(k) = &cle
+            && !vus.insert(k.clone())
+        {
+            continue;
+        }
+        let lot = lots.iter().find(|x| x.rang == l.rang);
+        let a_creer = lot.filter(|x| x.a_creer());
+        if a_creer.is_none() {
+            // Connu du magasin (lot compris, existant ou non détaillé) : rien à créer.
+            if l.magasin.is_some() {
+                continue;
+            }
+            if let Some(x) = lot {
+                if x.a_decider() {
+                    alerte(
+                        &mut e.alertes,
+                        l,
+                        "lot à décider (bloc Lots) : créer le lot ou le laisser en un seul article",
+                    );
+                } else if x.creer == Some(true) {
+                    alerte(
+                        &mut e.alertes,
+                        l,
+                        "lot à créer sans composants : indiquer ses composants (bloc Lots)",
+                    );
+                }
+            }
+        }
         controler(l, colonnes, &mut e.alertes);
         let (pa, _) = prix_achat(l);
-        // N° de ligne et TVA laissés vides : le magasin les saisit dans Phénix. Le numéro sert
-        // seulement à rattacher les composants d'un lot à leur ligne mère (NUM LOT VENTE).
         numero += 1;
+        let mere = numero;
+        let fond = a_creer.map(|_| {
+            n_lots += 1;
+            FONDS_LOTS[(n_lots - 1) % FONDS_LOTS.len()]
+        });
         let mut r = Rangee::new();
-        // Codein et données du magasin pour un lot seulement ; sinon tout vient du BL.
-        let mere = lot(l);
+        pousser(&mut r, "NUMERO LIGNE", nombre(Some(Decimal::from(mere))));
+        // Code article d'une mère connue du magasin (lot sans composants), pour la retrouver.
         pousser(
             &mut r,
             "Codein",
-            texte(mere.and_then(|a| a.codein.as_deref())),
+            texte(l.magasin.as_ref().and_then(|a| a.codein.as_deref())),
         );
         pousser(&mut r, "Fournisseur", fou());
         pousser(
@@ -509,87 +462,77 @@ pub fn trame(lignes: &[LigneBl], fournisseur: Option<&str>, colonnes: Colonnes) 
         pousser(
             &mut r,
             "Gencod",
-            texte(
-                gencod_bl(l)
-                    .or_else(|| mere.and_then(|a| a.gencod.as_deref()))
-                    .filter(|_| colonnes.gencod()),
-            ),
+            texte(gencod_bl(l).filter(|_| colonnes.gencod())),
         );
-        pousser(
-            &mut r,
-            "LIBELLE",
-            majuscules(
-                l.designation
-                    .as_deref()
-                    .or_else(|| mere.and_then(|a| a.libelle.as_deref())),
-            ),
-        );
+        pousser(&mut r, "LIBELLE", majuscules(l.designation.as_deref()));
         pousser(&mut r, "Colisage", nombre(l.pcb.filter(|p| *p > ZERO)));
-        // Même quantité que la matrice (colis × PCB, sinon la quantité imprimée) ; pour un lot,
-        // sur la ligne mère : ses composants ont leur nombre dans le lot (QTE LOT VENTE).
-        pousser(&mut r, "Qté à commander", nombre(unites(l)));
+        let q = cle
+            .as_ref()
+            .and_then(|k| quantites.get(k).copied())
+            .or_else(|| unites(l));
+        pousser(&mut r, "Qté à commander", nombre(q));
         pousser(&mut r, "PV_Conseille", nombre(l.pv_conseille));
-        let Some(a) = mere else {
-            if l.magasin.is_none() && crate::articles_magasin::semble_lot(l.designation.as_deref())
-            {
+        pousser(&mut r, "PrixAchat", nombre(pa));
+        pousser(&mut r, "DEEE HT", eco(l.deee_ht));
+        pousser(&mut r, "Ecomob HT", eco(l.ecomob_ht));
+        e.rangees.push(r);
+        e.fonds.push(fond);
+        let Some(x) = a_creer else {
+            continue;
+        };
+        let libelle = l
+            .designation
+            .as_deref()
+            .map(|d| d.trim().to_uppercase())
+            .unwrap_or_default();
+        let reference = l
+            .reference
+            .as_deref()
+            .map(str::trim)
+            .filter(|r| !r.is_empty());
+        for (k, c) in x.enfants.iter().enumerate() {
+            let t = k + 1;
+            numero += 1;
+            let mut r = Rangee::new();
+            pousser(&mut r, "NUMERO LIGNE", nombre(Some(Decimal::from(numero))));
+            pousser(&mut r, "NUMERO DE LOT", nombre(Some(Decimal::from(mere))));
+            pousser(&mut r, "Fournisseur", fou());
+            pousser(
+                &mut r,
+                "Ref Fournisseur",
+                texte(reference.map(|re| format!("{re}/{t}")).as_deref()),
+            );
+            let g = c.gencod.as_deref().map(str::trim).filter(|g| !g.is_empty());
+            match g {
+                Some(g) if crate::lecture::xml::gencod_valide(g) => {
+                    pousser(&mut r, "Gencod", texte(Some(g)));
+                }
+                Some(g) => alerte(
+                    &mut e.alertes,
+                    l,
+                    format!(
+                        "composant T{t} : gencod « {g} » invalide (clé de contrôle fausse), laissé vide"
+                    ),
+                ),
+                None => {}
+            }
+            pousser(
+                &mut r,
+                "LIBELLE",
+                texte(Some(format!("{libelle} T{t}").trim())),
+            );
+            pousser(&mut r, "Colisage", nombre(Some(Decimal::ONE)));
+            pousser(&mut r, "PrixAchat", nombre(c.prix_achat_ht));
+            pousser(&mut r, "PV_Conseille", nombre(c.pv_conseille));
+            if c.prix_achat_ht.is_none() {
                 alerte(
                     &mut e.alertes,
                     l,
-                    "lot présumé inconnu du magasin : composants non détaillés, prix de vente et famille à fixer",
+                    format!("composant T{t} sans prix d'achat"),
                 );
             }
-            pousser(&mut r, "PrixAchat", nombre(pa));
-            pousser(&mut r, "DEEE HT", eco(l.deee_ht));
-            pousser(&mut r, "Ecomob HT", eco(l.ecomob_ht));
             e.rangees.push(r);
-            continue;
-        };
-        // Lot de vente : ligne mère, puis ses composants.
-        let num_mere = numero;
-        e.rangees.push(r);
-        let colonne = colonne_eco(l);
-        if colonne.is_none() && a.composants.iter().any(|c| c.eco_ht.is_some()) {
-            alerte(
-                &mut e.alertes,
-                l,
-                "lot : le BL ne dit pas si l'éco-participation est DEEE ou Ecomob, composants sans éco-participation",
-            );
-        }
-        for (c, p) in a.composants.iter().zip(prix_composants(pa, &a.composants)) {
-            numero += 1;
-            let mut r = Rangee::new();
-            pousser(
-                &mut r,
-                "NUM LOT VENTE",
-                nombre(Some(Decimal::from(num_mere))),
-            );
-            pousser(&mut r, "Codein", texte(c.codein.as_deref()));
-            pousser(&mut r, "Fournisseur", fou());
-            pousser(&mut r, "Ref Fournisseur", texte(c.reference.as_deref()));
-            pousser(&mut r, "Gencod", texte(c.gencod.as_deref()));
-            pousser(&mut r, "LIBELLE", majuscules(c.libelle.as_deref()));
-            pousser(&mut r, "LibTicket", texte(c.lib_ticket.as_deref()));
-            pousser(&mut r, "Colisage", nombre(Some(Decimal::ONE)));
-            pousser(&mut r, "PrixAchat", nombre(p));
-            pousser(&mut r, "Prix de Vente", nombre(c.pv));
-            pousser(&mut r, "CodeFamille", texte(c.famille.as_deref()));
-            pousser(&mut r, "PV_Conseille", nombre(c.pv_conseille));
-            // Colonne que le BL donne pour le lot ; l'autre (ou les deux si le BL ne dit
-            // rien) à 0.
-            for col in ["DEEE HT", "Ecomob HT"] {
-                pousser(
-                    &mut r,
-                    col,
-                    eco((colonne == Some(col)).then_some(c.eco_ht).flatten()),
-                );
-            }
-            pousser(&mut r, "QTE LOT VENTE", nombre(Some(c.quantite)));
-            pousser(
-                &mut r,
-                "% LOT VENTE",
-                nombre(c.pourc_marge.filter(|x| *x > ZERO)),
-            );
-            e.rangees.push(r);
+            e.fonds.push(fond);
         }
     }
     e
@@ -657,23 +600,40 @@ pub fn trame_commune(
     e
 }
 
-fn classeur(onglet: &str, colonnes: &[&str], rangees: &[Rangee]) -> Result<Vec<u8>, XlsxError> {
+fn classeur(onglet: &str, colonnes: &[&str], e: &Export) -> Result<Vec<u8>, XlsxError> {
     let mut wb = Workbook::new();
     let ws = wb.add_worksheet();
     ws.set_name(onglet)?;
     for (i, c) in colonnes.iter().enumerate() {
         ws.write_string(0, i as u16, *c)?;
     }
-    for (n, r) in rangees.iter().enumerate() {
+    for (n, r) in e.rangees.iter().enumerate() {
         let ligne = n as u32 + 1;
+        // Rangée colorée : toutes ses cellules, vides comprises, sur le même fond.
+        let fond = e
+            .fonds
+            .get(n)
+            .copied()
+            .flatten()
+            .map(|c| Format::new().set_background_color(Color::RGB(c)));
+        if let Some(f) = &fond {
+            for i in 0..colonnes.len() {
+                ws.write_blank(ligne, i as u16, f)?;
+            }
+        }
         for (col, v) in r {
             let Some(i) = colonnes.iter().position(|c| c == col) else {
                 continue;
             };
-            match v {
-                Cellule::Texte(t) => ws.write_string(ligne, i as u16, t)?,
+            let i = i as u16;
+            match (v, &fond) {
+                (Cellule::Texte(t), None) => ws.write_string(ligne, i, t)?,
+                (Cellule::Texte(t), Some(f)) => ws.write_string_with_format(ligne, i, t, f)?,
                 // Flottant au dernier moment : la cellule Excel est un nombre.
-                Cellule::Nombre(x) => ws.write_number(ligne, i as u16, montant::vers_f64(*x))?,
+                (Cellule::Nombre(x), None) => ws.write_number(ligne, i, montant::vers_f64(*x))?,
+                (Cellule::Nombre(x), Some(f)) => {
+                    ws.write_number_with_format(ligne, i, montant::vers_f64(*x), f)?
+                }
             };
         }
     }
@@ -682,28 +642,31 @@ fn classeur(onglet: &str, colonnes: &[&str], rangees: &[Rangee]) -> Result<Vec<u
 
 /// Fichier de la matrice (onglet « Feuil1 », comme le modèle).
 pub fn xlsx_matrice(e: &Export) -> Result<Vec<u8>, XlsxError> {
-    classeur("Feuil1", &COLONNES_MATRICE, &e.rangees)
+    classeur("Feuil1", &COLONNES_MATRICE, e)
 }
 
 /// Fichier de la trame (onglet « TRAME MODELE » en premier, comme l'exige l'import).
 pub fn xlsx_trame(e: &Export) -> Result<Vec<u8>, XlsxError> {
-    classeur("TRAME MODELE", &COLONNES_TRAME, &e.rangees)
+    classeur("TRAME MODELE", &COLONNES_TRAME, e)
 }
 
 /// Lignes d'un document pour l'export.
 pub async fn lignes(pool: &sqlx::PgPool, document_id: i64) -> sqlx::Result<Vec<LigneBl>> {
     let r = sqlx::query!(
-        r#"select rang, reference, designation, quantite, prix_unitaire_ht as prix,
-                  montant_ht as montant, gencod, colis, pcb, remise_taux as remise,
-                  taux_tva as tva, deee_ht as deee, ecomob_ht as ecomob, pv_conseille as pvc,
-                  magasin
-           from ligne_document where document_id = $1 order by rang"#,
+        r#"select l.id, l.rang, l.reference, l.designation, l.quantite,
+                  l.prix_unitaire_ht as prix, l.montant_ht as montant, l.gencod, l.colis, l.pcb,
+                  l.remise_taux as remise, l.taux_tva as tva, l.deee_ht as deee,
+                  l.ecomob_ht as ecomob, l.pv_conseille as pvc, l.magasin, l.enfants,
+                  d.creer as "creer?", d.enfants as decision_enfants
+           from ligne_document l left join lot_decision d on d.ligne_id = l.id
+           where l.document_id = $1 order by l.rang"#,
         document_id
     )
     .fetch_all(pool)
     .await?;
     Ok(r.into_iter()
         .map(|l| LigneBl {
+            id: l.id,
             rang: l.rang,
             reference: l.reference,
             designation: l.designation,
@@ -719,6 +682,13 @@ pub async fn lignes(pool: &sqlx::PgPool, document_id: i64) -> sqlx::Result<Vec<L
             ecomob_ht: l.ecomob,
             pv_conseille: l.pvc,
             magasin: l.magasin.and_then(|v| serde_json::from_value(v).ok()),
+            enfants: serde_json::from_value(l.enfants).unwrap_or_default(),
+            decision: l.creer.map(|creer| DecisionLot {
+                creer,
+                enfants: l
+                    .decision_enfants
+                    .and_then(|v| serde_json::from_value(v).ok()),
+            }),
         })
         .collect())
 }

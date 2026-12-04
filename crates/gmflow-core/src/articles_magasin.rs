@@ -1,6 +1,7 @@
 //! Articles d'un BL retrouvés sur le serveur du magasin (Apiflow) : par gencod, sinon par
-//! référence fournisseur, puis, pour un lot, le détail de ses composants. Seules les lignes
-//! qui ressemblent à un lot (`semble_lot`) sont cherchées : les autres viennent du BL. Le résultat est
+//! référence fournisseur, puis, pour un lot (`semble_lot`, ou composants donnés par le
+//! fournisseur), le détail de ses composants. Toutes les lignes sont cherchées : la trame ne crée
+//! que les articles inconnus du magasin. Le résultat est
 //! gardé sur chaque ligne (`ligne_document.magasin`) : l'export vers BO Phénix le lit sans
 //! appel réseau. Les appels partent du worker.
 
@@ -60,6 +61,8 @@ pub struct ArticleMagasin {
 pub struct Recherche {
     pub gencod: Option<String>,
     pub reference: Option<String>,
+    /// Chercher aussi ses composants (lot présumé, ou composants donnés par le fournisseur).
+    pub lot: bool,
 }
 
 /// Lecture d'une route d'Apiflow (`chemin` sous `/api`, paramètres de requête).
@@ -369,7 +372,9 @@ pub async fn chercher<S: Source>(
     {
         a = par_reference(s, re, codes).await?;
     }
-    if let Some(art) = a.as_mut() {
+    if let Some(art) = a.as_mut()
+        && r.lot
+    {
         art.composants = composants(s, &art.no_id, codes, cache).await?;
     }
     Ok(a)
@@ -429,8 +434,10 @@ pub async fn verifier_document<S: Source>(
 ) -> anyhow::Result<()> {
     let codes = codes_du_document(pool, document_id).await?;
     let lignes = sqlx::query!(
-        "select id, gencod, reference, designation from ligne_document
-         where document_id = $1 order by rang",
+        r#"select id, gencod, reference, designation,
+                  exists (select 1 from jsonb_array_elements(enfants) e
+                          where (e->>'prix_achat_ht') is not null) as "detail!"
+           from ligne_document where document_id = $1 order by rang"#,
         document_id
     )
     .fetch_all(pool)
@@ -444,11 +451,7 @@ pub async fn verifier_document<S: Source>(
     let mut echecs = 0usize;
     let mut de_suite = 0usize;
     for l in &lignes {
-        // Pas un lot : rien à prendre au magasin, tout vient du BL.
-        if !semble_lot(l.designation.as_deref()) {
-            resultats.push((l.id, None));
-            continue;
-        }
+        // Chaque ligne est cherchée : la trame ne crée que les articles inconnus du magasin.
         if de_suite >= ECHECS_DE_SUITE {
             echecs += 1;
             continue;
@@ -456,6 +459,7 @@ pub async fn verifier_document<S: Source>(
         let r = Recherche {
             gencod: l.gencod.clone(),
             reference: l.reference.clone(),
+            lot: l.detail || semble_lot(l.designation.as_deref()),
         };
         match chercher(s, &r, &codes, &mut cache).await {
             Ok(a) => {

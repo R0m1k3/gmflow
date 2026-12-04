@@ -5,8 +5,8 @@ modèles du magasin :
 
 | Fichier | Sert à | Colonnes remplies |
 |---|---|---|
-| **Matrice d'intégration** (onglet `Feuil1`) | intégrer la commande ; le fournisseur se choisit dans Phénix | `CODEIN`, `GENCOD`, `REFERENCE`, `QTECDE`, `PA`, `REMISE ` (avec l'espace du modèle) |
-| **Trame BO Phénix** (onglet `TRAME MODELE`, en premier) | créer ou mettre à jour les fiches produits | Codein, Fournisseur (code BO Phénix), réf., gencod, libellé, colisage, quantité à commander (comme la matrice ; pour un lot, sur la ligne mère), prix d'achat, DEEE HT, Ecomob HT, PV conseillé ; pour les lots : composants détaillés. N° de ligne et TVA laissés vides : le magasin les saisit |
+| **Matrice d'intégration** (onglet `Feuil1`) | intégrer la commande ; le fournisseur se choisit dans Phénix | une rangée par ligne du BL, telle quelle (un lot reste sa ligne) : `GENCOD`, `REFERENCE`, `QTECDE`, `PA`, `REMISE ` (avec l'espace du modèle) |
+| **Trame BO Phénix** (onglet `TRAME MODELE`, en premier) | créer les fiches produits **qui n'existent pas** au magasin | N° de ligne, Fournisseur (code BO Phénix), réf., gencod, libellé, colisage, quantité à commander, prix d'achat, DEEE HT, Ecomob HT, PV conseillé ; pour un lot créé : ses composants (voir « Lots »). TVA, prix de vente et famille laissés vides : le magasin les saisit |
 
 ## Règles
 
@@ -17,31 +17,42 @@ modèles du magasin :
   fournisseur envoie » : automatique, « Le PDF, puis le détail en Excel » (la carte Export Phénix
   dit que l'Excel n'est pas encore arrivé) ou « L'Excel seul » (jamais de détail).
 
-- **Pas de code article (Codein) hors lot** : seuls le gencod et la référence imprimés sur le BL
-  identifient l'article. Le Codein n'est écrit que pour un lot et ses composants (Phénix n'écrase
-  rien sur une fiche existante).
+- **Trame = création** : seuls les articles que le magasin ne connaît pas y sont, une fois chacun
+  (un article sur deux lignes du BL : une rangée, quantités additionnées), et les lots à créer.
+  Toutes les rangées sont numérotées (`NUMERO LIGNE`). Pas de code article (Codein), sauf la mère
+  d'un lot connu sans composants.
 - **Référence et/ou gencod** : réglage par fournisseur (fiche fournisseur > « Export Phénix :
   colonnes reprises du BL » : les deux, référence seulement ou gencod seulement ; une marque sans
-  réglage suit son groupe). Vaut pour la matrice et la trame, sauf les composants d'un lot (codes
-  du magasin).
+  réglage suit son groupe). Vaut pour la matrice et la trame.
 - **Tout vient du BL** : prix d'achat brut HT, remise de ligne, quantités, DEEE / Ecomob
   (selon ce que le BL imprime ; dans la trame, 0 quand le BL n'en donne pas), PV conseillé. Le prix de vente et la famille d'un nouveau produit restent vides : le magasin les fixe.
 - **Quantité** en unités = colis × PCB quand le BL donne les deux, sinon la quantité imprimée.
 - **Prix par colis** : ramené à l'unité quand le montant de la ligne montre que le prix imprimé
   est celui du colis. Sans prix unitaire : montant ÷ quantité (déjà net, sans remise en plus).
-- **Lots présumés** : désignation avec le mot « lot », qui commence par « SET », ou un multiple
-  (« X4 », « x 3 »). Chacun est vérifié sur le serveur du magasin : un article trouvé avec des
-  composants est un lot ; trouvé sans composants, c'est un produit unique, traité comme les
-  autres ; introuvable, une alerte le signale.
-- **Lots** : une ligne dont l'article est un lot au magasin est remplacée par ses composants
-  (codein, gencod, réf., quantité dans le lot, prix de vente, famille, éco-participation du
-  magasin). Le prix d'achat des composants est rééquilibré pour que Σ prix × quantité redonne le
-  prix du lot sur le BL (répartition du magasin : prix d'achat, sinon prix de vente ; calcul en
-  décimal exact, prix au dix-millième, le reste d'arrondi sur le composant le plus lourd de quantité
-  1, sinon le plus lourd). Dans la
-  trame, c'est un **lot de vente** : ligne mère, puis composants avec `NUM LOT VENTE` = n° de la
-  ligne mère, `QTE LOT VENTE` et `% LOT VENTE`. L'éco-participation des composants va dans la
-  colonne (DEEE ou Ecomob) que le BL donne pour le lot, l'autre à 0.
+## Lots (`gmflow_core::lots`, bloc « Lots » de la fiche)
+
+- **Un lot** : une ligne dont le fournisseur donne les composants (BL JJA en Excel : feuille
+  « détail gencod fille », filles avec un prix d'achat), ou dont la désignation le laisse penser
+  (le mot « lot », « SET … », un multiple « X3 », « 4X », « (x6) » ; pas les dimensions « 30x40 »).
+  Filles sans prix (« - ») : un assortiment, pas un lot.
+- **États** : *existe* (connu du magasin avec ses composants : rien à créer) ; *nouveau*
+  (inconnu) et *sans composants* (connu du magasin mais pas détaillé) : délotage proposé, à
+  décider ; *identique* (le fournisseur détaille ses articles mais pas celui-ci en composants
+  distincts : lot de produits identiques, pas de délotage, Phénix le refuse).
+- **Composants proposés** : ceux du fournisseur (JJA : gencod, prix d'achat, PV conseillé ; le
+  centime d'arrondi qui manque pour retomber sur le prix du lot va sur le plus grand) ; sinon
+  GMFlow lit leur nombre dans la désignation et répartit le prix d'achat et le PV conseillé du lot
+  selon la taille (poids 1, 2, 3…). Classés du plus petit au plus grand (prix d'achat croissant) :
+  T1, T2… Modifiables dans le bloc Lots avant de créer.
+- **Décision** (bloc Lots, `lot_decision`) : « Créer le lot » ou « Ne pas créer » (le lot reste un
+  seul article). Tant qu'un lot attend sa décision, la trame n'est pas téléchargeable (la matrice
+  l'est). Une relecture de la pièce efface les décisions.
+- **Dans la trame**, un lot créé : la ligne mère telle que sur le BL (quantité, colisage, prix,
+  éco-participation), puis chaque composant : `NUMERO DE LOT` = n° de ligne de la mère, réf. de la
+  mère + `/1`, `/2`…, libellé de la mère + ` T1`, ` T2`…, gencod du composant, colisage 1, prix
+  d'achat, PV conseillé ; ni quantité (elle est sur la mère) ni éco-participation (Phénix la
+  calcule). La mère et ses composants ont un fond de couleur, différent d'un lot à l'autre (vert,
+  jaune, bleu pâles).
 
 - **Facture à plusieurs BL** : la trame est un seul fichier avec les lignes de tous les BL liés à
   la facture (liens non défaits, BL non écartés), BL après BL dans l'ordre de leur date, que
@@ -53,21 +64,23 @@ modèles du magasin :
 
 ## Recherche au magasin
 
-Après la lecture d'un BL ou d'une facture (et sur « Chercher de nouveau »), le worker cherche chaque ligne sur le
+Après la lecture d'un BL ou d'une facture (et sur « Chercher de nouveau »), le worker cherche **chaque** ligne sur le
 serveur du magasin (Apiflow, Réglages > Serveur du magasin) : par gencod (tous les GTIN de
 l'article), sinon par référence fournisseur chez les codes BO Phénix de la fiche (puis groupe,
 puis marques) — filtre `ref` d'Apiflow, chaque candidat revérifié sur sa fiche. Pour un article
-trouvé, `GET /api/appro/article/:id` donne ses composants s'il est un lot, puis
+trouvé qui est un lot présumé ou détaillé par le fournisseur, `GET /api/appro/article/:id` donne ses composants, puis
 `/api/articles/:id/referentiel` le détail de chacun. Le résultat est gardé par ligne
 (`ligne_document.magasin`) ; `document.magasin_demande_le` / `magasin_verifie_le` /
 `magasin_erreur` disent où en est la recherche.
 
-Tant que la recherche n'est pas faite sans erreur, les deux boutons restent grisés (un lot non
-détaillé serait importé comme un seul article). Sans serveur du magasin configuré, les fichiers
-sont téléchargeables, sans codes article ni lots détaillés (alerte affichée).
+Tant que la recherche n'est pas faite sans erreur, les deux boutons restent grisés (la trame ne
+saurait pas quels articles sont nouveaux). Sans serveur du magasin configuré, les fichiers sont
+téléchargeables, tous les articles pris pour nouveaux (alerte affichée).
 
 API : `GET /api/documents/{id}/export-phenix` (état, alertes), `POST …/verifier`,
-`GET …/matrice` et `GET …/trame` (fichiers).
+`GET …/matrice` et `GET …/trame` (fichiers) ; `GET /api/documents/{id}/lots` (lots de la trame),
+`PUT /api/documents/{id}/lots/{ligne_id}` (`{ "creer": bool, "enfants"?: [...] }`) et `DELETE`
+(revenir sur la décision).
 
 Les BL lus avant cette version n'ont ni gencod ni colisage : « Relire en détail ».
 

@@ -1,13 +1,13 @@
 <script lang="ts" module>
   import type { EtatExportPhenix } from '#lib/types.ts';
 
-  /** Résumé du bloc replié : « 12 articles, 2 lots détaillés, 3 alertes ». */
+  /** Résumé du bloc replié : « 12 lignes, 2 lots dont 1 à décider, 3 alertes ». */
   export function resumeExport(e: EtatExportPhenix | null): string {
     if (!e) return '';
     if (e.en_cours) return 'recherche au magasin en cours';
     if (e.erreur) return 'recherche au magasin en échec';
     const m = [`${e.lignes} ligne${e.lignes > 1 ? 's' : ''}`];
-    if (e.lots) m.push(`${e.lots} lot${e.lots > 1 ? 's' : ''} détaillé${e.lots > 1 ? 's' : ''}`);
+    if (e.lots) m.push(`${e.lots} lot${e.lots > 1 ? 's' : ''}${e.lots_a_decider ? ` dont ${e.lots_a_decider} à décider` : ''}`);
     const n = alertes(e).reduce((t, g) => t + g.messages.length, 0);
     if (n) m.push(`${n} alerte${n > 1 ? 's' : ''}`);
     return m.join(', ');
@@ -27,7 +27,7 @@
 </script>
 
 <script lang="ts">
-  // Bloc « Export Phénix » d'une fiche BL, ou d'une facture (fournisseur sans BL) : recherche des articles au magasin (lots détaillés),
+  // Bloc « Export Phénix » d'une fiche BL, ou d'une facture (fournisseur sans BL) : recherche des articles au magasin,
   // alertes, et les deux fichiers : matrice d'intégration (commande) et trame BO Phénix
   // (fiches produits). Endpoints /api/documents/{id}/export-phenix.
   import { onDestroy } from 'svelte';
@@ -44,7 +44,7 @@
     onerreur
   }: { id: number; piece?: 'bl' | 'facture'; etat?: EtatExportPhenix | null; onerreur: (m: string) => void } = $props();
 
-  let du = $derived(piece === 'bl' ? 'du BL' : 'de la facture');
+  let nouveaux = $derived(etat ? etat.lignes - etat.trouves : 0);
 
   let demande = $state(false);
   let arret: (() => void) | null = null;
@@ -90,18 +90,21 @@
   let liste = $derived(etat ? alertes(etat) : []);
   /** Facture à plusieurs BL : la trame réunit les lignes de tous ses BL en un seul fichier. */
   let commune = $derived(etat?.trame_commune ?? null);
-  /** Les deux fichiers : une ligne chacun, le nombre de lignes seulement s'il diffère de celui du BL (lots détaillés). */
+  /** Les deux fichiers : une ligne chacun ; la matrice dit son nombre de lignes s'il diffère de celui du BL, la trame le sien (articles à créer). */
   let fichiers = $derived.by(() => {
     if (!etat) return [];
     const e = etat;
     const lignes = (r: number) => `${r} ligne${r > 1 ? 's' : ''}`;
     const n = (r: number) => (r !== e.lignes ? `, ${lignes(r)}` : '');
-    const trame = e.trame_commune
-      ? `fiches produits des ${e.trame_commune.bl.length} BL de la facture, ${lignes(e.trame.rangees)}`
-      : `fiches produits${n(e.trame.rangees)}`;
+    const creer = e.trame.rangees ? `articles à créer, ${lignes(e.trame.rangees)}` : 'rien à créer';
+    const trame = e.lots_a_decider
+      ? `${e.lots_a_decider} lot${e.lots_a_decider > 1 ? 's' : ''} à décider d’abord`
+      : e.trame_commune
+        ? `${creer} pour les ${e.trame_commune.bl.length} BL de la facture`
+        : creer;
     return [
       { cle: 'matrice', nom: 'Matrice d’intégration', detail: `la commande${n(e.matrice.rangees)} · fournisseur choisi dans Phénix`, pret: e.pret },
-      { cle: 'trame', nom: 'Trame BO Phénix', detail: `${trame}${e.code_fournisseur ? ` · fournisseur ${e.code_fournisseur}` : ''}`, pret: e.trame_prete }
+      { cle: 'trame', nom: 'Trame BO Phénix', detail: `${trame}${e.code_fournisseur ? ` · fournisseur ${e.code_fournisseur}` : ''}`, pret: e.trame_prete && e.trame.rangees > 0 }
     ];
   });
   /** BL de la trame commune pas encore prêts (non lus, ou pas encore cherchés au magasin). */
@@ -119,7 +122,7 @@
       </Bandeau>
     {:else if etat.serveur && !etat.verifie_le}
       <Bandeau ton="attention" titre="Articles pas encore cherchés au magasin.">
-        Les lots ne sont détaillés qu’après cette recherche.
+        La trame ne retient les articles inconnus qu’après cette recherche.
         {#snippet action()}<button type="button" class="btn sm" onclick={verifier} disabled={demande}>Chercher au magasin</button>{/snippet}
       </Bandeau>
     {/if}
@@ -150,14 +153,9 @@
       </p>
     {/if}
     {#if etat.verifie_le && !etat.erreur}
-      <p class="etat-magasin" title="Lot présumé : « lot » ou un multiple (x2, 3X…) dans la désignation. Seules ces lignes sont cherchées au magasin.">
-        {#if etat.cherchees}
-          <Etiquette ton={etat.trouves < etat.cherchees ? 'alerte' : 'ok'}>{etat.cherchees} lot{etat.cherchees > 1 ? 's' : ''} présumé{etat.cherchees > 1 ? 's' : ''}</Etiquette>
-          <span>{etat.trouves} retrouvé{etat.trouves > 1 ? 's' : ''}{etat.lots ? `, ${etat.lots} remplacé${etat.lots > 1 ? 's' : ''} par ${etat.composants} composants` : ''} · {jourHeure(etat.verifie_le)}</span>
-        {:else}
-          <Etiquette ton="ok">Aucun lot</Etiquette>
-          <span>tout vient {du} · {jourHeure(etat.verifie_le)}</span>
-        {/if}
+      <p class="etat-magasin" title="Chaque ligne est cherchée au magasin : la trame ne crée que les articles inconnus.">
+        <Etiquette ton={etat.lots_a_decider ? 'alerte' : 'ok'}>{etat.trouves} connu{etat.trouves > 1 ? 's' : ''} du magasin</Etiquette>
+        <span>{nouveaux} nouveau{nouveaux > 1 ? 'x' : ''}{etat.lots ? `, ${etat.lots} lot${etat.lots > 1 ? 's' : ''}${etat.lots_a_decider ? ` dont ${etat.lots_a_decider} à décider` : ''}` : ''} · {jourHeure(etat.verifie_le)}</span>
         <button type="button" class="btn-lien" onclick={verifier} disabled={demande || etat.en_cours}>Rechercher</button>
       </p>
     {/if}

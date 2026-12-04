@@ -3,6 +3,6 @@
 /**
  * Colonnes d'identification remplies depuis le BL, réglées par fournisseur (fiche, sinon son
  * groupe ; les deux par défaut) : certains fournisseurs impriment une référence ou un gencod
- * que le magasin ne veut pas reprendre. Les composants d'un lot gardent ceux du magasin.
+ * que le magasin ne veut pas reprendre.
  */
 export type Colonnes = "les_deux" | "reference" | "gencod";
