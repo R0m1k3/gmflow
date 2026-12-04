@@ -56,6 +56,8 @@ const LIGNE: &[&str] = &[
     "taux_tva",
     "deee_ht",
     "ecomob_ht",
+    "pv_conseille",
+    "enfants",
 ];
 
 /// Deux valeurs JSON égales pour le corpus : vide = absent, nombres à 0,0005 près (un nombre

@@ -377,6 +377,14 @@ pub async fn lancer(config: Config) -> anyhow::Result<()> {
         Ok(n) => tracing::info!(pieces = n, "tableurs lus sans quantité : relus"),
         Err(e) => tracing::warn!(erreur = %e, "relecture des tableurs sans quantité"),
     }
+    match lecture::relire_tableurs_sans_enfants(&ctx.pool).await {
+        Ok(0) => {}
+        Ok(n) => tracing::info!(
+            pieces = n,
+            "tableurs lus sans les composants des lots : relus"
+        ),
+        Err(e) => tracing::warn!(erreur = %e, "relecture des tableurs sans composants"),
+    }
     match lecture::relire_codes_eco_mobilier(&ctx.pool).await {
         Ok(0) => {}
         Ok(n) => tracing::info!(

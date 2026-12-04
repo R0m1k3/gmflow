@@ -213,6 +213,7 @@ impl LigneSaisie {
             ecomob_ht: self.ecomob_ht,
             pv_conseille: None,
             ajustements: Default::default(),
+            enfants: Vec::new(),
         }
     }
 }
@@ -340,6 +341,7 @@ fn vers_ligne(l: &LigneEdit) -> Ligne {
         ecomob_ht: l.ecomob_ht,
         pv_conseille: None,
         ajustements: Default::default(),
+        enfants: Vec::new(),
     }
 }
 

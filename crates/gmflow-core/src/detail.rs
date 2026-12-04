@@ -162,10 +162,10 @@ async fn recopier_lignes(pool: &PgPool, facture: i64) -> anyhow::Result<bool> {
         sqlx::query!(
             "insert into ligne_document (document_id, rang, reference, designation, quantite,
                     unite, prix_unitaire_ht, montant_ht, gencod, colis, pcb, remise_taux,
-                    taux_tva, deee_ht, ecomob_ht, pv_conseille, ajustements)
+                    taux_tva, deee_ht, ecomob_ht, pv_conseille, ajustements, enfants)
              select $1, rang, reference, designation, quantite, unite, prix_unitaire_ht,
                     montant_ht, gencod, colis, pcb, remise_taux, taux_tva, deee_ht, ecomob_ht,
-                    pv_conseille, ajustements
+                    pv_conseille, ajustements, enfants
              from ligne_document where document_id = $2 order by rang",
             facture,
             source

@@ -353,6 +353,7 @@ async fn lignes_pour_totaux(
             ecomob_ht: r.ecomob,
             pv_conseille: None,
             ajustements: Default::default(),
+            enfants: Vec::new(),
         })
         .collect();
     Ok((rangs, l))
@@ -478,6 +479,55 @@ pub async fn relire_tableurs_mal_lus(pool: &PgPool) -> anyhow::Result<usize> {
             "document",
             Some(id.to_string()),
             json!({ "motif": "feuille de détail ou référence éco-mobilier (0.7.3)" }),
+        )
+        .await?;
+    }
+    Ok(ids.len())
+}
+
+/// Tableurs lus avant 0.14.0 : la feuille de détail (JJA « détail gencod fille ») était ignorée,
+/// les composants de leurs lots manquent ; « PVP » (PV conseillé) n'était pas lu. Les pièces avec
+/// un lot présumé, pas encore validées ni parties et sans ligne corrigée à la main, sont relues
+/// une fois. Rend leur nombre.
+pub async fn relire_tableurs_sans_enfants(pool: &PgPool) -> anyhow::Result<usize> {
+    let lignes: Vec<(i64, Option<String>)> = sqlx::query_as(
+        "select d.id, l.designation from document d
+         join ligne_document l on l.document_id = d.id
+         where d.etat = 'lu' and d.voie = 'tableur' and d.type in ('facture', 'bl')
+           and d.verifie_le is null
+           and coalesce(d.statut_depot, 'a_verifier') in ('a_verifier', 'pret', 'doublon')
+           and not exists (select 1 from ligne_document c
+                           where c.document_id = d.id and c.corrigee_le is not null)
+           and not exists (select 1 from ligne_document c
+                           where c.document_id = d.id and c.enfants <> '[]'::jsonb)
+           and not exists (select 1 from journal j where j.action = 'relecture_enfants'
+                           and j.objet_type = 'document' and j.objet_id = d.id::text)
+         order by d.id",
+    )
+    .fetch_all(pool)
+    .await?;
+    let mut ids: Vec<i64> = lignes
+        .into_iter()
+        .filter(|(_, d)| gmflow_core::articles_magasin::semble_lot(d.as_deref()))
+        .map(|(id, _)| id)
+        .collect();
+    ids.dedup();
+    for id in &ids {
+        sqlx::query(
+            "update document set etat = 'a_lire', planifie_le = now(), message = null
+             where id = $1 and etat = 'lu'",
+        )
+        .bind(id)
+        .execute(pool)
+        .await?;
+        file::pousser_lecture(pool, *id, true).await?;
+        journal::ecrire(
+            pool,
+            None,
+            "relecture_enfants",
+            "document",
+            Some(id.to_string()),
+            json!({ "motif": "composants des lots et PV conseillé (0.14.0)" }),
         )
         .await?;
     }
@@ -1220,10 +1270,10 @@ async fn reprendre_identique(pool: &PgPool, id: i64, sha: &[u8]) -> anyhow::Resu
         "insert into ligne_document (document_id, rang, reference, designation, quantite, unite,
                                      prix_unitaire_ht, montant_ht, gencod, colis, pcb, remise_taux,
                                      taux_tva, deee_ht, ecomob_ht, pv_conseille, magasin,
-                                     corrigee_le, corrigee_par, ajustements)
+                                     corrigee_le, corrigee_par, ajustements, enfants)
          select $1, rang, reference, designation, quantite, unite, prix_unitaire_ht, montant_ht,
                 gencod, colis, pcb, remise_taux, taux_tva, deee_ht, ecomob_ht, pv_conseille, magasin,
-                corrigee_le, corrigee_par, ajustements
+                corrigee_le, corrigee_par, ajustements, enfants
          from ligne_document where document_id = $2",
         id,
         source

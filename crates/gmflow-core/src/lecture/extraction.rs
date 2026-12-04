@@ -84,6 +84,25 @@ pub struct Ligne {
     /// Ce que le code a changé à la valeur lue (colonne `ligne_document.ajustements`).
     #[serde(default, skip_serializing_if = "Trace::est_vide")]
     pub ajustements: Trace,
+    /// Articles « filles » de la ligne donnés par le fournisseur (JJA : feuille « détail gencod
+    /// fille ») : composants d'un lot ou gencods d'un assortiment (colonne
+    /// `ligne_document.enfants`). Vide pour les autres.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub enfants: Vec<Enfant>,
+}
+
+/// Article « fille » d'une ligne, tel que le fournisseur le donne. Avec un prix d'achat, c'est un
+/// composant de lot ; sans prix, un autre gencod du même article (assortiment).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct Enfant {
+    #[serde(default)]
+    pub gencod: Option<String>,
+    #[serde(default)]
+    pub designation: Option<String>,
+    #[serde(default)]
+    pub prix_achat_ht: Option<Decimal>,
+    #[serde(default)]
+    pub pv_conseille: Option<Decimal>,
 }
 
 /// Une valeur lue que le code a remplacée : la règle, le champ, la valeur lue et la valeur
@@ -1603,6 +1622,7 @@ mod tests_montants_bl {
             ecomob_ht: None,
             pv_conseille: None,
             ajustements: Default::default(),
+            enfants: Vec::new(),
         }
     }
 

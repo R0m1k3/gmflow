@@ -548,6 +548,7 @@ const SYNONYMES: &[(&str, &[&str])] = &[
         &[
             "pv",
             "pvc",
+            "pvp",
             "pv ttc",
             "pvc ttc",
             "prix de vente",
@@ -953,6 +954,7 @@ fn extraire(grille: &Grille, c: &Correspondance) -> (Vec<Ligne>, Vec<String>, Ve
             ecomob_ht: n("ecomob_ht"),
             pv_conseille: n("pv_conseille"),
             ajustements: Default::default(),
+            enfants: Vec::new(),
         };
         ligne.normaliser();
         lignes.push(ligne);
@@ -1178,6 +1180,36 @@ fn reprend_des_articles_lus(lus: &[Ligne], feuille: &[Ligne]) -> bool {
     avec_cle > 0 && repris * 2 >= avec_cle
 }
 
+/// Rattache à chaque article déjà lu ses « filles » d'une feuille de détail : les lignes de même
+/// référence dont le gencod diffère du sien (sa propre ligne, répétée, est ignorée ; une fille en
+/// double n'est gardée qu'une fois). Prix d'achat et PV conseillé de la fille comme le détail les
+/// donne (« - » : pas de prix, c'est un assortiment). Les filles d'un article présent plusieurs
+/// fois sur le bon vont sur chacune de ses lignes.
+fn attacher_enfants(lus: &mut [Ligne], detail: &[Ligne]) {
+    let cle = |r: Option<&str>| r.map(normaliser).filter(|r| !r.is_empty());
+    for d in detail {
+        let (Some(r), Some(g)) = (cle(d.reference.as_deref()), d.gencod.as_deref()) else {
+            continue;
+        };
+        for m in lus
+            .iter_mut()
+            .filter(|m| cle(m.reference.as_deref()).as_deref() == Some(r.as_str()))
+        {
+            if m.gencod.as_deref() == Some(g)
+                || m.enfants.iter().any(|e| e.gencod.as_deref() == Some(g))
+            {
+                continue;
+            }
+            m.enfants.push(super::extraction::Enfant {
+                gencod: Some(g.to_string()),
+                designation: d.designation.clone(),
+                prix_achat_ht: d.prix_unitaire_ht,
+                pv_conseille: d.pv_conseille,
+            });
+        }
+    }
+}
+
 fn assembler(
     grilles: &[Grille],
     trouvees: &[(usize, Correspondance, Origine)],
@@ -1193,8 +1225,10 @@ fn assembler(
                 let (l, a, rangs) = extraire(g, c);
                 if reprend_des_articles_lus(&lignes, &l) {
                     // Détail d'articles déjà lus (JJA « détail gencod fille » : chaque article
-                    // du bon, puis ses gencods « filles » sans prix) : pas des lignes en plus.
-                    extrait.push_str("(détail des articles des feuilles précédentes : ignorée)\n");
+                    // du bon, puis ses gencods « filles ») : pas des lignes en plus, mais les
+                    // filles de chaque article (composants d'un lot, assortiment).
+                    attacher_enfants(&mut lignes, &l);
+                    extrait.push_str("(détail des articles des feuilles précédentes : filles rattachées à leur article)\n");
                     continue;
                 }
                 extrait.push_str(&extrait_feuille(g, c.ligne_entete, &rangs));
@@ -1425,6 +1459,136 @@ mod tests {
         Valeur::Nombre(x)
     }
 
+    /// Lot JJA : le détail donne chaque composant avec son prix d'achat et son PV conseillé ;
+    /// la ligne du lot y est répétée (deux fois parfois) et n'est pas une fille.
+    #[test]
+    fn composants_d_un_lot_jja_rattaches() {
+        let entete = |pa: &str| {
+            vec![
+                t("Référence JJA"),
+                t("Désignation"),
+                t("Gencod"),
+                t("Quantité (en pièces)"),
+                t(pa),
+                t("PVP"),
+            ]
+        };
+        let bon = Grille {
+            nom: "Bon expédition".into(),
+            lignes: vec![
+                entete("PA HT"),
+                vec![
+                    t("222968A"),
+                    t("MALLE PU BONIE TAUPE X3"),
+                    t("3560231320164"),
+                    n(dec!(1)),
+                    n(dec!(60)),
+                    n(dec!(129.97)),
+                ],
+                vec![
+                    t("111534"),
+                    t("BOITE FROMAGE PS+BAM"),
+                    t("3560238519936"),
+                    n(dec!(12)),
+                    n(dec!(2.25)),
+                    n(dec!(4.99)),
+                ],
+                vec![
+                    t("209777"),
+                    t("BTE RONDES NOEL ASS"),
+                    t("3560231165802"),
+                    n(dec!(24)),
+                    n(dec!(1.65)),
+                    n(dec!(3.99)),
+                ],
+            ],
+        };
+        let fille = |g: &str, d: &str, pa: Decimal, pv: Decimal| {
+            vec![t("222968A"), t(d), t(g), n(dec!(1)), n(pa), n(pv)]
+        };
+        let detail = Grille {
+            nom: "détail gencod fille".into(),
+            lignes: vec![
+                vec![t("DETAIL GENCOD FILLES")],
+                entete("PA HT"),
+                fille(
+                    "3560231320164",
+                    "MALLE PU BONIE TAUPE X3",
+                    dec!(60),
+                    dec!(129.97),
+                ),
+                fille(
+                    "3560231320164",
+                    "MALLE PU BONIE TAUPE X3",
+                    dec!(60),
+                    dec!(129.97),
+                ),
+                fille("3560231341237", "MALLE L", dec!(27.69), dec!(59.99)),
+                fille("3560231341213", "MALLE S", dec!(13.84), dec!(29.99)),
+                fille("3560231341220", "MALLE M", dec!(18.46), dec!(39.99)),
+                fille("3560231341220", "MALLE M", dec!(18.46), dec!(39.99)),
+                vec![
+                    t("111534"),
+                    t("BOITE FROMAGE PS+BAM"),
+                    t("3560238519936"),
+                    n(dec!(12)),
+                    n(dec!(2.25)),
+                    n(dec!(4.99)),
+                ],
+                vec![
+                    t("209777"),
+                    t("BTE RONDES NOEL ASS"),
+                    t("3560231165802"),
+                    n(dec!(24)),
+                    n(dec!(1.65)),
+                    n(dec!(3.99)),
+                ],
+                vec![
+                    t("209777"),
+                    t("ROUGE"),
+                    t("3560231323417"),
+                    n(dec!(24)),
+                    t("-"),
+                    t(""),
+                ],
+                vec![
+                    t("209777"),
+                    t("PAIN D'EPICE"),
+                    t("3560231323424"),
+                    n(dec!(24)),
+                    t("-"),
+                    t(""),
+                ],
+            ],
+        };
+        let lu = lire(&[bon, detail], &Apprises::new()).unwrap();
+        assert_eq!(lu.lignes.len(), 3);
+        // Assortiment : les gencods filles sans prix.
+        let a = &lu.lignes[2].enfants;
+        assert_eq!(a.len(), 2);
+        assert!(a.iter().all(|e| e.prix_achat_ht.is_none()));
+        let e = &lu.lignes[0].enfants;
+        let vu: Vec<_> = e
+            .iter()
+            .map(|e| {
+                (
+                    e.designation.as_deref().unwrap(),
+                    e.prix_achat_ht,
+                    e.pv_conseille,
+                )
+            })
+            .collect();
+        assert_eq!(
+            vu,
+            [
+                ("MALLE L", Some(dec!(27.69)), Some(dec!(59.99))),
+                ("MALLE S", Some(dec!(13.84)), Some(dec!(29.99))),
+                ("MALLE M", Some(dec!(18.46)), Some(dec!(39.99))),
+            ]
+        );
+        assert!(lu.lignes[1].enfants.is_empty());
+    }
+
     /// BL EasyRé@ (JJA) : feuille « Bon expédition », puis « détail gencod fille » qui reprend
     /// chaque article avec ses gencods « filles » sans prix (« - ») : seules les lignes du bon.
     #[test]
@@ -1517,6 +1681,9 @@ mod tests {
         let lu = lire(&[bon.clone(), detail], &Apprises::new()).unwrap();
         assert_eq!(lu.lignes.len(), 3);
         assert!(lu.lignes.iter().all(|l| l.prix_unitaire_ht.is_some()));
+        // Trop de prix « - » : la feuille n'est pas reconnue comme un tableau, rien n'est
+        // rattaché (voir `composants_d_un_lot_jja_rattaches` pour un détail reconnu).
+        assert!(lu.lignes.iter().all(|l| l.enfants.is_empty()));
         // Deux feuilles d'articles différents : les deux sont lues.
         let autre = Grille {
             nom: "Suite".into(),

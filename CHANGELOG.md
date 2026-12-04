@@ -2,6 +2,17 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.14.0 — 4 décembre 2026
+
+- BL JJA en Excel : la feuille « détail gencod fille » n'est plus ignorée. Chaque article garde
+  ses « filles » : les composants d'un lot (gencod, désignation, prix d'achat et PV conseillé
+  donnés par JJA) ou les autres gencods d'un assortiment (sans prix). La ligne du lot répétée
+  dans le détail n'est pas une fille. Ces données serviront à préparer la création des lots
+  dans la trame BO Phénix.
+- Tableurs : la colonne « PVP » est lue comme PV conseillé (BL JJA).
+- Au démarrage, les tableurs déjà lus avec un lot présumé, pas encore validés ni partis, sont
+  relus une fois pour récupérer leurs composants et leurs PV conseillés.
+
 ## 0.13.2 — 3 décembre 2026
 
 - Lignes sans montant imprimé (JJA, détail Excel CMP) : elles prennent quantité × prix
