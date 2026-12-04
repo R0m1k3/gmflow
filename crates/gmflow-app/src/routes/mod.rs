@@ -234,6 +234,11 @@ pub fn routeur(etat: Etat, store: PostgresStore, web: Option<PathBuf>) -> Router
             "/documents/{id}/export-phenix/trame",
             get(export_phenix::trame),
         )
+        .route("/documents/{id}/lots", get(export_phenix::lots))
+        .route(
+            "/documents/{id}/lots/{ligne_id}",
+            put(export_phenix::decider_lot).delete(export_phenix::annuler_decision_lot),
+        )
         .route(
             "/documents/{id}/rapprochement-ignore",
             post(rapprochement::ignorer),

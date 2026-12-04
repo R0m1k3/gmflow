@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select id, gencod, reference, designation from ligne_document\n         where document_id = $1 order by rang",
+  "query": "select id, gencod, reference, designation,\n                  exists (select 1 from jsonb_array_elements(enfants) e\n                          where (e->>'prix_achat_ht') is not null) as \"detail!\"\n           from ligne_document where document_id = $1 order by rang",
   "describe": {
     "columns": [
       {
@@ -46,6 +46,12 @@
             "name": "designation"
           }
         }
+      },
+      {
+        "ordinal": 4,
+        "name": "detail!",
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -57,8 +63,9 @@
       false,
       true,
       true,
-      true
+      true,
+      null
     ]
   },
-  "hash": "a8a44ea1c60cc1a3a94b895b15139cecaccb124d123f980609110a8365c77238"
+  "hash": "46ac70c8e7054016490ae39dd3d235d3abba30b356f2ebfa182dfb8365b6159a"
 }

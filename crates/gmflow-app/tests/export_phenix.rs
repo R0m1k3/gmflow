@@ -131,10 +131,13 @@ async fn export_du_bl_apres_la_recherche_au_magasin() {
         .unwrap();
     let r = app.requete("GET", &chemin, None, Some(&admin)).await;
     assert_eq!(r.json["pret"], true, "{:?}", r.json);
+    // Le lot existe au magasin avec ses composants ; le seau est inconnu.
     assert_eq!(r.json["lots"], 1);
-    assert_eq!(r.json["composants"], 2);
-    assert_eq!(r.json["matrice"]["rangees"], 3);
-    assert_eq!(r.json["trame"]["rangees"], 4);
+    assert_eq!(r.json["lots_a_decider"], 0);
+    assert_eq!(r.json["trouves"], 1);
+    assert_eq!(r.json["matrice"]["rangees"], 2);
+    assert_eq!(r.json["trame"]["rangees"], 1);
+    assert_eq!(r.json["trame_prete"], true);
 
     let r = app
         .requete("GET", &format!("{chemin}/matrice"), None, Some(&admin))
@@ -147,13 +150,12 @@ async fn export_du_bl_apres_la_recherche_au_magasin() {
     );
     let l = lire(&r.octets);
     assert_eq!(l[0][5], Data::String("REMISE ".into()));
-    // Lot : 2 lots à 18 € = 2 × (2 + 2 × 3,5 = 9) au magasin → prix doublés.
-    assert_eq!(l[1][0], Data::String("440110".into()));
+    // Le lot reste sa ligne du BL : 2 colis × 1, 18 €.
+    assert_eq!(l[1][0], Data::Empty);
+    assert_eq!(l[1][2], Data::String("03/3484".into()));
     assert_eq!(l[1][3], Data::Float(2.0));
-    assert_eq!(l[1][4], Data::Float(4.0));
-    assert_eq!(l[2][3], Data::Float(4.0));
-    assert_eq!(l[2][4], Data::Float(7.0));
-    assert_eq!(l[3][1], Data::String("3532156987418".into()));
+    assert_eq!(l[1][4], Data::Float(18.0));
+    assert_eq!(l[2][1], Data::String("3532156987418".into()));
 
     let r = app
         .requete("GET", &format!("{chemin}/trame"), None, Some(&admin))
@@ -165,10 +167,90 @@ async fn export_du_bl_apres_la_recherche_au_magasin() {
             .position(|c| *c == Data::String(n.into()))
             .unwrap()
     };
-    assert_eq!(l[1][col("Codein")], Data::String("440088".into()));
-    assert_eq!(l[2][col("NUM LOT VENTE")], Data::Float(1.0));
-    assert_eq!(l[3][col("Ecomob HT")], Data::Float(0.07));
-    assert_eq!(l[4][col("Fournisseur")], Data::String("R0041".into()));
+    assert_eq!(l.len(), 2);
+    assert_eq!(l[1][col("NUMERO LIGNE")], Data::Float(1.0));
+    assert_eq!(l[1][col("LIBELLE")], Data::String("SEAU".into()));
+    assert_eq!(l[1][col("Fournisseur")], Data::String("R0041".into()));
+
+    // Lot inconnu du magasin : à décider, la trame attend.
+    sqlx::query("update ligne_document set magasin = null where document_id = $1 and rang = 0")
+        .bind(bl)
+        .execute(app.pool())
+        .await
+        .unwrap();
+    let r = app.requete("GET", &chemin, None, Some(&admin)).await;
+    assert_eq!(r.json["lots_a_decider"], 1);
+    assert_eq!(r.json["trame_prete"], false);
+    let r = app
+        .requete("GET", &format!("{chemin}/trame"), None, Some(&admin))
+        .await;
+    assert_eq!(r.code, StatusCode::CONFLICT);
+    let r = app
+        .requete("GET", &format!("{chemin}/matrice"), None, Some(&admin))
+        .await;
+    assert_eq!(r.code, StatusCode::OK);
+    let lots = format!("/api/documents/{bl}/lots");
+    let r = app.requete("GET", &lots, None, Some(&admin)).await;
+    assert_eq!(r.code, StatusCode::OK, "{:?}", r.json);
+    let lot = &r.json[0];
+    assert_eq!(lot["etat"], "nouveau");
+    assert_eq!(lot["origine"], "propose");
+    assert_eq!(lot["document_id"], bl);
+    assert_eq!(lot["enfants"].as_array().unwrap().len(), 3);
+    assert_eq!(lot["enfants"][0]["prix_achat_ht"], 3.0);
+    let ligne = lot["ligne_id"].as_i64().unwrap();
+    let decision = format!("{lots}/{ligne}");
+    // Un responsable d'une autre société ne décide pas.
+    let r = app
+        .requete(
+            "PUT",
+            &decision,
+            Some(json!({ "creer": true })),
+            Some(&resp_b),
+        )
+        .await;
+    assert_eq!(r.code, StatusCode::NOT_FOUND);
+    let r = app
+        .requete(
+            "PUT",
+            &decision,
+            Some(json!({ "creer": true })),
+            Some(&admin),
+        )
+        .await;
+    assert_eq!(r.code, StatusCode::OK, "{:?}", r.json);
+    assert_eq!(r.json[0]["creer"], true);
+    let r = app.requete("GET", &chemin, None, Some(&admin)).await;
+    assert_eq!(r.json["lots_a_decider"], 0);
+    assert_eq!(r.json["trame"]["rangees"], 5);
+    let r = app
+        .requete("GET", &format!("{chemin}/trame"), None, Some(&admin))
+        .await;
+    assert_eq!(r.code, StatusCode::OK);
+    let l = lire(&r.octets);
+    assert_eq!(l[2][col("NUMERO DE LOT")], Data::Float(1.0));
+    assert_eq!(
+        l[2][col("Ref Fournisseur")],
+        Data::String("03/3484/1".into())
+    );
+    assert_eq!(
+        l[4][col("LIBELLE")],
+        Data::String("BOITE LOT DE 3 T3".into())
+    );
+    // Un seul composant saisi : refusé.
+    let r = app
+        .requete(
+            "PUT",
+            &decision,
+            Some(json!({ "creer": true, "enfants": [{ "prix_achat_ht": 18 }] })),
+            Some(&admin),
+        )
+        .await;
+    assert_eq!(r.code, StatusCode::BAD_REQUEST);
+    // Revenir sur la décision : de nouveau à décider.
+    let r = app.requete("DELETE", &decision, None, Some(&admin)).await;
+    assert_eq!(r.code, StatusCode::OK, "{:?}", r.json);
+    assert!(r.json[0]["creer"].is_null());
 
     // BL lu en partie seulement : alerte en tête des deux fichiers.
     sqlx::query("update document set confiance = '{\"lignes_tronquees\": true}' where id = $1")
@@ -329,10 +411,11 @@ async fn trame_commune_des_bl_d_une_facture() {
         sqlx::query(
             "insert into ligne_document (document_id, rang, reference, designation, quantite,
                  prix_unitaire_ht)
-             values ($1, 0, 'AB123', $2, 4, 5.2)",
+             values ($1, 0, $3, $2, 4, 5.2)",
         )
         .bind(id)
         .bind(*article)
+        .bind(format!("AB12{i}"))
         .execute(app.pool())
         .await
         .unwrap();

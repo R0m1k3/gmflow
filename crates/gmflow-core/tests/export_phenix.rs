@@ -9,6 +9,8 @@ use gmflow_core::articles_magasin::{self, ArticleMagasin, Composant, Recherche, 
 use gmflow_core::export_phenix::{
     self, COLONNES_MATRICE, COLONNES_TRAME, Cellule, Colonnes, LigneBl, Rangee,
 };
+use gmflow_core::lecture::extraction::Enfant;
+use gmflow_core::lots::{self, DecisionLot, EnfantLot, EtatLot, OrigineEnfants};
 use gmflow_core::montant::{Decimal, dec};
 use serde_json::{Value, json};
 
@@ -123,57 +125,7 @@ fn prix_par_colis_ramene_a_l_unite() {
 }
 
 #[test]
-fn prix_des_composants_reequilibres() {
-    let c = ligne_lot(None).magasin.unwrap().composants;
-    // Prix du magasin : 2 + 3 + 2 × 2 = 9 ; le BL dit 9 → inchangés.
-    assert_eq!(
-        export_phenix::prix_composants(Some(dec!(9.0)), &c),
-        vec![Some(dec!(2.0)), Some(dec!(3.0)), Some(dec!(2.0))]
-    );
-    // Le BL dit 18 : tout double, le total redonne le prix du lot.
-    let p = export_phenix::prix_composants(Some(dec!(18.0)), &c);
-    assert_eq!(p, vec![Some(dec!(4.0)), Some(dec!(6.0)), Some(dec!(4.0))]);
-    let total: Decimal = p.iter().zip(&c).map(|(p, c)| p.unwrap() * c.quantite).sum();
-    assert_eq!(total, dec!(18));
-    // Sans prix d'achat au magasin : au prorata des prix de vente.
-    let sans_pa: Vec<Composant> = c
-        .iter()
-        .map(|x| Composant {
-            pa: None,
-            ..x.clone()
-        })
-        .collect();
-    let p = export_phenix::prix_composants(Some(dec!(23.96)), &sans_pa);
-    let total: Decimal = p
-        .iter()
-        .zip(&sans_pa)
-        .map(|(p, c)| p.unwrap() * c.quantite)
-        .sum();
-    // Le reste d'arrondi va sur un composant en quantité 1 : le total retombe juste.
-    assert_eq!(total, dec!(23.96), "{p:?}");
-    // Trois composants égaux pour 10 € : 3,3333 + 3,3333 + 3,3334.
-    let egaux: Vec<Composant> = (0..3)
-        .map(|i| composant(&format!("44012{i}"), Decimal::ONE, dec!(1), dec!(1)))
-        .collect();
-    let p = export_phenix::prix_composants(Some(dec!(10)), &egaux);
-    assert_eq!(
-        p,
-        vec![Some(dec!(3.3333)), Some(dec!(3.3333)), Some(dec!(3.3334))]
-    );
-    let total: Decimal = p.iter().map(|p| p.unwrap()).sum();
-    assert_eq!(total, dec!(10));
-    // En f64, trois tiers arrondis au dix-millième ne refont pas le prix du lot.
-    let tiers = ((std::hint::black_box(10.0_f64) / 3.0) * 10_000.0).round() / 10_000.0;
-    assert!(tiers * 3.0 != 10.0);
-    // Sans prix du lot : ceux du magasin.
-    assert_eq!(
-        export_phenix::prix_composants(None, &c),
-        vec![Some(dec!(2.0)), Some(dec!(3.0)), Some(dec!(2.0))]
-    );
-}
-
-#[test]
-fn matrice_remplace_le_lot_par_ses_composants() {
+fn matrice_garde_la_ligne_du_lot() {
     let simple = LigneBl {
         rang: 1,
         reference: Some("AB123".into()),
@@ -184,14 +136,14 @@ fn matrice_remplace_le_lot_par_ses_composants() {
         ..Default::default()
     };
     let e = export_phenix::matrice(&[ligne_lot(Some(dec!(18.0))), simple], Colonnes::LesDeux);
-    assert_eq!(e.rangees.len(), 4);
-    let l = &e.rangees[2];
-    assert_eq!(txt(l, "CODEIN"), Some("440112"));
-    assert_eq!(txt(l, "REFERENCE"), Some("REF-440112"));
-    // 2 colis × 6 lots × 2 par lot.
-    assert_eq!(num(l, "QTECDE"), Some(dec!(24.0)));
-    assert_eq!(num(l, "PA"), Some(dec!(4.0)));
-    let s = &e.rangees[3];
+    assert_eq!(e.rangees.len(), 2);
+    let l = &e.rangees[0];
+    assert_eq!(txt(l, "CODEIN"), None);
+    assert_eq!(txt(l, "REFERENCE"), Some("03/3484"));
+    // 2 colis × 6 lots.
+    assert_eq!(num(l, "QTECDE"), Some(dec!(12.0)));
+    assert_eq!(num(l, "PA"), Some(dec!(18.0)));
+    let s = &e.rangees[1];
     assert_eq!(txt(s, "GENCOD"), Some("3532156987418"));
     assert_eq!(txt(s, "CODEIN"), None);
     assert_eq!(num(s, "QTECDE"), Some(dec!(4.0)));
@@ -200,8 +152,10 @@ fn matrice_remplace_le_lot_par_ses_composants() {
     assert!(e.alertes.is_empty(), "{:?}", e.alertes);
 }
 
+/// La trame ne reprend que ce que le magasin ne connaît pas : ni le lot qui existe avec ses
+/// composants, ni l'article connu.
 #[test]
-fn trame_lot_de_vente_et_nouveau_produit() {
+fn trame_seulement_les_articles_inconnus() {
     let nouveau = LigneBl {
         rang: 1,
         reference: Some("XZ9".into()),
@@ -215,35 +169,23 @@ fn trame_lot_de_vente_et_nouveau_produit() {
         pv_conseille: Some(dec!(19.99)),
         ..Default::default()
     };
-    let e = export_phenix::trame(
-        &[ligne_lot(Some(dec!(18.0))), nouveau],
-        Some("R0041"),
-        Colonnes::LesDeux,
-    );
-    assert_eq!(e.rangees.len(), 5);
-    let mere = &e.rangees[0];
-    assert_eq!(num(mere, "NUMERO LIGNE"), None);
-    assert_eq!(txt(mere, "Codein"), Some("440088"));
-    assert_eq!(txt(mere, "Fournisseur"), Some("R0041"));
-    assert_eq!(num(mere, "NUM LOT VENTE"), None);
-    // Quantité du lot (2 colis × 6) sur la ligne mère, pas sur ses composants.
-    assert_eq!(num(mere, "Qté à commander"), Some(dec!(12.0)));
-    let c = &e.rangees[3];
-    assert_eq!(num(c, "NUMERO LIGNE"), None);
-    assert_eq!(num(c, "NUM LOT VENTE"), Some(dec!(1.0)));
-    assert_eq!(num(c, "QTE LOT VENTE"), Some(dec!(2.0)));
-    assert_eq!(num(c, "Qté à commander"), None);
-    assert_eq!(num(c, "PrixAchat"), Some(dec!(4.0)));
-    assert_eq!(num(c, "Prix de Vente"), Some(dec!(5.99)));
-    assert_eq!(txt(c, "CodeFamille"), Some("310902"));
-    // Le BL donne de l'Ecomob pour le lot : celui du magasin pour chaque composant.
-    assert_eq!(num(c, "Ecomob HT"), Some(dec!(0.04)));
-    // Pas de DEEE sur le BL : 0, jamais vide.
-    assert_eq!(num(c, "DEEE HT"), Some(dec!(0.0)));
-    assert_eq!(num(c, "TauxTva"), None);
-    let n = &e.rangees[4];
-    assert_eq!(num(n, "NUMERO LIGNE"), None);
+    let connu = LigneBl {
+        rang: 2,
+        reference: Some("AB123".into()),
+        designation: Some("SEAU".into()),
+        quantite: Some(dec!(4.0)),
+        prix_unitaire_ht: Some(dec!(5.2)),
+        magasin: Some(article("565000")),
+        ..Default::default()
+    };
+    let lignes = [ligne_lot(Some(dec!(18.0))), nouveau, connu];
+    let e = export_phenix::trame(&lignes, Some("R0041"), Colonnes::LesDeux);
+    assert_eq!(e.rangees.len(), 1);
+    let n = &e.rangees[0];
+    assert_eq!(num(n, "NUMERO LIGNE"), Some(dec!(1)));
+    assert_eq!(num(n, "NUMERO DE LOT"), None);
     assert_eq!(txt(n, "Codein"), None);
+    assert_eq!(txt(n, "Fournisseur"), Some("R0041"));
     assert_eq!(num(n, "PrixAchat"), Some(dec!(7.5)));
     assert_eq!(num(n, "Prix de Vente"), None);
     assert_eq!(num(n, "TauxTva"), None);
@@ -252,27 +194,351 @@ fn trame_lot_de_vente_et_nouveau_produit() {
     assert_eq!(num(n, "PV_Conseille"), Some(dec!(19.99)));
     assert_eq!(num(n, "Colisage"), Some(dec!(6.0)));
     assert_eq!(num(n, "Qté à commander"), Some(dec!(6.0)));
-    // Pas un lot : pas cherché au magasin, donc pas d'alerte « inconnu ».
-    assert!(
-        e.alertes.iter().all(|a| a.rang != Some(1)),
-        "{:?}",
-        e.alertes
-    );
-    // Lot présumé absent du magasin : alerte.
-    let inconnu = LigneBl {
-        rang: 2,
-        designation: Some("BOUGIES PARFUMEES X4".into()),
+    assert_eq!(e.fonds, vec![None]);
+    assert!(e.alertes.is_empty(), "{:?}", e.alertes);
+    let l = lots::analyser(&lignes);
+    assert_eq!(l.len(), 1);
+    assert_eq!(l[0].etat, EtatLot::Existe);
+    assert!(!l[0].a_decider());
+    // Sans code BO Phénix : alerte générale.
+    let e = export_phenix::trame(&lignes, None, Colonnes::LesDeux);
+    assert!(e.alertes.iter().any(|a| a.rang.is_none()));
+}
+
+fn article(codein: &str) -> ArticleMagasin {
+    ArticleMagasin {
+        par: "gencod".into(),
+        no_id: format!("n{codein}"),
+        codein: Some(codein.into()),
+        libelle: Some(format!("ARTICLE {codein}")),
+        gencod: None,
+        composants: Vec::new(),
+    }
+}
+
+fn fille(gencod: &str, designation: &str, pa: Option<Decimal>, pv: Option<Decimal>) -> Enfant {
+    Enfant {
+        gencod: Some(gencod.into()),
+        designation: Some(designation.into()),
+        prix_achat_ht: pa,
+        pv_conseille: pv,
+    }
+}
+
+/// Lot JJA : le BL donne ses composants (dans le désordre, la ligne du lot répétée, un
+/// composant en double).
+fn malle(decision: Option<bool>) -> LigneBl {
+    LigneBl {
+        id: 41,
+        rang: 0,
+        reference: Some("222968A".into()),
+        designation: Some("MALLE PU BONIE TAUPE X3".into()),
+        gencod: Some("3560231320164".into()),
+        quantite: Some(dec!(1)),
+        pcb: Some(dec!(1)),
+        prix_unitaire_ht: Some(dec!(60)),
+        ecomob_ht: Some(dec!(2.31)),
+        pv_conseille: Some(dec!(129.97)),
+        enfants: vec![
+            fille(
+                "3560231320164",
+                "MALLE PU BONIE TAUPE X3",
+                Some(dec!(60)),
+                Some(dec!(129.97)),
+            ),
+            fille(
+                "3560231341237",
+                "MALLE L",
+                Some(dec!(27.69)),
+                Some(dec!(59.99)),
+            ),
+            fille(
+                "3560231341213",
+                "MALLE S",
+                Some(dec!(13.84)),
+                Some(dec!(29.99)),
+            ),
+            fille(
+                "3560231341220",
+                "MALLE M",
+                Some(dec!(18.46)),
+                Some(dec!(39.99)),
+            ),
+            fille(
+                "3560231341220",
+                "MALLE M",
+                Some(dec!(18.46)),
+                Some(dec!(39.99)),
+            ),
+        ],
+        decision: decision.map(|creer| DecisionLot {
+            creer,
+            enfants: None,
+        }),
         ..Default::default()
-    };
-    let e = export_phenix::trame(&[inconnu], Some("R0041"), Colonnes::LesDeux);
+    }
+}
+
+#[test]
+fn lot_jja_cree_dans_la_trame() {
+    // Pas encore décidé : à décider, la mère seule dans la trame avec une alerte.
+    let l = lots::analyser(&[malle(None)]);
+    assert_eq!(l.len(), 1);
+    assert_eq!(l[0].etat, EtatLot::Nouveau);
+    assert_eq!(l[0].origine, Some(OrigineEnfants::Fournisseur));
+    assert!(l[0].a_decider());
+    // T1 = le plus petit (prix d'achat croissant) ; 13,84 + 18,46 + 27,69 = 59,99 : le
+    // centime manquant va sur le plus grand.
+    let pa: Vec<_> = l[0].enfants.iter().map(|e| e.prix_achat_ht).collect();
+    assert_eq!(
+        pa,
+        [Some(dec!(13.84)), Some(dec!(18.46)), Some(dec!(27.70))]
+    );
+    let e = export_phenix::trame(&[malle(None)], Some("J009"), Colonnes::LesDeux);
+    assert_eq!(e.rangees.len(), 1);
     assert!(
         e.alertes
             .iter()
-            .any(|a| a.rang == Some(2) && a.message.contains("lot présumé inconnu"))
+            .any(|a| a.message.contains("lot à décider"))
     );
-    // Sans code BO Phénix : alerte générale.
-    let e = export_phenix::trame(&[ligne_lot(Some(dec!(18.0)))], None, Colonnes::LesDeux);
-    assert!(e.alertes.iter().any(|a| a.rang.is_none()));
+
+    // Créé : la mère puis T1, T2, T3, sur le même fond.
+    let e = export_phenix::trame(&[malle(Some(true))], Some("J009"), Colonnes::LesDeux);
+    assert_eq!(e.rangees.len(), 4);
+    assert!(e.alertes.is_empty(), "{:?}", e.alertes);
+    let m = &e.rangees[0];
+    assert_eq!(num(m, "NUMERO LIGNE"), Some(dec!(1)));
+    assert_eq!(num(m, "NUMERO DE LOT"), None);
+    assert_eq!(num(m, "Qté à commander"), Some(dec!(1)));
+    assert_eq!(num(m, "PrixAchat"), Some(dec!(60)));
+    assert_eq!(num(m, "Ecomob HT"), Some(dec!(2.31)));
+    let t1 = &e.rangees[1];
+    assert_eq!(num(t1, "NUMERO LIGNE"), Some(dec!(2)));
+    assert_eq!(num(t1, "NUMERO DE LOT"), Some(dec!(1)));
+    assert_eq!(txt(t1, "Ref Fournisseur"), Some("222968A/1"));
+    assert_eq!(txt(t1, "LIBELLE"), Some("MALLE PU BONIE TAUPE X3 T1"));
+    assert_eq!(txt(t1, "Gencod"), Some("3560231341213"));
+    assert_eq!(txt(t1, "Fournisseur"), Some("J009"));
+    assert_eq!(num(t1, "Colisage"), Some(dec!(1)));
+    assert_eq!(num(t1, "PrixAchat"), Some(dec!(13.84)));
+    assert_eq!(num(t1, "PV_Conseille"), Some(dec!(29.99)));
+    // Ni quantité (elle est sur la mère) ni éco-participation (Phénix la calcule).
+    assert_eq!(num(t1, "Qté à commander"), None);
+    assert_eq!(num(t1, "DEEE HT"), None);
+    assert_eq!(num(t1, "Ecomob HT"), None);
+    let t3 = &e.rangees[3];
+    assert_eq!(txt(t3, "Ref Fournisseur"), Some("222968A/3"));
+    assert_eq!(txt(t3, "LIBELLE"), Some("MALLE PU BONIE TAUPE X3 T3"));
+    assert_eq!(num(t3, "PrixAchat"), Some(dec!(27.70)));
+    let f = Some(export_phenix::FONDS_LOTS[0]);
+    assert_eq!(e.fonds, vec![f; 4]);
+
+    // Ne pas créer : la mère seule, comme un article.
+    let e = export_phenix::trame(&[malle(Some(false))], Some("J009"), Colonnes::LesDeux);
+    assert_eq!(e.rangees.len(), 1);
+    assert_eq!(e.fonds, vec![None]);
+    assert!(e.alertes.is_empty(), "{:?}", e.alertes);
+}
+
+/// Deux lots créés à la suite : deux fonds différents ; les lignes qui suivent sans fond.
+#[test]
+fn chaque_lot_cree_sur_son_fond() {
+    let mut b = malle(Some(true));
+    b.id = 42;
+    b.rang = 1;
+    b.reference = Some("222968B".into());
+    b.gencod = Some("3560231320119".into());
+    b.enfants = vec![
+        fille("3560231341244", "MALLE S", Some(dec!(13.84)), None),
+        fille("3560231341251", "MALLE M", Some(dec!(18.46)), None),
+        fille("3560231341268", "MALLE L", Some(dec!(27.69)), None),
+    ];
+    let seau = LigneBl {
+        rang: 2,
+        reference: Some("AB123".into()),
+        designation: Some("SEAU".into()),
+        quantite: Some(dec!(4.0)),
+        prix_unitaire_ht: Some(dec!(5.2)),
+        ..Default::default()
+    };
+    let e = export_phenix::trame(
+        &[malle(Some(true)), b, seau],
+        Some("J009"),
+        Colonnes::LesDeux,
+    );
+    assert_eq!(e.rangees.len(), 9);
+    let [a, b, ..] = export_phenix::FONDS_LOTS;
+    assert_eq!(e.fonds[..4], [Some(a); 4]);
+    assert_eq!(e.fonds[4..8], [Some(b); 4]);
+    assert_eq!(e.fonds[8], None);
+    // Le second lot : sa mère est la 5e ligne.
+    assert_eq!(num(&e.rangees[5], "NUMERO DE LOT"), Some(dec!(5)));
+    assert_eq!(num(&e.rangees[8], "NUMERO LIGNE"), Some(dec!(9)));
+}
+
+/// Fournisseur sans détail : GMFlow propose les composants (nombre lu dans la désignation,
+/// prix répartis selon la taille, T1 le plus petit) ; l'utilisateur peut les corriger.
+#[test]
+fn lot_sans_detail_proposition_puis_saisie() {
+    let mut l = LigneBl {
+        id: 7,
+        rang: 0,
+        reference: Some("PAN-3".into()),
+        designation: Some("LOT DE 3 PANIERS JACINTHE".into()),
+        quantite: Some(dec!(2)),
+        prix_unitaire_ht: Some(dec!(12)),
+        pv_conseille: Some(dec!(29.99)),
+        ..Default::default()
+    };
+    let p = lots::analyser(std::slice::from_ref(&l));
+    assert_eq!(p[0].etat, EtatLot::Nouveau);
+    assert_eq!(p[0].origine, Some(OrigineEnfants::Propose));
+    let pa: Vec<_> = p[0]
+        .enfants
+        .iter()
+        .map(|e| e.prix_achat_ht.unwrap())
+        .collect();
+    assert_eq!(pa, [dec!(2), dec!(4), dec!(6)]);
+    let pv: Vec<_> = p[0]
+        .enfants
+        .iter()
+        .map(|e| e.pv_conseille.unwrap())
+        .collect();
+    assert_eq!(pv, [dec!(5), dec!(10), dec!(14.99)]);
+    // Corrigé par l'utilisateur : deux composants seulement, ses prix.
+    l.decision = Some(DecisionLot {
+        creer: true,
+        enfants: Some(vec![
+            EnfantLot {
+                gencod: Some("3700000000013".into()),
+                prix_achat_ht: Some(dec!(5)),
+                ..Default::default()
+            },
+            EnfantLot {
+                prix_achat_ht: Some(dec!(7)),
+                ..Default::default()
+            },
+        ]),
+    });
+    let p = lots::analyser(std::slice::from_ref(&l));
+    assert_eq!(p[0].origine, Some(OrigineEnfants::Saisi));
+    let e = export_phenix::trame(&[l], Some("R0041"), Colonnes::LesDeux);
+    assert_eq!(e.rangees.len(), 3);
+    assert_eq!(txt(&e.rangees[1], "Gencod"), Some("3700000000013"));
+    assert_eq!(txt(&e.rangees[2], "Gencod"), None);
+    assert_eq!(
+        txt(&e.rangees[2], "LIBELLE"),
+        Some("LOT DE 3 PANIERS JACINTHE T2")
+    );
+    assert_eq!(num(&e.rangees[2], "PrixAchat"), Some(dec!(7)));
+}
+
+#[test]
+fn nombre_d_articles_dans_la_designation() {
+    for (d, n) in [
+        ("LOT DE 3 PANIERS", Some(3)),
+        ("Lot 2 bougies", Some(2)),
+        ("BOUGIES PARFUMEES X4", Some(4)),
+        ("Verre x 6", Some(6)),
+        ("Assiette 4X", Some(4)),
+        ("Torchons (x3)", Some(3)),
+        ("SET DE 3 BOITES METAL", Some(3)),
+        ("SET BOITE 3P RECT NR STEMY", Some(3)),
+        ("CAGETTE BOIS YLIAS NAT X6", Some(6)),
+        ("PANIER 30X40 LOT DE 2", Some(2)),
+        ("set table bambou", None),
+        ("LOT DE 1", None),
+    ] {
+        assert_eq!(lots::nombre_dans(d), n, "{d}");
+    }
+}
+
+/// Le fournisseur détaille ses articles (une ligne a des filles) mais pas ce lot présumé : lot
+/// de produits identiques, pas de délotage (Phénix le refuse), aucune décision attendue.
+/// Filles sans prix : un assortiment, pas un lot.
+#[test]
+fn lot_identique_et_assortiment() {
+    let pack = LigneBl {
+        id: 1,
+        rang: 0,
+        reference: Some("116301".into()),
+        designation: Some("BGE LED NAMI CP X2 BLC".into()),
+        gencod: Some("3560238586099".into()),
+        quantite: Some(dec!(48)),
+        prix_unitaire_ht: Some(dec!(0.5)),
+        ..Default::default()
+    };
+    let assortiment = LigneBl {
+        id: 2,
+        rang: 1,
+        reference: Some("209777".into()),
+        designation: Some("BTE RONDES NOEL ASS".into()),
+        gencod: Some("3560231165802".into()),
+        quantite: Some(dec!(24)),
+        prix_unitaire_ht: Some(dec!(1.65)),
+        enfants: vec![
+            fille("3560231323417", "ROUGE", None, None),
+            fille("3560231323424", "PAIN D'EPICE", None, None),
+        ],
+        ..Default::default()
+    };
+    let lignes = [pack, assortiment];
+    let l = lots::analyser(&lignes);
+    assert_eq!(l.len(), 1);
+    assert_eq!(l[0].etat, EtatLot::Identique);
+    assert!(!l[0].a_decider());
+    let e = export_phenix::trame(&lignes, Some("J009"), Colonnes::LesDeux);
+    assert_eq!(e.rangees.len(), 2);
+    assert!(e.fonds.iter().all(Option::is_none));
+    assert!(e.alertes.is_empty(), "{:?}", e.alertes);
+}
+
+/// Lot connu du magasin mais sans composants : sa création est proposée ; créé, la mère garde
+/// son code article.
+#[test]
+fn lot_connu_sans_composants() {
+    let mut l = malle(None);
+    l.magasin = Some(article("504686"));
+    let p = lots::analyser(std::slice::from_ref(&l));
+    assert_eq!(p[0].etat, EtatLot::SansComposants);
+    assert!(p[0].a_decider());
+    // Connu : rien dans la trame tant que rien n'est décidé.
+    let e = export_phenix::trame(std::slice::from_ref(&l), Some("J009"), Colonnes::LesDeux);
+    assert!(e.rangees.is_empty());
+    l.decision = Some(DecisionLot {
+        creer: true,
+        enfants: None,
+    });
+    let e = export_phenix::trame(&[l], Some("J009"), Colonnes::LesDeux);
+    assert_eq!(e.rangees.len(), 4);
+    assert_eq!(txt(&e.rangees[0], "Codein"), Some("504686"));
+    assert_eq!(txt(&e.rangees[1], "Codein"), None);
+}
+
+/// Un article présent deux fois sur le BL (deux lignes de commande) : créé une fois, avec la
+/// quantité des deux lignes ; la matrice garde les deux lignes.
+#[test]
+fn article_en_double_cree_une_fois() {
+    let pouf = LigneBl {
+        rang: 0,
+        reference: Some("214294A".into()),
+        designation: Some("POUF XL COMP COTL MUZI BLC".into()),
+        gencod: Some("3560231319533".into()),
+        quantite: Some(dec!(4)),
+        pcb: Some(dec!(1)),
+        prix_unitaire_ht: Some(dec!(25)),
+        ..Default::default()
+    };
+    let lignes = [pouf.clone(), LigneBl { rang: 1, ..pouf }];
+    let e = export_phenix::trame(&lignes, Some("J009"), Colonnes::LesDeux);
+    assert_eq!(e.rangees.len(), 1);
+    assert_eq!(num(&e.rangees[0], "Qté à commander"), Some(dec!(8)));
+    assert_eq!(
+        export_phenix::matrice(&lignes, Colonnes::LesDeux)
+            .rangees
+            .len(),
+        2
+    );
 }
 
 fn lire(octets: Vec<u8>) -> (Vec<String>, Vec<Vec<Data>>) {
@@ -290,21 +556,24 @@ fn fichiers_aux_en_tetes_du_modele() {
     let entetes: Vec<String> = lignes[0].iter().map(|c| c.to_string()).collect();
     assert_eq!(entetes, COLONNES_MATRICE);
     assert_eq!(entetes[5], "REMISE ");
-    assert_eq!(lignes.len(), 4);
-    assert_eq!(lignes[1][1], Data::String("326231308440110".into()));
+    assert_eq!(lignes.len(), 2);
+    assert_eq!(lignes[1][2], Data::String("03/3484".into()));
     assert_eq!(lignes[1][3], Data::Float(12.0));
 
-    let e = export_phenix::trame(
-        &[ligne_lot(Some(dec!(18.0)))],
-        Some("R0041"),
-        Colonnes::LesDeux,
-    );
-    let (onglets, lignes) = lire(export_phenix::xlsx_trame(&e).unwrap());
+    let e = export_phenix::trame(&[malle(Some(true))], Some("J009"), Colonnes::LesDeux);
+    let octets = export_phenix::xlsx_trame(&e).unwrap();
+    let (onglets, lignes) = lire(octets);
     assert_eq!(onglets[0], "TRAME MODELE");
     assert_eq!(lignes[0].len(), COLONNES_TRAME.len());
+    assert_eq!(lignes.len(), 5);
     let col = |n: &str| COLONNES_TRAME.iter().position(|c| *c == n).unwrap();
-    assert_eq!(lignes[2][col("NUM LOT VENTE")], Data::Float(1.0));
-    assert_eq!(lignes[2][col("Fournisseur")], Data::String("R0041".into()));
+    assert_eq!(lignes[1][col("NUMERO LIGNE")], Data::Float(1.0));
+    assert_eq!(lignes[2][col("NUMERO DE LOT")], Data::Float(1.0));
+    assert_eq!(lignes[2][col("Fournisseur")], Data::String("J009".into()));
+    assert_eq!(
+        lignes[2][col("Ref Fournisseur")],
+        Data::String("222968A/1".into())
+    );
 }
 
 // ---------- Recherche au magasin ----------
@@ -406,6 +675,7 @@ async fn recherche_par_gencod_puis_reference_avec_detail_du_lot() {
         &Recherche {
             gencod: Some("3262 3130 80538".into()),
             reference: Some("03/3484-S".into()),
+            lot: true,
         },
         &codes,
         &mut cache,
@@ -422,6 +692,7 @@ async fn recherche_par_gencod_puis_reference_avec_detail_du_lot() {
         &Recherche {
             gencod: None,
             reference: Some("03/3484".into()),
+            lot: true,
         },
         &codes,
         &mut cache,
@@ -443,6 +714,21 @@ async fn recherche_par_gencod_puis_reference_avec_detail_du_lot() {
     // Référence chez notre fournisseur, pas celle du fournisseur préféré.
     assert_eq!(l.reference.as_deref(), Some("03/3484-440112"));
     assert_eq!(a.composants[0].eco_ht, Some(dec!(0.04)));
+    // Pas un lot : ses composants ne sont pas demandés.
+    let a = articles_magasin::chercher(
+        &s,
+        &Recherche {
+            gencod: None,
+            reference: Some("03/3484".into()),
+            lot: false,
+        },
+        &codes,
+        &mut cache,
+    )
+    .await
+    .unwrap()
+    .expect("trouvé par référence");
+    assert!(a.composants.is_empty());
 
     // Inconnu : rien.
     let a = articles_magasin::chercher(
@@ -450,6 +736,7 @@ async fn recherche_par_gencod_puis_reference_avec_detail_du_lot() {
         &Recherche {
             gencod: Some("1234567890123".into()),
             reference: Some("INCONNUE".into()),
+            lot: true,
         },
         &codes,
         &mut cache,
@@ -488,6 +775,7 @@ async fn vrai_serveur() {
             &Recherche {
                 gencod: g.map(Into::into),
                 reference: r.map(Into::into),
+                lot: true,
             },
             &codes,
             &mut cache,
@@ -526,11 +814,9 @@ fn hors_lot_ni_codein_ni_donnees_du_magasin() {
     assert_eq!(txt(r, "GENCOD"), None);
     assert_eq!(txt(r, "REFERENCE"), Some("AB123"));
     assert!(m.alertes.is_empty(), "{:?}", m.alertes);
+    // Connu du magasin : rien à créer.
     let t = export_phenix::trame(&[l], Some("R0041"), Colonnes::LesDeux);
-    let r = &t.rangees[0];
-    assert_eq!(txt(r, "Codein"), None);
-    assert_eq!(txt(r, "Gencod"), None);
-    assert_eq!(txt(r, "LIBELLE"), Some("SEAU"));
+    assert!(t.rangees.is_empty());
 }
 
 #[test]
@@ -564,12 +850,12 @@ fn lots_presumes_selon_la_designation() {
     assert!(!articles_magasin::semble_lot(None));
 }
 
-/// Une ligne « SET … » trouvée au magasin sans composants est un produit unique : traitée
-/// comme les autres (rien du magasin, pas d'alerte) ; sans aucune éco-participation, DEEE et
-/// Ecomob à 0.
+/// Une ligne « SET … » trouvée au magasin sans composants : sa création en lot est proposée
+/// (nombre de composants à indiquer) ; « ne pas créer » : un article connu, rien dans la trame.
 #[test]
-fn set_produit_unique_comme_les_autres() {
-    let l = LigneBl {
+fn set_connu_sans_composants_a_decider() {
+    let mut l = LigneBl {
+        id: 3,
         rang: 0,
         reference: Some("ST-12".into()),
         designation: Some("SET DE TABLE BAMBOU".into()),
@@ -586,15 +872,17 @@ fn set_produit_unique_comme_les_autres() {
         }),
         ..Default::default()
     };
-    let t = export_phenix::trame(std::slice::from_ref(&l), Some("R0041"), Colonnes::LesDeux);
-    assert_eq!(t.rangees.len(), 1);
-    let r = &t.rangees[0];
-    assert_eq!(txt(r, "Codein"), None);
-    assert_eq!(num(r, "PrixAchat"), Some(dec!(1.2)));
-    assert_eq!(
-        (num(r, "DEEE HT"), num(r, "Ecomob HT")),
-        (Some(dec!(0.0)), Some(dec!(0.0)))
-    );
+    let p = lots::analyser(std::slice::from_ref(&l));
+    assert_eq!(p[0].etat, EtatLot::SansComposants);
+    assert!(p[0].enfants.is_empty());
+    assert!(p[0].a_decider());
+    l.decision = Some(DecisionLot {
+        creer: false,
+        enfants: None,
+    });
+    assert!(!lots::analyser(std::slice::from_ref(&l))[0].a_decider());
+    let t = export_phenix::trame(&[l], Some("R0041"), Colonnes::LesDeux);
+    assert!(t.rangees.is_empty());
     assert!(t.alertes.is_empty(), "{:?}", t.alertes);
 }
 
@@ -632,9 +920,6 @@ fn colonnes_reference_ou_gencod_selon_le_fournisseur() {
             .iter()
             .any(|a| a.message.contains("pas de gencod"))
     );
-    // Composants d'un lot : codes du magasin quel que soit le réglage.
-    let m = export_phenix::matrice(&[ligne_lot(Some(dec!(18.0)))], Colonnes::Gencod);
-    assert_eq!(txt(&m.rangees[2], "REFERENCE"), Some("REF-440112"));
     assert_eq!(Colonnes::depuis(Some("ref")), Colonnes::Reference);
     assert_eq!(Colonnes::depuis(None), Colonnes::LesDeux);
 }
@@ -714,18 +999,18 @@ fn trame_designations_en_majuscules() {
         txt(&t.rangees[0], "LIBELLE"),
         Some("SÈCHE-LINGE PLIANT BAMBOU")
     );
-    // Lot : la ligne mère et ses composants aussi.
-    let mut lot = ligne_lot(Some(dec!(30.0)));
-    lot.designation = Some("Boite paulownia lot de 3".into());
-    if let Some(m) = lot.magasin.as_mut() {
-        m.composants[0].libelle = Some("Boite paulownia S".into());
-    }
+    // Composants d'un lot : libellé du lot en majuscules + « Tn ».
+    let mut lot = malle(Some(true));
+    lot.designation = Some("Malle pu bonie taupe x3".into());
     let t = export_phenix::trame(&[lot], Some("R0041"), Colonnes::LesDeux);
     assert_eq!(
         txt(&t.rangees[0], "LIBELLE"),
-        Some("BOITE PAULOWNIA LOT DE 3")
+        Some("MALLE PU BONIE TAUPE X3")
     );
-    assert_eq!(txt(&t.rangees[1], "LIBELLE"), Some("BOITE PAULOWNIA S"));
+    assert_eq!(
+        txt(&t.rangees[1], "LIBELLE"),
+        Some("MALLE PU BONIE TAUPE X3 T1")
+    );
 }
 
 #[test]
@@ -754,7 +1039,14 @@ fn trame_commune_de_plusieurs_bl() {
         },
         export_phenix::PieceTrame {
             numero: Some("1136888".into()),
-            lignes: vec![ligne_lot(Some(dec!(30.0))), sans_quantite],
+            lignes: vec![
+                malle(Some(true)),
+                LigneBl {
+                    reference: Some("AB125".into()),
+                    designation: Some("Pelle".into()),
+                    ..sans_quantite
+                },
+            ],
         },
     ];
     let t = export_phenix::trame_commune(&pieces, Some(0), Some("R0041"), Colonnes::LesDeux);
@@ -763,7 +1055,8 @@ fn trame_commune_de_plusieurs_bl() {
     assert_eq!(txt(&t.rangees[0], "LIBELLE"), Some("SEAU"));
     assert_eq!(txt(&t.rangees[1], "LIBELLE"), Some("PELLE"));
     // Ligne mère du lot = 3e ligne du fichier commun.
-    assert_eq!(num(&t.rangees[3], "NUM LOT VENTE"), Some(dec!(3)));
+    assert_eq!(num(&t.rangees[2], "NUMERO LIGNE"), Some(dec!(3)));
+    assert_eq!(num(&t.rangees[3], "NUMERO DE LOT"), Some(dec!(3)));
     assert!(
         t.rangees
             .iter()
@@ -782,4 +1075,63 @@ fn trame_commune_de_plusieurs_bl() {
         a[1].message,
         "BL 1136888, ligne 2 (Pelle) : quantité absente"
     );
+}
+
+/// Essai sur un vrai tableur (hors CI) : lit le fichier, crée tous ses lots et écrit la trame.
+/// `GMFLOW_ESSAI_TABLEUR=<bl.xlsx> GMFLOW_ESSAI_TRAME=<sortie.xlsx> cargo test -p gmflow-core
+/// --test export_phenix trame_d_un_vrai_tableur -- --ignored --nocapture`
+#[test]
+#[ignore]
+fn trame_d_un_vrai_tableur() {
+    use gmflow_core::lecture::tableau_articles;
+    let entree = std::env::var("GMFLOW_ESSAI_TABLEUR").expect("GMFLOW_ESSAI_TABLEUR");
+    let sortie = std::env::var("GMFLOW_ESSAI_TRAME").expect("GMFLOW_ESSAI_TRAME");
+    let octets = std::fs::read(entree).unwrap();
+    let grilles = tableau_articles::grilles_classeur(&octets).unwrap();
+    let lu = tableau_articles::lire(&grilles, &Default::default()).unwrap();
+    let lignes: Vec<LigneBl> = lu
+        .lignes
+        .into_iter()
+        .enumerate()
+        .map(|(i, l)| LigneBl {
+            id: i as i64,
+            rang: i as i32,
+            reference: l.reference,
+            designation: l.designation,
+            quantite: l.quantite,
+            prix_unitaire_ht: l.prix_unitaire_ht,
+            montant_ht: l.montant_ht,
+            gencod: l.gencod,
+            colis: l.colis,
+            pcb: l.pcb,
+            remise_taux: l.remise_taux,
+            taux_tva: l.taux_tva,
+            deee_ht: l.deee_ht,
+            ecomob_ht: l.ecomob_ht,
+            pv_conseille: l.pv_conseille,
+            enfants: l.enfants,
+            decision: Some(DecisionLot {
+                creer: true,
+                enfants: None,
+            }),
+            ..Default::default()
+        })
+        .collect();
+    for l in lots::analyser(&lignes) {
+        println!(
+            "{:?} {:?} {:?} {:?}",
+            l.etat,
+            l.designation,
+            l.origine,
+            l.enfants
+                .iter()
+                .map(|e| (e.prix_achat_ht, e.pv_conseille))
+                .collect::<Vec<_>>()
+        );
+    }
+    let e = export_phenix::trame(&lignes, Some("J009"), Colonnes::LesDeux);
+    for a in &e.alertes {
+        println!("alerte {:?} {}", a.article, a.message);
+    }
+    std::fs::write(sortie, export_phenix::xlsx_trame(&e).unwrap()).unwrap();
 }

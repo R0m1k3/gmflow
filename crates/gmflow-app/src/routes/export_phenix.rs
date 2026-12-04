@@ -6,8 +6,11 @@ use axum::extract::{Path, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use gmflow_core::export_phenix::{self, Alerte, Colonnes, Export, LigneBl, PieceTrame};
-use gmflow_core::{articles_magasin, serveur_api};
-use serde::Serialize;
+use gmflow_core::journal;
+use gmflow_core::lots::{self, DecisionLot, Lot};
+use gmflow_core::{articles_magasin, montant, serveur_api};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
 use time::OffsetDateTime;
 
 use super::documents::controler_visible;
@@ -39,11 +42,11 @@ pub struct EtatExportPhenix {
     /// Colonnes d'identification reprises du BL (réglage de la fiche fournisseur).
     pub colonnes: Colonnes,
     pub lignes: usize,
-    /// Lignes cherchées au magasin : celles qui ressemblent à un lot.
-    pub cherchees: usize,
+    /// Lignes retrouvées au magasin (toutes les lignes y sont cherchées).
     pub trouves: usize,
+    /// Lots de la trame (pièce, ou BL de la facture) ; ceux qui attendent une décision.
     pub lots: usize,
-    pub composants: usize,
+    pub lots_a_decider: usize,
     /// Aucun gencod ni colisage lu : BL lu avant l'export, à relire.
     pub a_relire: bool,
     /// Facture d'un fournisseur « PDF puis détail Excel » dont l'Excel n'est pas encore arrivé :
@@ -54,8 +57,20 @@ pub struct EtatExportPhenix {
     /// Facture à plusieurs BL : la trame est un seul fichier avec les lignes de tous ses BL,
     /// qu'on la télécharge depuis l'un d'eux ou depuis la facture.
     pub trame_commune: Option<TrameCommune>,
-    /// La trame peut être téléchargée (tous les BL de la trame commune lus et cherchés).
+    /// La trame peut être téléchargée (tous les BL de la trame commune lus et cherchés, chaque
+    /// lot décidé).
     pub trame_prete: bool,
+}
+
+/// Un lot de la trame, avec la pièce d'où vient sa ligne.
+#[derive(Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct LotPiece {
+    #[serde(flatten)]
+    pub lot: Lot,
+    pub document_id: i64,
+    /// N° du BL, pour une trame commune à plusieurs BL.
+    pub numero: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -84,6 +99,8 @@ struct Donnees {
     trame: Export,
     /// N° repris dans le nom du fichier de la trame : ceux des BL pour une trame commune.
     numero_trame: Option<String>,
+    /// Lots de la trame.
+    lots: Vec<LotPiece>,
     etat: EtatExportPhenix,
 }
 
@@ -223,9 +240,24 @@ async fn charger(etat: &Etat, acces: &Acces, id: i64) -> Resultat<Donnees> {
         m.alertes.insert(0, trop_long(piece));
     }
     let commune = trame_commune(etat, id, piece == "facture", serveur).await?;
-    let (mut t, trame_commune, trame_prete, numero_trame) = match commune {
+    let (mut t, trame_commune, trame_prete, numero_trame, lots_trame) = match commune {
         Some((c, pieces, tronques)) => {
             let courant = c.bl.iter().position(|b| b.id == id);
+            let toutes: Vec<LigneBl> = pieces.iter().flat_map(|p| p.lignes.clone()).collect();
+            let lots_trame: Vec<LotPiece> = lots::analyser(&toutes)
+                .into_iter()
+                .map(|lot| {
+                    let k = pieces
+                        .iter()
+                        .position(|p| p.lignes.iter().any(|l| l.id == lot.ligne_id))
+                        .unwrap_or_default();
+                    LotPiece {
+                        lot,
+                        document_id: c.bl[k].id,
+                        numero: c.bl[k].numero.clone(),
+                    }
+                })
+                .collect();
             let mut t = export_phenix::trame_commune(&pieces, courant, code.as_deref(), colonnes);
             for (i, b) in c.bl.iter().enumerate().rev() {
                 if tronques[i] {
@@ -243,23 +275,33 @@ async fn charger(etat: &Etat, acces: &Acces, id: i64) -> Resultat<Donnees> {
                     .filter(|n| !n.is_empty())
                     .collect();
             let numero = (!numeros.is_empty()).then(|| numeros.join(" + "));
-            (t, Some(c), prete, numero)
+            (t, Some(c), prete, numero, lots_trame)
         }
         None => {
             let mut t = export_phenix::trame(&lignes, code.as_deref(), colonnes);
             if d.tronque {
                 t.alertes.insert(0, trop_long(piece));
             }
-            (t, None, pret, d.numero.clone())
+            let lots_trame = lots::analyser(&lignes)
+                .into_iter()
+                .map(|lot| LotPiece {
+                    lot,
+                    document_id: id,
+                    numero: d.numero.clone(),
+                })
+                .collect();
+            (t, None, pret, d.numero.clone(), lots_trame)
         }
     };
+    let lots_a_decider = lots_trame.iter().filter(|l| l.lot.a_decider()).count();
+    let trame_prete = trame_prete && lots_a_decider == 0;
     let detail_attendu =
         piece == "facture" && gmflow_core::detail::detail_attendu(&etat.pool, id).await?;
     if !serveur {
         let a = Alerte {
             rang: None,
             article: None,
-            message: "serveur du magasin non configuré (Réglages > Serveur du magasin) : lots non détaillés, codes article absents".into(),
+            message: "serveur du magasin non configuré (Réglages > Serveur du magasin) : tous les articles sont pris pour nouveaux".into(),
         };
         m.alertes.insert(0, a.clone());
         t.alertes.insert(0, a);
@@ -277,20 +319,9 @@ async fn charger(etat: &Etat, acces: &Acces, id: i64) -> Resultat<Donnees> {
         code_fournisseur: code.clone(),
         colonnes,
         lignes: lignes.len(),
-        cherchees: lignes
-            .iter()
-            .filter(|l| articles_magasin::semble_lot(l.designation.as_deref()))
-            .count(),
         trouves: lignes.iter().filter(|l| l.magasin.is_some()).count(),
-        lots: lignes
-            .iter()
-            .filter(|l| l.magasin.as_ref().is_some_and(|a| !a.composants.is_empty()))
-            .count(),
-        composants: lignes
-            .iter()
-            .filter_map(|l| l.magasin.as_ref())
-            .map(|a| a.composants.len())
-            .sum(),
+        lots: lots_trame.len(),
+        lots_a_decider,
         a_relire,
         detail_attendu,
         matrice: fichier(&m),
@@ -305,6 +336,7 @@ async fn charger(etat: &Etat, acces: &Acces, id: i64) -> Resultat<Donnees> {
         colonnes,
         trame: t,
         numero_trame,
+        lots: lots_trame,
         etat: etat_export,
     })
 }
@@ -384,6 +416,17 @@ pub(crate) fn telecharger(nom: String, octets: Vec<u8>) -> Response {
 
 async fn pret(etat: &Etat, acces: &Acces, id: i64, trame: bool) -> Resultat<Donnees> {
     let d = charger(etat, acces, id).await?;
+    if trame && d.etat.lots_a_decider > 0 {
+        return Err(ErreurApi::Conflit(format!(
+            "{} lot(s) à décider dans le bloc Lots avant de télécharger la trame",
+            d.etat.lots_a_decider
+        )));
+    }
+    let rien_a_creer = || {
+        ErreurApi::Conflit(
+            "tous les articles existent déjà au magasin : la trame n'a rien à créer".into(),
+        )
+    };
     if trame && d.etat.trame_commune.is_some() {
         if !d.etat.trame_prete {
             return Err(ErreurApi::Conflit(
@@ -392,9 +435,7 @@ async fn pret(etat: &Etat, acces: &Acces, id: i64, trame: bool) -> Resultat<Donn
             ));
         }
         if d.trame.rangees.is_empty() {
-            return Err(ErreurApi::Conflit(
-                "aucune ligne article lue sur les BL de la facture".into(),
-            ));
+            return Err(rien_a_creer());
         }
         return Ok(d);
     }
@@ -403,7 +444,7 @@ async fn pret(etat: &Etat, acces: &Acces, id: i64, trame: bool) -> Resultat<Donn
             if d.etat.en_cours {
                 "recherche des articles au magasin en cours, réessayer dans un instant"
             } else {
-                "les articles n'ont pas encore été retrouvés au magasin (lots non détaillés)"
+                "les articles n'ont pas encore été cherchés au magasin"
             }
             .into(),
         ));
@@ -412,6 +453,9 @@ async fn pret(etat: &Etat, acces: &Acces, id: i64, trame: bool) -> Resultat<Donn
         return Err(ErreurApi::Conflit(
             "aucune ligne article lue sur cette pièce".into(),
         ));
+    }
+    if trame && d.trame.rangees.is_empty() {
+        return Err(rien_a_creer());
     }
     Ok(d)
 }
@@ -449,4 +493,120 @@ pub async fn trame(
         ),
         octets,
     ))
+}
+
+/// Lots de la trame (pièce seule, ou BL de la facture) : état, composants proposés, décision.
+pub async fn lots(
+    acces: Acces,
+    State(etat): State<Etat>,
+    Path(id): Path<i64>,
+) -> Resultat<Json<Vec<LotPiece>>> {
+    Ok(Json(charger(&etat, &acces, id).await?.lots))
+}
+
+/// Décision sur un lot : le créer (avec ses composants, proposés ou corrigés) ou non.
+#[derive(Deserialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct DemandeDecisionLot {
+    pub creer: bool,
+    /// Composants corrigés ou saisis ; absents : ceux proposés.
+    #[serde(default)]
+    pub enfants: Option<Vec<lots::EnfantLot>>,
+}
+
+/// Lot de la trame de la pièce, sinon refus.
+async fn lot_de_la_trame(etat: &Etat, acces: &Acces, id: i64, ligne_id: i64) -> Resultat<LotPiece> {
+    charger(etat, acces, id)
+        .await?
+        .lots
+        .into_iter()
+        .find(|l| l.lot.ligne_id == ligne_id)
+        .ok_or(ErreurApi::Absent)
+}
+
+pub async fn decider_lot(
+    acces: Acces,
+    State(etat): State<Etat>,
+    Path((id, ligne_id)): Path<(i64, i64)>,
+    Json(d): Json<DemandeDecisionLot>,
+) -> Resultat<Json<Vec<LotPiece>>> {
+    let lot = lot_de_la_trame(&etat, &acces, id, ligne_id).await?;
+    if !matches!(
+        lot.lot.etat,
+        lots::EtatLot::Nouveau | lots::EtatLot::SansComposants
+    ) {
+        return Err(ErreurApi::Conflit(
+            "ce lot existe déjà au magasin ou ne se délote pas".into(),
+        ));
+    }
+    let enfants = d.enfants.filter(|e| !e.is_empty());
+    if let Some(e) = &enfants {
+        if e.len() < 2 {
+            return Err(ErreurApi::Donnees(
+                "un lot a au moins deux composants".into(),
+            ));
+        }
+        if e.iter()
+            .any(|c| c.prix_achat_ht.is_some_and(|p| p < montant::Decimal::ZERO))
+        {
+            return Err(ErreurApi::Donnees("prix d'achat négatif".into()));
+        }
+    }
+    let decision = DecisionLot {
+        creer: d.creer,
+        enfants,
+    };
+    let enfants_json = decision
+        .enfants
+        .as_ref()
+        .map(|e| serde_json::to_value(e).unwrap_or_default());
+    let mut tx = etat.pool.begin().await?;
+    sqlx::query!(
+        "insert into lot_decision (ligne_id, creer, enfants, decide_par)
+         values ($1, $2, $3, $4)
+         on conflict (ligne_id) do update
+         set creer = excluded.creer, enfants = excluded.enfants,
+             decide_par = excluded.decide_par, decide_le = now()",
+        ligne_id,
+        decision.creer,
+        enfants_json,
+        acces.utilisateur_id
+    )
+    .execute(&mut *tx)
+    .await?;
+    journal::ecrire(
+        &mut *tx,
+        Some(acces.utilisateur_id),
+        "lot_decide",
+        "document",
+        Some(lot.document_id.to_string()),
+        json!({ "ligne": ligne_id, "creer": decision.creer, "enfants": decision.enfants }),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Json(charger(&etat, &acces, id).await?.lots))
+}
+
+/// Revient sur une décision : le lot attend de nouveau une décision, composants proposés.
+pub async fn annuler_decision_lot(
+    acces: Acces,
+    State(etat): State<Etat>,
+    Path((id, ligne_id)): Path<(i64, i64)>,
+) -> Resultat<Json<Vec<LotPiece>>> {
+    let lot = lot_de_la_trame(&etat, &acces, id, ligne_id).await?;
+    let mut tx = etat.pool.begin().await?;
+    sqlx::query!("delete from lot_decision where ligne_id = $1", ligne_id)
+        .execute(&mut *tx)
+        .await?;
+    journal::ecrire(
+        &mut *tx,
+        Some(acces.utilisateur_id),
+        "lot_decision_annulee",
+        "document",
+        Some(lot.document_id.to_string()),
+        json!({ "ligne": ligne_id }),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(Json(charger(&etat, &acces, id).await?.lots))
 }
