@@ -41,8 +41,16 @@
     id,
     piece = 'bl',
     etat = $bindable(null),
+    recharge = 0,
     onerreur
-  }: { id: number; piece?: 'bl' | 'facture'; etat?: EtatExportPhenix | null; onerreur: (m: string) => void } = $props();
+  }: {
+    id: number;
+    piece?: 'bl' | 'facture';
+    etat?: EtatExportPhenix | null;
+    /** Augmente quand une décision du bloc Lots change l'état (lots à décider, trame prête). */
+    recharge?: number;
+    onerreur: (m: string) => void;
+  } = $props();
 
   let nouveaux = $derived(etat ? etat.lignes - etat.trouves : 0);
 
@@ -61,6 +69,7 @@
 
   $effect(() => {
     void id;
+    void recharge;
     charger()
       .then((enCours) => enCours && suivre())
       .catch((e) => onerreur(message(e)));

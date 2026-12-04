@@ -64,6 +64,7 @@
   import DocFrise from './DocFrise.svelte';
   import { frise, type CleEtape } from './frise.ts';
   import DocExportPhenix, { resumeExport } from './DocExportPhenix.svelte';
+  import DocLots from './DocLots.svelte';
   import type { EtatExportPhenix } from '#lib/types.ts';
   import {
     typeNumero,
@@ -1044,6 +1045,7 @@
     return d.lu_le ? `lu le ${jourHeure(d.lu_le)}` : '';
   });
   let exportPhenix = $state<EtatExportPhenix | null>(null);
+  let rechargeExport = $state(0);
 
   // ---------- Chaîne ----------
   let ficheEl = $state<HTMLElement>();
@@ -1549,6 +1551,7 @@
         {/if}
 
         {#if d.etat === 'lu' && (d.type === 'bl' || d.type === 'facture')}
+          <DocLots id={d.id} cle={exportPhenix && !exportPhenix.en_cours ? `${exportPhenix.verifie_le}|${exportPhenix.lots}` : ''} onchange={() => rechargeExport++} onerreur={(m) => (erreur = m)} />
           <div class="carte-fiche" id="{uid}-phenix">
             <h3 class="titre-carte">Export Phénix {#if exportPhenix}<span class="etiquette-carte">{resumeExport(exportPhenix)}</span>{/if}</h3>
             {#if d.detail}
@@ -1556,7 +1559,7 @@
             {:else if d.detail_attendu}
               <p class="petit t2">Détail Excel pas encore reçu : les lignes viennent du PDF.</p>
             {/if}
-            <DocExportPhenix id={d.id} piece={d.type === 'bl' ? 'bl' : 'facture'} bind:etat={exportPhenix} onerreur={(m) => (erreur = m)} />
+            <DocExportPhenix id={d.id} piece={d.type === 'bl' ? 'bl' : 'facture'} bind:etat={exportPhenix} recharge={rechargeExport} onerreur={(m) => (erreur = m)} />
           </div>
         {/if}
 
