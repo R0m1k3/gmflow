@@ -254,8 +254,73 @@ fn pousser(r: &mut Rangee, col: &'static str, c: Option<Cellule>) {
 pub fn unites(l: &LigneBl) -> Option<Decimal> {
     match (l.colis, l.pcb) {
         (Some(c), Some(p)) if c > ZERO && p > ZERO => Some(arrondi(c * p, montant::DEC_QUANTITE)),
+        (_, Some(p)) if carton(l) == Carton::Sur => {
+            l.quantite.map(|q| arrondi(q * p, montant::DEC_QUANTITE))
+        }
         _ => l.quantite.filter(|q| *q > ZERO),
     }
+}
+
+/// Carton annoncé par la désignation (« Monster 500 ml x 12 », facture MYCANDYSHOP : Qté 1,
+/// P.U. 18,24 = prix des 12 canettes).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Carton {
+    /// Pas ce cas.
+    Non,
+    /// Quantité inférieure au « x N » : elle compte des cartons de N unités, et le prix
+    /// unitaire imprimé est celui du carton.
+    Sur,
+    /// Quantité de N ou plus : cartons ou unités, on ne peut pas le savoir (alerte).
+    Douteux,
+}
+
+/// La ligne n'a pas de colis lu, son PCB vaut le « x N » de sa désignation et quantité × prix
+/// unitaire donne le montant de la ligne (remise déduite) : la quantité imprimée peut être un
+/// nombre de cartons. Elle l'est sûrement quand elle est inférieure à N.
+pub fn carton(l: &LigneBl) -> Carton {
+    use regex::Regex;
+    use std::sync::LazyLock;
+    static DIMENSION: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)\d+(?:[.,]\d+)?\s?x\s?\d+(?:[.,]\d+)?").expect("motif de dimension")
+    });
+    static FOIS: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)(?:^|[^\p{L}\d.,])(?:x\s?(\d{1,3})|(\d{1,3})\s?x)(?:$|[^\p{L}\d])")
+            .expect("motif « x N »")
+    });
+    let (None, Some(p), Some(q), Some(pu), Some(m), Some(d)) = (
+        l.colis,
+        l.pcb,
+        l.quantite,
+        l.prix_unitaire_ht,
+        l.montant_ht,
+        l.designation.as_deref(),
+    ) else {
+        return Carton::Non;
+    };
+    if p <= Decimal::ONE || q <= ZERO || pu <= ZERO || m <= ZERO {
+        return Carton::Non;
+    }
+    let d = DIMENSION.replace_all(d, " ");
+    let annonce = FOIS.captures_iter(&d).any(|c| {
+        c.iter()
+            .skip(1)
+            .flatten()
+            .filter_map(|n| n.as_str().parse::<Decimal>().ok())
+            .any(|n| n == p)
+    });
+    if !annonce {
+        return Carton::Non;
+    }
+    let net = Decimal::ONE
+        - l.remise_taux
+            .filter(|r| *r > ZERO && *r < Decimal::ONE_HUNDRED)
+            .unwrap_or_default()
+            / Decimal::ONE_HUNDRED;
+    let tolerance = (m * dec!(0.005)).max(dec!(0.02));
+    if (q * pu * net - m).abs() > tolerance {
+        return Carton::Non;
+    }
+    if q < p { Carton::Sur } else { Carton::Douteux }
 }
 
 /// Prix d'achat brut HT par unité et remise de la ligne (%). Un prix imprimé par colis est
@@ -267,6 +332,10 @@ pub fn prix_achat(l: &LigneBl) -> (Option<Decimal>, Option<Decimal>) {
         .filter(|r| *r > ZERO && *r < Decimal::ONE_HUNDRED);
     let u = unites(l);
     match l.prix_unitaire_ht.filter(|p| *p > ZERO) {
+        Some(pu) if carton(l) == Carton::Sur => {
+            let p = l.pcb.unwrap_or(Decimal::ONE);
+            (Some(arrondi(pu / p, montant::DEC_PRIX)), remise)
+        }
         Some(pu) => {
             if let (Some(c), Some(p), Some(m), Some(u)) = (l.colis, l.pcb, l.montant_ht, u)
                 && p > Decimal::ONE
@@ -339,6 +408,19 @@ fn controler(l: &LigneBl, colonnes: Colonnes, a: &mut Vec<Alerte>) {
     }
     if prix_achat(l).0.is_none() {
         alerte(a, l, "prix d'achat absent du BL");
+    }
+    if carton(l) == Carton::Douteux
+        && let (Some(q), Some(p)) = (l.quantite, l.pcb)
+    {
+        let (q, p) = (q.normalize(), p.normalize());
+        alerte(
+            a,
+            l,
+            format!(
+                "« x {p} » dans la désignation : quantité {q} et prix exportés tels qu'imprimés ; \
+                 si ce sont {q} cartons de {p}, quantité = {q} × {p} et prix d'achat ÷ {p}"
+            ),
+        );
     }
 }
 

@@ -29,6 +29,11 @@ modèles du magasin :
 - **Quantité** en unités = colis × PCB quand le BL donne les deux, sinon la quantité imprimée.
 - **Prix par colis** : ramené à l'unité quand le montant de la ligne montre que le prix imprimé
   est celui du colis. Sans prix unitaire : montant ÷ quantité (déjà net, sans remise en plus).
+- **Carton dans la désignation** (« Monster 500 ml x 12 », Qté 1 à 18,24 €) : sans colis lu,
+  quand le PCB vaut le « x N » de la désignation et que quantité × prix = montant de la ligne,
+  une quantité inférieure à N compte des cartons : quantité = Qté × N, prix d'achat = prix ÷ N,
+  et la ligne n'est pas un lot. Qté de N ou plus (cartons ou unités ?) : exportée telle
+  qu'imprimée, avec une alerte (`export_phenix::carton`).
 ## Lots (`gmflow_core::lots`, bloc « Lots » de la fiche)
 
 - **Un lot** : une ligne dont le fournisseur donne les composants (BL JJA en Excel : feuille
