@@ -241,7 +241,11 @@ pub fn analyser(lignes: &[LigneBl]) -> Vec<Lot> {
 
 fn lot_de(l: &LigneBl, detail_fournisseur: bool) -> Option<Lot> {
     let fournis = enfants_fournisseur(l);
-    if fournis.is_empty() && !semble_lot(l.designation.as_deref()) {
+    // Un carton d'unités identiques (« x 24 » = PCB, quantité en cartons) n'est pas un lot.
+    if fournis.is_empty()
+        && (!semble_lot(l.designation.as_deref())
+            || crate::export_phenix::carton(l) == crate::export_phenix::Carton::Sur)
+    {
         return None;
     }
     let (pa, _) = prix_achat(l);

@@ -2,6 +2,14 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.15.2 — 7 décembre 2026
+
+- Export Phénix : un article vendu au carton dont la désignation porte « x 12 », « x 24 »…
+  (boissons MYCANDYSHOP : Qté 1 au prix du carton) passe en unités dans la matrice et la trame :
+  quantité × 12, prix d'achat ÷ 12. Ces lignes ne sont plus présentées comme des lots à décider.
+  Quand la quantité vaut le « x N » ou plus, on ne peut pas savoir si ce sont des cartons ou des
+  unités : la ligne est exportée telle qu'imprimée avec une alerte à vérifier.
+
 ## 0.15.1 — 4 décembre 2026
 
 - Fiche d'un BL ou d'une facture : nouveau bloc **Lots**, au-dessus de l'export Phénix. Une ligne

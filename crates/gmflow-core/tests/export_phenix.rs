@@ -1135,3 +1135,107 @@ fn trame_d_un_vrai_tableur() {
     }
     std::fs::write(sortie, export_phenix::xlsx_trame(&e).unwrap()).unwrap();
 }
+
+/// Ligne de facture MYCANDYSHOP G047293 : « x 12 » dans la désignation, Qté 1, prix du carton.
+fn canettes(designation: &str, q: Decimal, pcb: Decimal, pu: Decimal) -> LigneBl {
+    LigneBl {
+        rang: 1,
+        reference: Some("RT-BOI153".into()),
+        designation: Some(designation.into()),
+        quantite: Some(q),
+        pcb: Some(pcb),
+        prix_unitaire_ht: Some(pu),
+        montant_ht: Some(q * pu),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn carton_de_la_designation_ramene_a_l_unite() {
+    let l = canettes(
+        "Monster Monarch Juiced 500 ml x 12",
+        dec!(1),
+        dec!(12),
+        dec!(18.24),
+    );
+    assert_eq!(export_phenix::carton(&l), export_phenix::Carton::Sur);
+    assert_eq!(export_phenix::unites(&l), Some(dec!(12)));
+    assert_eq!(export_phenix::prix_achat(&l), (Some(dec!(1.52)), None));
+    let l = canettes(
+        "Monster Ultra Sunrise 473 ml x 24",
+        dec!(2),
+        dec!(24),
+        dec!(86.16),
+    );
+    assert_eq!(export_phenix::unites(&l), Some(dec!(48)));
+    assert_eq!(export_phenix::prix_achat(&l), (Some(dec!(3.59)), None));
+    // Pas un lot : ni proposé, ni à décider ; matrice et trame sans alerte.
+    assert!(lots::analyser(std::slice::from_ref(&l)).is_empty());
+    let m = export_phenix::matrice(std::slice::from_ref(&l), Colonnes::LesDeux);
+    assert!(m.alertes.is_empty(), "{:?}", m.alertes);
+    assert_eq!(
+        val(&m.rangees[0], "QTECDE"),
+        Some(&Cellule::Nombre(dec!(48)))
+    );
+    assert_eq!(val(&m.rangees[0], "PA"), Some(&Cellule::Nombre(dec!(3.59))));
+    let t = export_phenix::trame(std::slice::from_ref(&l), Some("M030"), Colonnes::LesDeux);
+    assert!(t.alertes.is_empty(), "{:?}", t.alertes);
+    assert_eq!(
+        val(&t.rangees[0], "PrixAchat"),
+        Some(&Cellule::Nombre(dec!(3.59)))
+    );
+    assert_eq!(
+        val(&t.rangees[0], "Qté à commander"),
+        Some(&Cellule::Nombre(dec!(48)))
+    );
+}
+
+#[test]
+fn carton_douteux_exporte_tel_quel_avec_alerte() {
+    // CMP 000857798 : 4 miroirs à 15 € = 60 €, « X4 » et PCB 4 : déjà des unités ?
+    let l = canettes(
+        "MIROIR DECO ROND ET OVALE VERSA DORE X4 M4",
+        dec!(4),
+        dec!(4),
+        dec!(15),
+    );
+    assert_eq!(export_phenix::carton(&l), export_phenix::Carton::Douteux);
+    assert_eq!(export_phenix::unites(&l), Some(dec!(4)));
+    assert_eq!(export_phenix::prix_achat(&l), (Some(dec!(15)), None));
+    let m = export_phenix::matrice(std::slice::from_ref(&l), Colonnes::LesDeux);
+    assert_eq!(m.alertes.len(), 1, "{:?}", m.alertes);
+    assert!(m.alertes[0].message.contains("cartons de 4"));
+}
+
+#[test]
+fn pas_de_carton_sans_x_n_egal_au_pcb() {
+    // PCB d'une colonne, rien dans la désignation : la quantité reste en unités.
+    let l = canettes("LAMPE LED", dec!(1), dec!(12), dec!(18.24));
+    assert_eq!(export_phenix::carton(&l), export_phenix::Carton::Non);
+    assert_eq!(export_phenix::unites(&l), Some(dec!(1)));
+    // « x 6 » mais PCB 12 : pas le même nombre.
+    let l = canettes("Verre x 6", dec!(1), dec!(12), dec!(18.24));
+    assert_eq!(export_phenix::carton(&l), export_phenix::Carton::Non);
+    // Colis lu : la règle existante s'applique.
+    let l = LigneBl {
+        colis: Some(dec!(1)),
+        ..canettes(
+            "Coca Cola Vanilla 330ml x 24",
+            dec!(1),
+            dec!(24),
+            dec!(18.96),
+        )
+    };
+    assert_eq!(export_phenix::carton(&l), export_phenix::Carton::Non);
+    // Quantité × prix ne donne pas le montant : pas ce cas.
+    let l = LigneBl {
+        montant_ht: Some(dec!(455.04)),
+        ..canettes(
+            "Coca Cola Vanilla 330ml x 24",
+            dec!(1),
+            dec!(24),
+            dec!(18.96),
+        )
+    };
+    assert_eq!(export_phenix::carton(&l), export_phenix::Carton::Non);
+}
