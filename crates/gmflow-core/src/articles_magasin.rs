@@ -423,6 +423,46 @@ pub async fn demander(pool: &PgPool, document_id: i64) -> anyhow::Result<()> {
     file::pousser_envoi(pool, file::TacheEnvoi::VerifierArticlesBl { document_id }).await
 }
 
+/// Pièces cherchées au magasin avant 0.15.0, quand seuls les lots l'étaient : aucune ligne
+/// retrouvée, alors que la trame classe désormais chaque ligne en connue / nouvelle (BL STC
+/// 261202125 : « 108 nouveaux, 0 connu » pour du réassort). Cherchées à nouveau une fois
+/// (journal `recherche_magasin_reprise`), seulement si le serveur du magasin est configuré.
+pub async fn reprendre_recherches_partielles(pool: &PgPool) -> anyhow::Result<usize> {
+    if crate::parametre::lire(pool, crate::serveur_api::CLE)
+        .await?
+        .is_none()
+    {
+        return Ok(0);
+    }
+    let ids = sqlx::query_scalar!(
+        r#"select d.id from document d
+           where d.etat = 'lu' and d.magasin_verifie_le is not null
+             and d.magasin_verifie_le < '2026-12-06'::timestamptz
+             and exists (select 1 from ligne_document l where l.document_id = d.id
+                         and (coalesce(l.gencod, '') <> '' or coalesce(l.reference, '') <> ''))
+             and not exists (select 1 from ligne_document l
+                             where l.document_id = d.id and l.magasin is not null)
+             and not exists (select 1 from journal j where j.action = 'recherche_magasin_reprise'
+                             and j.objet_type = 'document' and j.objet_id = d.id::text)
+           order by d.id"#
+    )
+    .fetch_all(pool)
+    .await?;
+    for id in &ids {
+        demander(pool, *id).await?;
+        crate::journal::ecrire(
+            pool,
+            None,
+            "recherche_magasin_reprise",
+            "document",
+            Some(id.to_string()),
+            serde_json::json!({ "motif": "toutes les lignes cherchées au magasin (0.15.0)" }),
+        )
+        .await?;
+    }
+    Ok(ids.len())
+}
+
 /// Échecs de suite au-delà desquels la recherche s'arrête (serveur du magasin injoignable).
 const ECHECS_DE_SUITE: usize = 3;
 

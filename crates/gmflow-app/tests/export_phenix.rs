@@ -595,3 +595,74 @@ async fn recherche_au_magasin_garde_les_lignes_trouvees() {
             .unwrap();
     assert_eq!(erreur.as_deref(), Some("le serveur a répondu HTTP 500"));
 }
+
+/// BL cherché au magasin avant 0.15.0 (seuls les lots l'étaient) : aucune ligne retrouvée,
+/// la trame disait « 108 nouveaux, 0 connu » (STC). Cherché de nouveau une fois au démarrage
+/// du worker ; un BL dont une ligne a été trouvée ne l'est pas.
+#[tokio::test]
+async fn recherche_d_avant_la_trame_complete_reprise() {
+    let app = Appli::new().await;
+    let sa = app.societe("Frouard").await;
+    let ba = app.boite(sa, "Compta Frouard").await;
+    let mut bls = Vec::new();
+    for n in ["BL-1", "BL-2"] {
+        let eml = gmflow_core::fixtures::eml(
+            &format!("{n}@test"),
+            n,
+            &[("bl.pdf", "application/pdf", b"%PDF-1.4 x")],
+            false,
+        );
+        let mail = app.mail_vu(&eml, &[ba]).await;
+        let piece = app.piece_de(mail).await;
+        let bl: i64 = sqlx::query_scalar(
+            "insert into document (piece_jointe_id, mail_id, sha256, etat, voie, type, societe_id,
+                 numero, lignes_lues, lu_le, magasin_verifie_le)
+             select id, mail_id, sha256, 'lu', 'tableur', 'bl', $2, $3, true, now(),
+                    '2026-12-04 15:00:45+00'
+             from piece_jointe where id = $1 returning id",
+        )
+        .bind(piece)
+        .bind(sa)
+        .bind(n)
+        .fetch_one(app.pool())
+        .await
+        .unwrap();
+        sqlx::query(
+            "insert into ligne_document (document_id, rang, reference, designation, quantite,
+                 prix_unitaire_ht, gencod)
+             values ($1, 0, 'CD10128BV02', 'GRAND MUG', 6, 2.77, '3609810154704')",
+        )
+        .bind(bl)
+        .execute(app.pool())
+        .await
+        .unwrap();
+        bls.push(bl);
+    }
+    // BL-2 : sa ligne a été trouvée.
+    sqlx::query("update ligne_document set magasin = '{\"no_id\": \"1\"}' where document_id = $1")
+        .bind(bls[1])
+        .execute(app.pool())
+        .await
+        .unwrap();
+    let reprendre = || gmflow_core::articles_magasin::reprendre_recherches_partielles(app.pool());
+
+    // Sans serveur du magasin : rien.
+    assert_eq!(reprendre().await.unwrap(), 0);
+    gmflow_core::parametre::ecrire(
+        app.pool(),
+        gmflow_core::serveur_api::CLE,
+        &json!({ "adresse": "https://api.example.test" }),
+    )
+    .await
+    .unwrap();
+    assert_eq!(reprendre().await.unwrap(), 1);
+    let demande: Option<time::OffsetDateTime> =
+        sqlx::query_scalar("select magasin_demande_le from document where id = $1")
+            .bind(bls[0])
+            .fetch_one(app.pool())
+            .await
+            .unwrap();
+    assert!(demande.is_some());
+    // Une seule fois.
+    assert_eq!(reprendre().await.unwrap(), 0);
+}
