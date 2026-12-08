@@ -388,17 +388,31 @@ pub struct Reperes {
 }
 
 impl Reperes {
+    /// `Some(true)` : même code BO Phénix, ou même nom sans code qui contredise ;
+    /// `None` : on ne sait pas, ou nom proche (« JJA Five » pour la fiche « JJA ») ou même
+    /// nom sous un autre code ; `Some(false)` : autre fournisseur.
     fn meme_fournisseur(&self, l: &Livraison) -> Option<bool> {
-        if let Some(c) = &l.code_fournisseur
-            && !self.codes.is_empty()
-        {
-            return Some(self.codes.iter().any(|x| x.eq_ignore_ascii_case(c)));
+        let code = l
+            .code_fournisseur
+            .as_ref()
+            .filter(|_| !self.codes.is_empty())
+            .map(|c| self.codes.iter().any(|x| x.eq_ignore_ascii_case(c)));
+        if code == Some(true) {
+            return code;
         }
-        let nom = l.fournisseur.as_deref()?;
+        let Some(nom) = l.fournisseur.as_deref() else {
+            return code;
+        };
         if self.noms.is_empty() {
+            return code;
+        }
+        if self.noms.iter().any(|n| meme_nom(n, nom)) {
+            return if code.is_none() { Some(true) } else { None };
+        }
+        if self.noms.iter().any(|n| nom_proche(n, nom)) {
             return None;
         }
-        Some(self.noms.iter().any(|n| meme_nom(n, nom)))
+        Some(false)
     }
 
     fn meme_magasin(&self, l: &Livraison) -> bool {
@@ -417,12 +431,25 @@ impl Reperes {
     }
 }
 
+/// Vrai si un nom prolonge l'autre (« JJA » et « JJA Five », « JJA - Noël/Plein air ») : même
+/// maison, autre fiche dans Logiflow. Nom court de moins de 3 lettres : jamais.
+fn nom_proche(a: &str, b: &str) -> bool {
+    let (a, b) = (normaliser(a), normaliser(b));
+    let court = |n: &str| n.replace(' ', "").chars().count() < 3;
+    if court(&a) || court(&b) {
+        return false;
+    }
+    b.starts_with(&format!("{a} ")) || a.starts_with(&format!("{b} "))
+}
+
 /// Résultat du choix pour un n° de BL.
 #[derive(Debug, PartialEq)]
 #[allow(clippy::large_enum_variant)]
 pub enum Choix {
     Une(Livraison),
     Aucune,
+    /// Des livraisons portent ce n° de BL, toutes chez un autre fournisseur.
+    Ecartees(Vec<Livraison>),
     /// Plusieurs livraisons possibles : rien n'est écrit.
     Plusieurs(usize),
 }
@@ -433,14 +460,18 @@ pub enum Choix {
 pub fn choisir(candidates: Vec<Livraison>, r: &Reperes) -> Choix {
     let mut sures = Vec::new();
     let mut douteuses = Vec::new();
+    let mut autres = Vec::new();
     for l in candidates {
         match r.meme_fournisseur(&l) {
             Some(true) => sures.push(l),
-            Some(false) => {}
+            Some(false) => autres.push(l),
             None => douteuses.push(l),
         }
     }
     let liste = if sures.is_empty() { douteuses } else { sures };
+    if liste.is_empty() && !autres.is_empty() {
+        return Choix::Ecartees(autres);
+    }
     if liste.len() <= 1 {
         return liste.into_iter().next().map_or(Choix::Aucune, Choix::Une);
     }
@@ -451,6 +482,22 @@ pub fn choisir(candidates: Vec<Livraison>, r: &Reperes) -> Choix {
     } else {
         Choix::Plusieurs(n)
     }
+}
+
+/// Fournisseurs Logiflow des livraisons écartées, pour le dire : « JJA Five (code J044) ».
+pub fn fournisseurs_ecartes(livraisons: &[Livraison]) -> String {
+    let mut vus: Vec<String> = Vec::new();
+    for l in livraisons {
+        let nom = l.fournisseur.as_deref().unwrap_or("fournisseur sans nom");
+        let t = match &l.code_fournisseur {
+            Some(c) => format!("{nom} (code {c})"),
+            None => format!("{nom} (sans code)"),
+        };
+        if !vus.contains(&t) {
+            vus.push(t);
+        }
+    }
+    vus.join(", ")
 }
 
 /// Corps du `PATCH` : référence toujours, montants HT et TTC de la part de la facture qui
@@ -605,9 +652,41 @@ mod tests {
         );
         assert_eq!(c, Choix::Plusieurs(2));
         // Rien du même fournisseur.
-        assert_eq!(
+        assert!(matches!(
             choisir(vec![liv(1, Some("X1"), "Autre", "Frouard")], &r),
-            Choix::Aucune
+            Choix::Ecartees(l) if l.len() == 1
+        ));
+        assert_eq!(choisir(vec![], &r), Choix::Aucune);
+        // Autre fiche de la même maison dans Logiflow (« JJA Five », autre code ou sans
+        // code) : gardée si elle est seule.
+        for code in [Some("J044"), None] {
+            let c = choisir(vec![liv(3, code, "JJA Five", "Frouard")], &r);
+            assert!(matches!(c, Choix::Une(l) if l.id == 3), "{code:?}");
+        }
+        // … mais la fiche au bon code passe avant.
+        let c = choisir(
+            vec![
+                liv(3, None, "JJA Five", "Frouard"),
+                liv(4, Some("J009"), "JJA", "Houdemont"),
+            ],
+            &r,
+        );
+        assert!(matches!(c, Choix::Une(l) if l.id == 4));
+        // Même nom sous un autre code : gardée si seule.
+        let c = choisir(vec![liv(5, Some("J012"), "JJA", "Frouard")], &r);
+        assert!(matches!(c, Choix::Une(l) if l.id == 5));
+        // Un nom qui ne fait que commencer pareil n'est pas proche (« JJAX »).
+        assert!(matches!(
+            choisir(vec![liv(6, Some("X9"), "JJAX Diffusion", "Frouard")], &r),
+            Choix::Ecartees(_)
+        ));
+        assert_eq!(
+            fournisseurs_ecartes(&[
+                liv(1, Some("X1"), "Autre", "F"),
+                liv(2, None, "Lui", "F"),
+                liv(3, Some("X1"), "Autre", "F")
+            ]),
+            "Autre (code X1), Lui (sans code)"
         );
         // Sans code côté GMFlow : par le nom.
         let r2 = Reperes {

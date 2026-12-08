@@ -7,6 +7,15 @@ Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.
 - À répondre et Mails : un mail rangé dans deux dossiers de la même boîte (par exemple Boîte de
   réception et Archives) ouvrait la page d'erreur « La page n'a pas pu s'ouvrir ». Il s'ouvre
   normalement ; « Répondre depuis » ne propose chaque boîte qu'une fois.
+## 0.16.1 — 8 décembre 2026
+
+- Logiflow : une livraison au même n° de BL rangée chez une autre fiche de la même maison
+  (« JJA Five » pour la fiche JJA, autre code ou sans code) est reconnue quand elle est la seule
+  possible (BL JJA FX2600088563-0218498 dit « pas dans Logiflow »). La fiche au bon code passe
+  toujours avant.
+- Logiflow : quand le n° de BL existe dans Logiflow mais chez un autre fournisseur, la pièce le
+  dit (« autre fournisseur dans Logiflow », avec son nom et son code) au lieu de « pas dans
+  Logiflow ».
 
 ## 0.16.0 — 8 décembre 2026
 
