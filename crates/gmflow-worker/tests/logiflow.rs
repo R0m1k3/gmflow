@@ -108,6 +108,26 @@ fn livraisons() -> Vec<Value> {
             Value::Null,
             false,
         ),
+        // N° d'un BL JJA, rangé chez un autre fournisseur dans Logiflow.
+        l(
+            9,
+            "X777",
+            "Lactalis",
+            "Magasin Frouard",
+            "BL-888",
+            Value::Null,
+            false,
+        ),
+        // Autre fiche de la même maison (« JJA Five ») sous un autre code.
+        l(
+            10,
+            "J044",
+            "JJA Five",
+            "Magasin Frouard",
+            "FX-1",
+            Value::Null,
+            false,
+        ),
     ]
     .into_iter()
     .map(|mut l| {
@@ -625,4 +645,62 @@ async fn verification_reguliere() {
     gmflow_worker::logiflow::suivre(&b.ctx).await.unwrap();
     assert_eq!(livraison(bl401).await, None);
     b.fermer().await;
+}
+
+#[tokio::test]
+async fn autre_fiche_ou_autre_fournisseur_dans_logiflow() {
+    let (base, _ecrits) = faux_logiflow().await;
+    let b = Banc::new().await;
+    let frouard = b.societe("Frouard").await;
+    let jja: i64 = sqlx::query_scalar(
+        "insert into fournisseur (nom, nom_normalise, statut, code_gestion) values ('JJA', 'jja', 'valide', 'J009') returning id",
+    )
+    .fetch_one(b.pool())
+    .await
+    .unwrap();
+    let five = bl(&b, frouard, jja, "FX-1", 10.0).await;
+    let autre = bl(&b, frouard, jja, "BL-888", 10.0).await;
+    let f = facture(&b, frouard, jja, "F-20", &["BL-888"]).await;
+    parametre::ecrire(
+        b.pool(),
+        logiflow::CLE,
+        &json!({ "adresse": base, "fin": "bon" }),
+    )
+    .await
+    .unwrap();
+    parametre::ecrire_secret(b.pool(), logiflow::CLE, &b.ctx.chiffreur.chiffrer(b"bon"))
+        .await
+        .unwrap();
+    gmflow_worker::logiflow::suivre(&b.ctx).await.unwrap();
+
+    let livraison = |id: i64| {
+        let pool = b.pool().clone();
+        async move {
+            sqlx::query_as::<_, (String, Option<i64>, Option<String>)>(
+                "select etat, livraison_id, fournisseur from logiflow_livraison where bl_id = $1",
+            )
+            .bind(id)
+            .fetch_optional(&pool)
+            .await
+            .unwrap()
+        }
+    };
+    // « JJA Five » (J044) pour la fiche JJA (J009) : reconnue, seule possible.
+    assert_eq!(
+        livraison(five).await,
+        Some(("trouve".into(), Some(10), Some("JJA Five".into())))
+    );
+    // Chez Lactalis : absente, mais le fournisseur Logiflow est noté pour le dire.
+    assert_eq!(
+        livraison(autre).await,
+        Some(("absent".into(), None, Some("Lactalis (code X777)".into())))
+    );
+    let cite: (String, Option<String>) = sqlx::query_as(
+        "select etat, fournisseur from logiflow_facture where facture_id = $1 and numero = 'BL-888'",
+    )
+    .bind(f)
+    .fetch_one(b.pool())
+    .await
+    .unwrap();
+    assert_eq!(cite, ("absent".into(), Some("Lactalis (code X777)".into())));
 }
