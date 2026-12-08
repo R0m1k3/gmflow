@@ -341,6 +341,41 @@ pub fn bl_comparable(bl: &str) -> String {
     t.to_string()
 }
 
+/// Livraisons rangées sous toutes les clés de leur n° de BL ([`crate::rapprochement::cles_bl`]) :
+/// « 00005/001451638 » (facture CMP) retrouve « 001451638 » (Logiflow), et l'inverse.
+#[derive(Debug, Default)]
+pub struct ParBl(std::collections::HashMap<String, Vec<Livraison>>);
+
+impl ParBl {
+    pub fn new(livraisons: impl IntoIterator<Item = Livraison>) -> Self {
+        let mut m: std::collections::HashMap<String, Vec<Livraison>> = Default::default();
+        for l in livraisons {
+            let Some(bl) = l.bl.clone() else { continue };
+            for c in crate::rapprochement::cles_bl(&bl) {
+                m.entry(c).or_default().push(l.clone());
+            }
+        }
+        Self(m)
+    }
+
+    /// Livraisons dont le n° de BL désigne le même bon que `numero`
+    /// ([`crate::rapprochement::meme_bl`]), chacune une fois.
+    pub fn du_bl(&self, numero: &str) -> Vec<Livraison> {
+        let mut vues = std::collections::BTreeSet::new();
+        crate::rapprochement::cles_bl(numero)
+            .iter()
+            .filter_map(|c| self.0.get(c))
+            .flatten()
+            .filter(|l| {
+                l.bl.as_deref()
+                    .is_some_and(|b| crate::rapprochement::meme_bl(numero, b))
+            })
+            .filter(|l| vues.insert(l.id))
+            .cloned()
+            .collect()
+    }
+}
+
 /// Ce que GMFlow sait de la facture pour reconnaître ses livraisons.
 #[derive(Debug, Default)]
 pub struct Reperes {
@@ -504,6 +539,24 @@ mod tests {
         ] {
             assert_eq!(racine(a), "https://l.x/api/ext/v1", "{a}");
         }
+    }
+
+    #[test]
+    fn livraisons_par_bl_avec_prefixe_de_site() {
+        let mut a = liv(1, Some("C023"), "CMP", "Frouard");
+        a.bl = Some("001451638".into());
+        let mut b = liv(2, Some("C023"), "CMP", "Houdemont");
+        b.bl = Some("00007/001450944".into());
+        let par = ParBl::new([a, b]);
+        let ids = |n: &str| par.du_bl(n).iter().map(|l| l.id).collect::<Vec<_>>();
+        // N° de la facture avec préfixe de site, Logiflow sans : même bon, une fois.
+        assert_eq!(ids("00005/001451638"), [1]);
+        assert_eq!(ids("1451638"), [1]);
+        // Logiflow avec préfixe, GMFlow sans.
+        assert_eq!(ids("001450944"), [2]);
+        // Autre site, même fin : pas le même bon.
+        assert_eq!(ids("00005/001450944"), Vec::<i64>::new());
+        assert!(ids("999").is_empty());
     }
 
     #[test]

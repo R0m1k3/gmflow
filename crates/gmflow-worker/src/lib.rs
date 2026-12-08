@@ -398,6 +398,14 @@ pub async fn lancer(config: Config) -> anyhow::Result<()> {
         Ok(n) => tracing::info!(pieces = n, "tableurs aux colonnes mal prises : relus"),
         Err(e) => tracing::warn!(erreur = %e, "relecture des tableurs aux colonnes mal prises"),
     }
+    match gmflow_core::articles_magasin::reprendre_recherches_partielles(&ctx.pool).await {
+        Ok(0) => {}
+        Ok(n) => tracing::info!(
+            pieces = n,
+            "pièces cherchées au magasin avant 0.15.0 : toutes leurs lignes cherchées"
+        ),
+        Err(e) => tracing::warn!(erreur = %e, "reprise des recherches au magasin"),
+    }
     match lecture::effacer_lignes_sans_article(&ctx.pool).await {
         Ok(0) => {}
         Ok(n) => tracing::info!(pieces = n, "lignes sans article effacées"),

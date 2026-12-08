@@ -18,7 +18,7 @@
   import type { Snippet } from 'svelte';
   import { api, message } from '#lib/api.ts';
   import { raccourcis } from '#lib/clavier.ts';
-  import { libelleMethode, libelleStatutEnvoi, nomOutil, titreEnvoi } from '#lib/libelles.ts';
+  import { libelleMethode, libelleStatutEnvoi, titreEnvoi } from '#lib/libelles.ts';
   import { additionRapprochement, cleBl, type Addition } from './addition.ts';
   import { dateFr, jourHeure, phraseEcartLigne, texteRemise, typeNumero } from './DocOutils.ts';
   import Icone from './Icone.svelte';
@@ -526,7 +526,7 @@
             <h4 class="sous-titre">Report de la facture</h4>
             {@render logiflow()}
           {:else if d.logiflow_configure}
-            <p class="t2 petit note">La facture sera reportée dans Logiflow après son envoi à {nomOutil(d.societe_outil_depot)}.</p>
+            <p class="t2 petit note">La facture sera reportée dans Logiflow dès qu’un de ses BL y sera trouvé.</p>
           {/if}
         </section>
       {/if}

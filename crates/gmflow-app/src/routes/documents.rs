@@ -1555,6 +1555,26 @@ pub async fn valider(
         gmflow_core::envoi_prevu::valider_bl_lies(&etat.pool, id, p.id, acces.utilisateur_id)
             .await?;
     }
+    // Facture validée sans envoi : son report dans Logiflow est refait avec les valeurs validées
+    // (avec un envoi, il l'est après le dépôt).
+    if prevu.is_none()
+        && parametre::lire(&etat.pool, gmflow_core::logiflow::CLE)
+            .await?
+            .is_some()
+        && sqlx::query_scalar!(
+            r#"select coalesce(type = 'facture', false) as "f!" from document where id = $1"#,
+            id
+        )
+        .fetch_one(&etat.pool)
+        .await?
+    {
+        file::pousser_envoi(
+            &etat.pool,
+            file::TacheEnvoi::RapprocherLogiflow { document_id: id },
+        )
+        .await
+        .map_err(ErreurApi::Interne)?;
+    }
     let suivant = super::a_traiter::suivant(&etat, &acces, f.societe, id, place).await?;
     Ok(Json(Validation {
         id,

@@ -1,8 +1,8 @@
 //! Logiflow contre un faux serveur local : essai de connexion, puis report d'une facture
-//! envoyée sur la livraison de son BL (n° exact, n° écrit autrement, autre fournisseur,
-//! livraison déjà liée à une autre facture, plusieurs BL) ; vérification régulière (livraison
-//! de chaque BL, montants répartis entre les BL, échéance, nouvel essai) ; facture sans BL
-//! retrouvée par son n° de commande.
+//! lue (envoyée ou non) sur la livraison de son BL (n° exact, n° écrit autrement, préfixe de
+//! site, autre fournisseur, livraison déjà liée à une autre facture, plusieurs BL) ;
+//! vérification régulière (livraison de chaque BL, montants répartis entre les BL, échéance,
+//! nouvel essai, report sans attendre l'envoi) ; facture sans BL retrouvée par son n° de commande.
 
 mod commun;
 
@@ -95,6 +95,16 @@ fn livraisons() -> Vec<Value> {
             "JJA",
             "Magasin Frouard",
             "CMD-55",
+            Value::Null,
+            false,
+        ),
+        // N° sans le préfixe de site que la facture CMP lui donne (« 00005/001451638 »).
+        l(
+            8,
+            "J009",
+            "JJA",
+            "Magasin Frouard",
+            "001451638",
             Value::Null,
             false,
         ),
@@ -366,8 +376,8 @@ async fn facture_envoyee_reportee_sur_la_livraison() {
     let (ok, m, _) = resultat(&b, f9).await;
     assert!(!ok && m.contains("ni de commande"), "{m}");
 
-    // Pas une facture envoyée : ignorée.
-    sqlx::query("update document set statut_depot = 'erreur' where id = $1")
+    // Facture écartée : ignorée.
+    sqlx::query("update document set etat = 'ignore' where id = $1")
         .bind(f1)
         .execute(b.pool())
         .await
@@ -459,17 +469,24 @@ async fn verification_reguliere() {
     .await
     .unwrap();
 
-    // Factures à contrôler (pas encore envoyées) : suivies, rien n'est écrit dans Logiflow.
-    // F-10 sans BL, retrouvée par sa commande ; F-11 cite un BL jamais reçu ; F-12 cite un BL
-    // inconnu, et sa commande aussi.
+    // Factures à contrôler (pas encore envoyées) : suivies, et reportées dès qu'une livraison
+    // est trouvée, sans attendre l'envoi. F-10 sans BL, retrouvée par sa commande ; F-11 cite
+    // un BL jamais reçu ; F-12 cite un BL inconnu, et sa commande aussi ;
+    // F-13 cite le BL avec un préfixe de site que Logiflow n'a pas.
     let f10 = facture(&b, frouard, jja, "F-10", &[]).await;
     commande(&b, f10, "cmd-55 ").await;
     let f11 = facture(&b, frouard, jja, "F-11", &["BL-402"]).await;
     commande(&b, f11, "CMD-55").await;
     let f12 = facture(&b, frouard, jja, "F-12", &["BL-997"]).await;
     commande(&b, f12, "CMD-00").await;
+    let f13 = facture(&b, frouard, jja, "F-13", &["00005/001451638"]).await;
     sqlx::query("update document set statut_depot = 'a_verifier' where id = any($1)")
         .bind(vec![f10, f11, f12])
+        .execute(b.pool())
+        .await
+        .unwrap();
+    sqlx::query("update document set statut_depot = null where id = $1")
+        .bind(f13)
         .execute(b.pool())
         .await
         .unwrap();
@@ -496,6 +513,15 @@ async fn verification_reguliere() {
     assert_eq!(
         suivies(f11).await,
         vec![("BL-402".into(), "bl".into(), "trouve".into(), Some(6))]
+    );
+    assert_eq!(
+        suivies(f13).await,
+        vec![(
+            "00005/001451638".into(),
+            "bl".into(),
+            "trouve".into(),
+            Some(8)
+        )]
     );
     assert_eq!(
         suivies(f12).await,
@@ -552,6 +578,24 @@ async fn verification_reguliere() {
                 6,
                 json!({ "invoiceReference": "F-5", "invoiceAmount": 36.0,
                         "invoiceAmountTTC": 43.2, "dueDate": "2026-12-31" })
+            ),
+            // Le faux serveur ne garde pas ses écritures : un vrai Logiflow répondrait que la
+            // livraison 6 porte déjà F-5 (« autre facture »).
+            (
+                6,
+                json!({ "invoiceReference": "F-11", "invoiceAmount": 100.5,
+                        "invoiceAmountTTC": 120.6 })
+            ),
+            // Factures pas encore envoyées, reportées dès leur livraison trouvée.
+            (
+                7,
+                json!({ "invoiceReference": "F-10", "invoiceAmount": 100.5,
+                        "invoiceAmountTTC": 120.6 })
+            ),
+            (
+                8,
+                json!({ "invoiceReference": "F-13", "invoiceAmount": 100.5,
+                        "invoiceAmountTTC": 120.6 })
             ),
         ]
     );

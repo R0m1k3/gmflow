@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select d.type, d.statut_depot, d.numero, d.numeros_bl, d.numero_commande,\n                  d.montant_ht as ht, d.montant_ttc as ttc, d.fournisseur_nom,\n                  d.date_echeance, fo.id as \"fournisseur_id?\", fo.nom as \"fournisseur?\",\n                  s.raison_sociale as \"societe?\", s.autres_noms as \"autres_noms?\"\n           from document d\n           left join fournisseur fo on fo.id = d.fournisseur_id\n           left join societe s on s.id = d.societe_id\n           where d.id = $1",
+  "query": "select d.type, d.etat, d.detail_de, d.numero, d.numeros_bl, d.numero_commande,\n                  d.corrections->'numero'->>'avant' as numero_lu,\n                  d.montant_ht as ht, d.montant_ttc as ttc, d.fournisseur_nom,\n                  d.date_echeance, fo.id as \"fournisseur_id?\", fo.nom as \"fournisseur?\",\n                  s.raison_sociale as \"societe?\", s.autres_noms as \"autres_noms?\"\n           from document d\n           left join fournisseur fo on fo.id = d.fournisseur_id\n           left join societe s on s.id = d.societe_id\n           where d.id = $1",
   "describe": {
     "columns": [
       {
@@ -16,17 +16,28 @@
       },
       {
         "ordinal": 1,
-        "name": "statut_depot",
+        "name": "etat",
         "type_info": "Text",
         "origin": {
           "Table": {
             "table": "document",
-            "name": "statut_depot"
+            "name": "etat"
           }
         }
       },
       {
         "ordinal": 2,
+        "name": "detail_de",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "document",
+            "name": "detail_de"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
         "name": "numero",
         "type_info": "Text",
         "origin": {
@@ -37,7 +48,7 @@
         }
       },
       {
-        "ordinal": 3,
+        "ordinal": 4,
         "name": "numeros_bl",
         "type_info": "TextArray",
         "origin": {
@@ -48,7 +59,7 @@
         }
       },
       {
-        "ordinal": 4,
+        "ordinal": 5,
         "name": "numero_commande",
         "type_info": "Text",
         "origin": {
@@ -59,7 +70,13 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 6,
+        "name": "numero_lu",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
         "name": "ht",
         "type_info": "Numeric",
         "origin": {
@@ -70,7 +87,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 8,
         "name": "ttc",
         "type_info": "Numeric",
         "origin": {
@@ -81,7 +98,7 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 9,
         "name": "fournisseur_nom",
         "type_info": "Text",
         "origin": {
@@ -92,7 +109,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 10,
         "name": "date_echeance",
         "type_info": "Date",
         "origin": {
@@ -103,7 +120,7 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 11,
         "name": "fournisseur_id?",
         "type_info": "Int8",
         "origin": {
@@ -114,7 +131,7 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 12,
         "name": "fournisseur?",
         "type_info": "Text",
         "origin": {
@@ -125,7 +142,7 @@
         }
       },
       {
-        "ordinal": 11,
+        "ordinal": 13,
         "name": "societe?",
         "type_info": "Text",
         "origin": {
@@ -136,7 +153,7 @@
         }
       },
       {
-        "ordinal": 12,
+        "ordinal": 14,
         "name": "autres_noms?",
         "type_info": "TextArray",
         "origin": {
@@ -154,10 +171,12 @@
     },
     "nullable": [
       true,
+      false,
       true,
       true,
       false,
       true,
+      null,
       true,
       true,
       true,
@@ -168,5 +187,5 @@
       true
     ]
   },
-  "hash": "682e0671810ae635bd13c4254a07406bf92c9bce3fe0c01f76024b52c9747c2b"
+  "hash": "27f6c557de1e3c7eea624c75f8a806d2170dec155753ba06cd0c5fe20e3db122"
 }

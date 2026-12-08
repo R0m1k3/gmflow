@@ -52,7 +52,7 @@ test('facture sans BL, commande pas dans Logiflow (cas LIDIS)', () => {
   assert.equal(de(f, 'bl').etiquettes[0].texte, 'Cde 08876430');
   assert.equal(de(f, 'logiflow').etat, 'alerte');
   assert.equal(de(f, 'logiflow').lignes[0], 'cde 08876430 pas encore trouvée');
-  assert.equal(de(f, 'logiflow').lignes[1], 'report après l’envoi');
+  assert.equal(de(f, 'logiflow').lignes[1], 'pas encore reportée');
   const fa = de(f, 'facture');
   assert.ok(fa.ici);
   assert.equal(fa.etat, 'alerte');

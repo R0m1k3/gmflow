@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select d.id from document d\n           where d.etat = 'lu' and d.magasin_verifie_le is not null\n             and d.magasin_verifie_le < '2026-12-06'::timestamptz\n             and exists (select 1 from ligne_document l where l.document_id = d.id\n                         and (coalesce(l.gencod, '') <> '' or coalesce(l.reference, '') <> ''))\n             and not exists (select 1 from ligne_document l\n                             where l.document_id = d.id and l.magasin is not null)\n             and not exists (select 1 from journal j where j.action = 'recherche_magasin_reprise'\n                             and j.objet_type = 'document' and j.objet_id = d.id::text)\n           order by d.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "document",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "4c2fbe426f82a299307c4b6c75a7af71c04140575b8aebfb386c37b4432d5591"
+}
