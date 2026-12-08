@@ -2,6 +2,19 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.16.0 — 8 décembre 2026
+
+- Logiflow : la facture est écrite sur la livraison de ses BL **dès qu'une livraison est trouvée**,
+  sans attendre l'envoi à Dext/Yooz (avant : seulement après l'envoi). Elle est réécrite à la
+  validation et à l'envoi, avec les valeurs corrigées.
+- Logiflow : un n° de BL écrit avec un préfixe de site (« 00005/001451638 » sur les factures CMP)
+  retrouve la livraison « 001451638 », et le même bon n'apparaît plus deux fois dans la chaîne.
+- Fiche d'une facture pas encore envoyée : bouton « Relancer la recherche » pour chercher tout de
+  suite dans Logiflow sans attendre la vérification horaire.
+- Export Phénix : les BL cherchés au magasin avant 0.15.0 (seuls les lots l'étaient) sont cherchés
+  à nouveau, une fois, au démarrage du worker : la trame ne les donne plus « tout nouveaux »
+  (BL STC 261202125 : 108 nouveaux, 0 connu).
+
 ## 0.15.3 — 8 décembre 2026
 
 - Export Phénix : la trame reprend désormais **toutes** les lignes du BL ou de la facture, que le

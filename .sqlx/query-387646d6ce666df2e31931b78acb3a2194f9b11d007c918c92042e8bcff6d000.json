@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select d.id from document d\n           left join logiflow_rapprochement lr on lr.document_id = d.id\n           where d.type = 'facture' and d.etat = 'lu' and d.detail_de is null\n             and coalesce(d.valide_le, d.lu_le) > now() - make_interval(days => $1)\n             and (exists (select 1 from logiflow_facture f\n                          where f.facture_id = d.id and f.etat = 'trouve')\n                  or exists (select 1 from rapprochement r\n                             join logiflow_livraison l on l.bl_id = r.bl_id and l.etat = 'trouve'\n                             where r.facture_id = d.id and not r.rejete))\n             and (lr.document_id is null\n                  or (not lr.ok\n                      and (lr.livraisons = '[]'::jsonb\n                           or exists (select 1 from jsonb_array_elements(lr.livraisons) e\n                                      where e->>'etat' in ('introuvable', 'ambigu', 'erreur')))))\n           order by d.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "document",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "387646d6ce666df2e31931b78acb3a2194f9b11d007c918c92042e8bcff6d000"
+}

@@ -63,6 +63,20 @@ fn parties_bl(numero: &str) -> Vec<String> {
     .collect()
 }
 
+/// Toutes les clés sous lesquelles un n° de BL peut être écrit ailleurs : sa clé (`cle_bl`),
+/// puis celle sans préfixe de site ou sans n° de commande à la suite (« 00005/001451638 »
+/// donne aussi « 1451638 »). Sert à retrouver un BL dans Logiflow quel que soit le côté qui
+/// porte le préfixe.
+pub fn cles_bl(numero: &str) -> Vec<String> {
+    let mut v: Vec<String> = cle_bl(numero).into_iter().collect();
+    for c in parties_bl(numero) {
+        if !v.contains(&c) {
+            v.push(c);
+        }
+    }
+    v
+}
+
 /// Deux n° de BL désignent-ils le même bon ? Même clé (`cle_bl`), ou l'un est l'autre écrit
 /// avec un préfixe de site ou avec le n° de commande à la suite. Deux n° qui ne partagent que
 /// leur début (« AM26-0001 » et « AM26-0002 ») restent différents.

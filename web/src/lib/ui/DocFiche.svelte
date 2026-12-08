@@ -250,8 +250,8 @@
   let attenteLogiflow = $state(false);
   /** BL ou facture pas encore envoyée : vérification Logiflow demandée, la fiche attend sa fin. */
   let verifLogiflow = $state(false);
-  /** Facture envoyée : « Relancer » refait son report ; sinon la vérification part tout de suite. */
-  const reportable = (v: FicheDocument) => v.type === 'facture' && v.statut_depot === 'depose';
+  /** Facture lue (envoyée ou non) : « Relancer » refait son report ; sinon la vérification part tout de suite. */
+  const reportable = (v: FicheDocument) => v.type === 'facture' && v.etat === 'lu' && !v.detail_de;
   const LIBELLES_LOGIFLOW: Record<EtatLivraisonLogiflow, { texte: string; ton: Ton }> = {
     complete: { texte: 'Complétée', ton: 'ok' },
     deja_fait: { texte: 'Déjà faite', ton: 'ok' },
@@ -1056,7 +1056,7 @@
   let avecEnvoi = $derived(!!d && (!!d.statut_depot || deposable));
   let avecLogiflow = $derived(
     !!d &&
-      ((d.type === 'facture' && d.statut_depot === 'depose' && (d.logiflow_configure || !!d.logiflow)) ||
+      ((reportable(d) && (d.logiflow_configure || !!d.logiflow)) ||
         (estBl && (d.logiflow_configure || !!d.logiflow_livraison)))
   );
   let resumeLogiflow = $derived.by(() => {
@@ -1218,7 +1218,7 @@
       {:else if d.logiflow_attendu || attenteLogiflow}
         <p class="t2 petit">Recherche des livraisons dans Logiflow…</p>
       {:else}
-        <p class="t2 petit">Cette facture n’a pas encore été reportée dans Logiflow.</p>
+        <p class="t2 petit">Pas encore reportée : elle le sera dès qu’un de ses BL sera trouvé dans Logiflow (vérification toutes les heures).</p>
       {/if}
     </div>
     {#if lf?.livraisons.length}

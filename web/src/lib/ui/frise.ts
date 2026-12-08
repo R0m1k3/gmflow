@@ -171,7 +171,7 @@ function friseFacture({ d, rap, phenix, attenteLogiflow }: EntreeFrise): EtapeFr
   }
   if (!liens.length && rap && !rap.ignore && rap.candidats.length) bl.lignes.push(`${pluriel(rap.candidats.length, 'BL')} à lier ?`);
 
-  // 2. Logiflow : livraison retrouvée (BL liés, BL cités, sinon commande), puis report après l'envoi.
+  // 2. Logiflow : livraison retrouvée (BL liés, BL cités, sinon commande), puis report de la facture.
   const lf: EtapeFrise = { cle: 'logiflow', titre: 'Logiflow', etat: 'creux', ici: false, pieces: [], lignes: [], etiquettes: [] };
   if (!d.logiflow_configure && !d.logiflow) {
     lf.lignes.push('non réglé');
@@ -203,15 +203,13 @@ function friseFacture({ d, rap, phenix, attenteLogiflow }: EntreeFrise): EtapeFr
         }
       }
     }
-    // Report de la facture (après l'envoi à Dext / Yooz).
+    // Report de la facture (dès qu'une de ses livraisons est trouvée, envoyée ou non).
     if (d.logiflow) {
       lf.lignes.push(d.logiflow.ok ? 'facture reportée' : 'report à regarder');
       if (!d.logiflow.ok) lf.etat = 'alerte';
       else if (lf.etat === 'creux') lf.etat = 'ok';
-    } else if (d.statut_depot === 'depose') {
-      lf.lignes.push(d.logiflow_attendu || attenteLogiflow ? 'report en cours' : 'pas encore reportée');
     } else if (d.logiflow_configure) {
-      lf.lignes.push('report après l’envoi');
+      lf.lignes.push(d.logiflow_attendu || attenteLogiflow ? 'report en cours' : 'pas encore reportée');
     }
   }
 

@@ -469,6 +469,11 @@ fn numeros_de_bl_ecrits_autrement() {
     assert!(!meme_bl("00005/001450944", "00007/001450657"));
     assert!(!meme_bl("AM26-0001", "AM26-0002"));
     assert!(!meme_bl("12/34", "34"));
+    // Clés pour chercher dans Logiflow : le n° tel quel et sans préfixe de site.
+    use gmflow_core::rapprochement::cles_bl;
+    assert_eq!(cles_bl("00005/001451638"), ["5001451638", "1451638"]);
+    assert_eq!(cles_bl("001451638"), ["1451638"]);
+    assert_eq!(cles_bl("12/34"), ["1234"]);
 
     let f = FactureRef {
         numero: Some("000857798".into()),

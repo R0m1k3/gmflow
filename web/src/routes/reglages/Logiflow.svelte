@@ -1,8 +1,8 @@
 <script lang="ts">
   // Logiflow : adresse et clé de l'API externe (chiffrée, jamais réaffichée), essai de connexion
-  // fait par le worker. Toutes les heures, GMFlow retrouve la livraison de chaque BL ; après
-  // l'envoi d'une facture à Dext/Yooz, il écrit sa référence, ses montants et son échéance sur
-  // la livraison de ses BL.
+  // fait par le worker. Toutes les heures, GMFlow retrouve la livraison de chaque BL ; dès
+  // qu'une livraison d'une facture est trouvée (envoyée ou non), il écrit sa référence, ses
+  // montants et son échéance sur la livraison de ses BL, et le refait à la validation.
   import { api, message, sonder } from '#lib/api.ts';
   import { RUBRIQUES } from '#lib/libelles.ts';
   import type { EntreeLogiflow, LogiflowVue } from '#lib/types.ts';
@@ -119,9 +119,10 @@
   <div class="sujet-h"><h2>{RUBRIQUES.logiflow}</h2></div>
   <p class="lead">
     Toutes les heures, GMFlow retrouve dans Logiflow la livraison de chaque BL reçu (même n° de BL, même fournisseur par son code
-    BO Phénix) et l’affiche sur la fiche du BL. Quand une facture liée à ces BL part vers Dext ou Yooz, GMFlow écrit sur chaque
-    livraison le n° de la facture, sa part du HT et du TTC (au prorata du montant de chaque BL) et son échéance. Une livraison
-    pas encore dans Logiflow est reprise à la vérification suivante. La validation du rapprochement se fait toujours dans
+    BO Phénix) et l’affiche sur la fiche du BL. Dès qu’une livraison d’une facture est trouvée, sans attendre l’envoi vers Dext ou
+    Yooz, GMFlow écrit sur chaque livraison le n° de la facture, sa part du HT et du TTC (au prorata du montant de chaque BL) et
+    son échéance, puis le refait à la validation de la facture. Une livraison pas encore dans Logiflow est reprise à la
+    vérification suivante, ou tout de suite par « Vérifier dans Logiflow » sur la fiche. La validation du rapprochement se fait toujours dans
     Logiflow.
   </p>
   {#if erreur}<Bandeau ton="erreur">{erreur}</Bandeau>{/if}

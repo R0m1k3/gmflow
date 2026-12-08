@@ -217,9 +217,9 @@ async fn lancer_suivi(etat: &Etat) -> Resultat<()> {
 }
 
 /// « Relancer » sur la fiche d'une pièce : la recherche dans Logiflow repart (BL saisi
-/// entre-temps dans Logiflow, n° corrigé…). Facture envoyée : son report est refait (l'ancien
-/// résultat est effacé). BL ou facture pas encore envoyée : la vérification régulière part tout
-/// de suite (une seule lecture des livraisons pour toutes les pièces).
+/// entre-temps dans Logiflow, n° corrigé…) : la vérification régulière part tout de suite (une
+/// seule lecture des livraisons pour toutes les pièces) ; facture lue, envoyée ou non : son
+/// report est refait en plus (l'ancien résultat est effacé).
 pub async fn relancer(
     acces: Acces,
     State(etat): State<Etat>,
@@ -232,15 +232,15 @@ pub async fn relancer(
             message: "Logiflow n'est pas configuré".into(),
         });
     }
-    let envoyee = sqlx::query_scalar!(
-        r#"select coalesce(type = 'facture' and statut_depot = 'depose', false) as "e!"
+    let reportable = sqlx::query_scalar!(
+        r#"select coalesce(type = 'facture' and etat = 'lu' and detail_de is null, false) as "e!"
            from document where id = $1"#,
         id
     )
     .fetch_one(&etat.pool)
     .await?;
-    if !envoyee {
-        lancer_suivi(&etat).await?;
+    lancer_suivi(&etat).await?;
+    if !reportable {
         journal::ecrire(
             &etat.pool,
             Some(acces.utilisateur_id),
