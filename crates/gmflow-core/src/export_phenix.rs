@@ -5,10 +5,11 @@
 //!   fournisseur BO renseigné).
 //!
 //! Tout vient du BL (prix, quantités, TVA, éco-participations). La matrice (commande) reprend
-//! toutes les lignes telles quelles, un lot compris. La trame (création des fiches) ne reprend
-//! que ce que le magasin ne connaît pas : les articles inconnus, et les lots que l'utilisateur
-//! a décidé de créer (`crate::lots`) : ligne mère puis ses composants T1, T2… (« NUMERO DE
-//! LOT » = n° de ligne de la mère), sur un fond de couleur propre à chaque lot.
+//! toutes les lignes telles quelles, un lot compris. La trame (fiches produits) reprend aussi
+//! tous les articles de la pièce, connus du magasin ou non (un article sur deux lignes : une
+//! rangée), et pour chaque lot que l'utilisateur a décidé de créer (`crate::lots`) : la ligne
+//! mère puis ses composants T1, T2… (« NUMERO DE LOT » = n° de ligne de la mère), sur un fond de
+//! couleur propre à chaque lot.
 
 use rust_xlsxwriter::{Color, Format, Workbook, XlsxError};
 use serde::Serialize;
@@ -463,8 +464,8 @@ fn eco(v: Option<Decimal>) -> Option<Cellule> {
 }
 
 /// Trame d'import BO Phénix (création des fiches produits). `fournisseur` : code BO Phénix.
-/// Seulement ce que le magasin ne connaît pas : un article inconnu (une fois, quantités de ses
-/// lignes additionnées), et chaque lot à créer (`lots::Lot::a_creer`) : sa ligne mère, puis ses
+/// Tous les articles de la pièce, connus du magasin ou non (une fois chacun, quantités de ses
+/// lignes additionnées), et pour chaque lot à créer (`lots::Lot::a_creer`) : sa ligne mère, puis ses
 /// composants T1, T2… (réf. de la mère + « /n », libellé + « Tn », gencod du fournisseur,
 /// colisage 1, prix d'achat et PV conseillé ; ni quantité ni éco-participation, que Phénix
 /// calcule), « NUMERO DE LOT » = n° de ligne de la mère, sur un fond propre au lot. Toutes les
@@ -499,10 +500,7 @@ pub fn trame(lignes: &[LigneBl], fournisseur: Option<&str>, colonnes: Colonnes) 
         let lot = lots.iter().find(|x| x.rang == l.rang);
         let a_creer = lot.filter(|x| x.a_creer());
         if a_creer.is_none() {
-            // Connu du magasin (lot compris, existant ou non détaillé) : rien à créer.
-            if l.magasin.is_some() {
-                continue;
-            }
+            // Connu du magasin ou non : la ligne est reprise telle quelle (trame complète).
             if let Some(x) = lot {
                 if x.a_decider() {
                     alerte(
@@ -529,11 +527,16 @@ pub fn trame(lignes: &[LigneBl], fournisseur: Option<&str>, colonnes: Colonnes) 
         });
         let mut r = Rangee::new();
         pousser(&mut r, "NUMERO LIGNE", nombre(Some(Decimal::from(mere))));
-        // Code article d'une mère connue du magasin (lot sans composants), pour la retrouver.
+        // Code article d'une mère connue du magasin (lot sans composants à créer), pour la
+        // retrouver ; jamais pour un simple article.
         pousser(
             &mut r,
             "Codein",
-            texte(l.magasin.as_ref().and_then(|a| a.codein.as_deref())),
+            texte(
+                a_creer
+                    .and(l.magasin.as_ref())
+                    .and_then(|a| a.codein.as_deref()),
+            ),
         );
         pousser(&mut r, "Fournisseur", fou());
         pousser(

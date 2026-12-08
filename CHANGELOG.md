@@ -2,6 +2,13 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.15.3 — 8 décembre 2026
+
+- Export Phénix : la trame reprend désormais **toutes** les lignes du BL ou de la facture, que le
+  magasin connaisse l'article ou non (avant : seulement les articles inconnus). Un lot à créer
+  reste suivi de ses composants T1, T2… ; un lot existant ou laissé « Ne pas créer » n'a que sa
+  ligne. La matrice ne change pas.
+
 ## 0.15.2 — 7 décembre 2026
 
 - Export Phénix : un article vendu au carton dont la désignation porte « x 12 », « x 24 »…

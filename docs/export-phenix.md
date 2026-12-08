@@ -17,10 +17,11 @@ modèles du magasin :
   fournisseur envoie » : automatique, « Le PDF, puis le détail en Excel » (la carte Export Phénix
   dit que l'Excel n'est pas encore arrivé) ou « L'Excel seul » (jamais de détail).
 
-- **Trame = création** : seuls les articles que le magasin ne connaît pas y sont, une fois chacun
-  (un article sur deux lignes du BL : une rangée, quantités additionnées), et les lots à créer.
-  Toutes les rangées sont numérotées (`NUMERO LIGNE`). Pas de code article (Codein), sauf la mère
-  d'un lot connu sans composants.
+- **Trame = toute la pièce** (règle de Michael, 8 décembre 2026) : tous les articles du BL ou de
+  la facture, connus du magasin ou non, une fois chacun (un article sur deux lignes du BL : une
+  rangée, quantités additionnées) ; un lot à créer y est suivi de ses composants, un lot existant
+  ou « ne pas créer » n'a que sa ligne. Toutes les rangées sont numérotées (`NUMERO LIGNE`). Pas
+  de code article (Codein), sauf la mère d'un lot connu sans composants que l'on crée.
 - **Référence et/ou gencod** : réglage par fournisseur (fiche fournisseur > « Export Phénix :
   colonnes reprises du BL » : les deux, référence seulement ou gencod seulement ; une marque sans
   réglage suit son groupe). Vaut pour la matrice et la trame.
