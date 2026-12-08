@@ -2,6 +2,12 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.16.2 — 8 décembre 2026
+
+- À répondre et Mails : un mail rangé dans deux dossiers de la même boîte (par exemple Boîte de
+  réception et Archives) ouvrait la page d'erreur « La page n'a pas pu s'ouvrir ». Il s'ouvre
+  normalement ; « Répondre depuis » ne propose chaque boîte qu'une fois.
+
 ## 0.16.0 — 8 décembre 2026
 
 - Logiflow : la facture est écrite sur la livraison de ses BL **dès qu'une livraison est trouvée**,
