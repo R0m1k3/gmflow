@@ -179,6 +179,9 @@
   let societesDuMail = $derived(m ? [...new Set(m.boites.map((b) => nomCourtSociete(b.societe)))] : []);
   /** Adresses des boîtes qui ont reçu le mail (une boîte peut être vue dans plusieurs dossiers). */
   let adressesDuMail = $derived(m ? [...new Set(m.boites.map((b) => b.adresse))] : []);
+  // Un mail rangé dans deux dossiers d'une même boîte (Boîte de réception et Archives) donne deux
+  // lignes de `boites` pour la même boîte : on ne propose chaque boîte qu'une fois pour répondre.
+  let boitesEnvoi = $derived(m ? m.boites.filter((b, i, t) => t.findIndex((x) => x.boite_id === b.boite_id) === i) : []);
 
   // ---------- Chargement ----------
 
@@ -847,7 +850,7 @@
           <div class="from details">
             <span>Expéditeur</span><span>{m.expediteur || '—'}</span>
             <span>Message-ID</span><span class="num">{m.message_id}</span>
-            {#each m.boites as b (b.boite_id)}<span>Boîte</span><span>{b.adresse}{b.libelle !== b.adresse ? ` (${b.libelle})` : ''}, dossier {b.dossier}</span>{/each}
+            {#each m.boites as b (`${b.boite_id}/${b.dossier}`)}<span>Boîte</span><span>{b.adresse}{b.libelle !== b.adresse ? ` (${b.libelle})` : ''}, dossier {b.dossier}</span>{/each}
             {#each m.pieces as p (p.id)}<span>Pièce</span><span>{p.nom} <span class="muted">({p.type_mime}, {taille(p.taille)})</span></span>{/each}
           </div>
         </Repli>
@@ -912,11 +915,11 @@
         {/if}
       {:else}
         <p class="etat-rep">{etatReponse}</p>
-        {#if m.boites.length > 1}
+        {#if boitesEnvoi.length > 1}
           <label class="depuis">
             <span>Répondre depuis</span>
             <select bind:value={boiteEnvoi} disabled={!!occupe}>
-              {#each m.boites as b (b.boite_id)}<option value={String(b.boite_id)}>{b.adresse}</option>{/each}
+              {#each boitesEnvoi as b (b.boite_id)}<option value={String(b.boite_id)}>{b.adresse}</option>{/each}
             </select>
           </label>
         {/if}
