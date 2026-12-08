@@ -131,12 +131,12 @@ async fn export_du_bl_apres_la_recherche_au_magasin() {
         .unwrap();
     let r = app.requete("GET", &chemin, None, Some(&admin)).await;
     assert_eq!(r.json["pret"], true, "{:?}", r.json);
-    // Le lot existe au magasin avec ses composants ; le seau est inconnu.
+    // Le lot existe au magasin avec ses composants ; le seau est inconnu : les deux dans la trame.
     assert_eq!(r.json["lots"], 1);
     assert_eq!(r.json["lots_a_decider"], 0);
     assert_eq!(r.json["trouves"], 1);
     assert_eq!(r.json["matrice"]["rangees"], 2);
-    assert_eq!(r.json["trame"]["rangees"], 1);
+    assert_eq!(r.json["trame"]["rangees"], 2);
     assert_eq!(r.json["trame_prete"], true);
 
     let r = app
@@ -167,10 +167,13 @@ async fn export_du_bl_apres_la_recherche_au_magasin() {
             .position(|c| *c == Data::String(n.into()))
             .unwrap()
     };
-    assert_eq!(l.len(), 2);
+    // Trame complète : le lot existant (sa ligne seule, sans Codein) puis le seau.
+    assert_eq!(l.len(), 3);
     assert_eq!(l[1][col("NUMERO LIGNE")], Data::Float(1.0));
-    assert_eq!(l[1][col("LIBELLE")], Data::String("SEAU".into()));
-    assert_eq!(l[1][col("Fournisseur")], Data::String("R0041".into()));
+    assert_eq!(l[1][col("Codein")], Data::Empty);
+    assert_eq!(l[2][col("NUMERO LIGNE")], Data::Float(2.0));
+    assert_eq!(l[2][col("LIBELLE")], Data::String("SEAU".into()));
+    assert_eq!(l[2][col("Fournisseur")], Data::String("R0041".into()));
 
     // Lot inconnu du magasin : à décider, la trame attend.
     sqlx::query("update ligne_document set magasin = null where document_id = $1 and rang = 0")

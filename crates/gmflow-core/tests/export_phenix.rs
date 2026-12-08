@@ -152,10 +152,10 @@ fn matrice_garde_la_ligne_du_lot() {
     assert!(e.alertes.is_empty(), "{:?}", e.alertes);
 }
 
-/// La trame ne reprend que ce que le magasin ne connaît pas : ni le lot qui existe avec ses
-/// composants, ni l'article connu.
+/// La trame reprend toute la pièce, connue du magasin ou non : le lot qui existe avec ses
+/// composants (sa ligne seule), le nouvel article et l'article connu (sans Codein).
 #[test]
-fn trame_seulement_les_articles_inconnus() {
+fn trame_complete_connus_compris() {
     let nouveau = LigneBl {
         rang: 1,
         reference: Some("XZ9".into()),
@@ -180,9 +180,15 @@ fn trame_seulement_les_articles_inconnus() {
     };
     let lignes = [ligne_lot(Some(dec!(18.0))), nouveau, connu];
     let e = export_phenix::trame(&lignes, Some("R0041"), Colonnes::LesDeux);
-    assert_eq!(e.rangees.len(), 1);
-    let n = &e.rangees[0];
-    assert_eq!(num(n, "NUMERO LIGNE"), Some(dec!(1)));
+    assert_eq!(e.rangees.len(), 3);
+    for (i, r) in e.rangees.iter().enumerate() {
+        assert_eq!(num(r, "NUMERO LIGNE"), Some(Decimal::from(i + 1)));
+        assert_eq!(txt(r, "Codein"), None);
+        assert_eq!(num(r, "NUMERO DE LOT"), None);
+    }
+    assert_eq!(txt(&e.rangees[2], "LIBELLE"), Some("SEAU"));
+    assert_eq!(num(&e.rangees[2], "Qté à commander"), Some(dec!(4.0)));
+    let n = &e.rangees[1];
     assert_eq!(num(n, "NUMERO DE LOT"), None);
     assert_eq!(txt(n, "Codein"), None);
     assert_eq!(txt(n, "Fournisseur"), Some("R0041"));
@@ -194,7 +200,7 @@ fn trame_seulement_les_articles_inconnus() {
     assert_eq!(num(n, "PV_Conseille"), Some(dec!(19.99)));
     assert_eq!(num(n, "Colisage"), Some(dec!(6.0)));
     assert_eq!(num(n, "Qté à commander"), Some(dec!(6.0)));
-    assert_eq!(e.fonds, vec![None]);
+    assert_eq!(e.fonds, vec![None, None, None]);
     assert!(e.alertes.is_empty(), "{:?}", e.alertes);
     let l = lots::analyser(&lignes);
     assert_eq!(l.len(), 1);
@@ -502,9 +508,15 @@ fn lot_connu_sans_composants() {
     let p = lots::analyser(std::slice::from_ref(&l));
     assert_eq!(p[0].etat, EtatLot::SansComposants);
     assert!(p[0].a_decider());
-    // Connu : rien dans la trame tant que rien n'est décidé.
+    // Pas encore décidé : la ligne est dans la trame, avec l'alerte qui bloque.
     let e = export_phenix::trame(std::slice::from_ref(&l), Some("J009"), Colonnes::LesDeux);
-    assert!(e.rangees.is_empty());
+    assert_eq!(e.rangees.len(), 1);
+    assert_eq!(txt(&e.rangees[0], "Codein"), None);
+    assert!(
+        e.alertes
+            .iter()
+            .any(|a| a.message.contains("lot à décider"))
+    );
     l.decision = Some(DecisionLot {
         creer: true,
         enfants: None,
@@ -814,9 +826,11 @@ fn hors_lot_ni_codein_ni_donnees_du_magasin() {
     assert_eq!(txt(r, "GENCOD"), None);
     assert_eq!(txt(r, "REFERENCE"), Some("AB123"));
     assert!(m.alertes.is_empty(), "{:?}", m.alertes);
-    // Connu du magasin : rien à créer.
+    // Connu du magasin : dans la trame quand même, sans Codein.
     let t = export_phenix::trame(&[l], Some("R0041"), Colonnes::LesDeux);
-    assert!(t.rangees.is_empty());
+    assert_eq!(t.rangees.len(), 1);
+    assert_eq!(txt(&t.rangees[0], "Codein"), None);
+    assert_eq!(txt(&t.rangees[0], "Ref Fournisseur"), Some("AB123"));
 }
 
 #[test]
@@ -851,7 +865,8 @@ fn lots_presumes_selon_la_designation() {
 }
 
 /// Une ligne « SET … » trouvée au magasin sans composants : sa création en lot est proposée
-/// (nombre de composants à indiquer) ; « ne pas créer » : un article connu, rien dans la trame.
+/// (nombre de composants à indiquer) ; « ne pas créer » : une seule rangée dans la trame, sans
+/// composants.
 #[test]
 fn set_connu_sans_composants_a_decider() {
     let mut l = LigneBl {
@@ -882,7 +897,9 @@ fn set_connu_sans_composants_a_decider() {
     });
     assert!(!lots::analyser(std::slice::from_ref(&l))[0].a_decider());
     let t = export_phenix::trame(&[l], Some("R0041"), Colonnes::LesDeux);
-    assert!(t.rangees.is_empty());
+    assert_eq!(t.rangees.len(), 1);
+    assert_eq!(txt(&t.rangees[0], "LIBELLE"), Some("SET DE TABLE BAMBOU"));
+    assert_eq!(t.fonds, vec![None]);
     assert!(t.alertes.is_empty(), "{:?}", t.alertes);
 }
 

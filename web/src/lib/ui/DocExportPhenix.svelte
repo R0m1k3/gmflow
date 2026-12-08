@@ -131,7 +131,7 @@
       </Bandeau>
     {:else if etat.serveur && !etat.verifie_le}
       <Bandeau ton="attention" titre="Articles pas encore cherchés au magasin.">
-        La trame ne retient les articles inconnus qu’après cette recherche.
+        La matrice et la trame reprennent toutes les lignes ; la recherche sert aux lots et aux codes du magasin.
         {#snippet action()}<button type="button" class="btn sm" onclick={verifier} disabled={demande}>Chercher au magasin</button>{/snippet}
       </Bandeau>
     {/if}
@@ -162,7 +162,7 @@
       </p>
     {/if}
     {#if etat.verifie_le && !etat.erreur}
-      <p class="etat-magasin" title="Chaque ligne est cherchée au magasin : la trame ne crée que les articles inconnus.">
+      <p class="etat-magasin" title="Chaque ligne est cherchée au magasin. La trame reprend toutes les lignes, connues ou non.">
         <Etiquette ton={etat.lots_a_decider ? 'alerte' : 'ok'}>{etat.trouves} connu{etat.trouves > 1 ? 's' : ''} du magasin</Etiquette>
         <span>{nouveaux} nouveau{nouveaux > 1 ? 'x' : ''}{etat.lots ? `, ${etat.lots} lot${etat.lots > 1 ? 's' : ''}${etat.lots_a_decider ? ` dont ${etat.lots_a_decider} à décider` : ''}` : ''} · {jourHeure(etat.verifie_le)}</span>
         <button type="button" class="btn-lien" onclick={verifier} disabled={demande || etat.en_cours}>Rechercher</button>
