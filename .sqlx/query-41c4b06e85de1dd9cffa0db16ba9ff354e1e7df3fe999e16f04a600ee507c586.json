@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update logiflow_livraison set fournisseur = $2 where bl_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "41c4b06e85de1dd9cffa0db16ba9ff354e1e7df3fe999e16f04a600ee507c586"
+}

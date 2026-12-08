@@ -193,6 +193,12 @@
 
   /** BL lié, BL cité ou n° de commande d'une facture : reconnu ou non dans Logiflow (vérification horaire du worker). */
   function etatLogiflow(ll: LivraisonLogiflow | null): { ok: boolean; etiquette: string; detail: string } {
+    if (ll?.etat === 'absent' && ll.fournisseur)
+      return {
+        ok: false,
+        etiquette: 'autre fournisseur dans Logiflow',
+        detail: `Ce n° de BL est dans Logiflow chez ${ll.fournisseur}, pas chez le fournisseur de la pièce. Donnez à ce fournisseur Logiflow le même code fournisseur API, ou rapprochez à la main.`,
+      };
     if (!ll || ll.etat === 'absent') return { ok: false, etiquette: 'pas dans Logiflow', detail: 'Aucune livraison avec ce n° de BL pour l’instant. GMFlow vérifie toutes les heures.' };
     if (ll.etat === 'ambigu')
       return { ok: false, etiquette: `Logiflow : ${ll.possibles} livraisons`, detail: `${ll.possibles} livraisons portent ce n° de BL : à rapprocher à la main dans Logiflow.` };

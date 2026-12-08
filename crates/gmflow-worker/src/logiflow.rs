@@ -305,6 +305,16 @@ pub async fn rapprocher(ctx: &Contexte, document_id: i64) -> anyhow::Result<()> 
                 etat: "introuvable".into(),
                 message: "aucune livraison livrée avec ce n° de BL pour ce fournisseur".into(),
             }),
+            Choix::Ecartees(autres) => lignes.push(LigneResultat {
+                bl: libelle,
+                livraison_id: None,
+                magasin: None,
+                etat: "introuvable".into(),
+                message: format!(
+                    "livraison trouvée dans Logiflow chez {} : pas le fournisseur de la facture",
+                    logiflow::fournisseurs_ecartes(&autres)
+                ),
+            }),
             Choix::Plusieurs(n) => lignes.push(LigneResultat {
                 bl: libelle,
                 livraison_id: None,
@@ -514,6 +524,18 @@ async fn suivre_avec(ctx: &Contexte, adresse: &str, jeton: Option<&str>) -> anyh
                     .execute(pool)
                     .await?;
             }
+            // Le n° est dans Logiflow, chez un autre fournisseur : noté pour le dire sur la
+            // pièce (état « absent », fournisseur = ceux de Logiflow).
+            Choix::Ecartees(autres) => {
+                retenir(pool, b.id, "absent", 0, None).await?;
+                sqlx::query!(
+                    "update logiflow_livraison set fournisseur = $2 where bl_id = $1",
+                    b.id,
+                    logiflow::fournisseurs_ecartes(&autres)
+                )
+                .execute(pool)
+                .await?;
+            }
         }
     }
 
@@ -632,7 +654,12 @@ async fn suivre_factures(pool: &sqlx::PgPool, par_bl: &ParBl) -> anyhow::Result<
             let (etat, possibles, l) = match choix {
                 Choix::Une(l) => ("trouve", 1, Some(l)),
                 Choix::Plusieurs(n) => ("ambigu", *n as i32, None),
-                Choix::Aucune => ("absent", 0, None),
+                Choix::Aucune | Choix::Ecartees(_) => ("absent", 0, None),
+            };
+            // Absent mais vu chez un autre fournisseur : lequel.
+            let fournisseur = match choix {
+                Choix::Ecartees(autres) => Some(logiflow::fournisseurs_ecartes(autres)),
+                _ => l.and_then(|l| l.fournisseur.clone()),
             };
             sqlx::query!(
                 "insert into logiflow_facture (facture_id, numero, origine, etat, possibles,
@@ -647,7 +674,7 @@ async fn suivre_factures(pool: &sqlx::PgPool, par_bl: &ParBl) -> anyhow::Result<
                 possibles,
                 l.map(|l| l.id),
                 l.and_then(|l| l.magasin.clone()),
-                l.and_then(|l| l.fournisseur.clone()),
+                fournisseur,
                 l.and_then(|l| l.bl.clone()),
                 l.and_then(|l| l.livree_le.clone()),
                 l.and_then(|l| l.montant_bl),
