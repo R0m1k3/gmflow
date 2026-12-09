@@ -432,3 +432,122 @@ async fn rapprochement_par_commande_sans_ecart_et_lien_defait_non_recree() {
     w.arreter();
     b.fermer().await;
 }
+
+/// BL METALTEX LIV2612MTX0328 (tableur sans totaux) : « Eco Mobilier HT » 0,48 pour 12 crochets
+/// est l'éco de la ligne ; la facture dit 0,04 l'unité. Au rapprochement, l'éco du BL est
+/// ramenée à l'unité et son HT calculé perd les 5,28 € comptés en trop : plus d'écart.
+#[tokio::test]
+async fn eco_du_bl_donnee_pour_la_ligne_ramenee_a_l_unite() {
+    let b = Banc::new().await;
+    let p = b.pool();
+    let mail: i64 = sqlx::query_scalar(
+        "insert into mail (message_id, empreinte_contenu, expediteur, destinataires, objet,
+                           corps_texte, chemin_eml, sha256, taille)
+         values ('m@test', '\\x01', 'a@b', '{}', 'o', '', 'x.eml', '\\x01', 1) returning id",
+    )
+    .fetch_one(p)
+    .await
+    .unwrap();
+    let mut pj = Vec::new();
+    for rang in 0..2 {
+        pj.push(
+            sqlx::query_scalar::<_, i64>(
+                "insert into piece_jointe (mail_id, rang, nom, type_mime, taille, sha256)
+                 values ($1, $2, 'f', 'x', 1, '\\x01') returning id",
+            )
+            .bind(mail)
+            .bind(rang)
+            .fetch_one(p)
+            .await
+            .unwrap(),
+        );
+    }
+    let document = |pj: i64,
+                    sha: &'static str,
+                    ty: &'static str,
+                    ht: Decimal,
+                    tva: Decimal,
+                    confiance: Value| {
+        let p = p.clone();
+        async move {
+            sqlx::query_scalar::<_, i64>(
+                "insert into document (piece_jointe_id, mail_id, sha256, etat, type, montant_ht,
+                                       montant_tva, montant_ttc, confiance)
+                 values ($1, $2, convert_to($3, 'UTF8'), 'lu', $4, $5, $6, $5 + $6, $7) returning id",
+            )
+            .bind(pj)
+            .bind(mail)
+            .bind(sha)
+            .bind(ty)
+            .bind(ht)
+            .bind(tva)
+            .bind(confiance)
+            .fetch_one(&p)
+            .await
+            .unwrap()
+        }
+    };
+    // Facture : 2 articles, 104 + 0,48 d'éco = 104,48.
+    let fa = document(pj[0], "fa", "facture", dec!(104.48), dec!(20.90), json!({})).await;
+    // BL : mêmes lignes, éco 0,48 prise par unité → 104 + 5,76 = 109,76 calculés.
+    let bl = document(
+        pj[1],
+        "bl",
+        "bl",
+        dec!(109.76),
+        dec!(21.95),
+        json!({ "montants_calcules": ["ht", "tva", "ttc"] }),
+    )
+    .await;
+    for (doc, eco) in [(fa, dec!(0.04)), (bl, dec!(0.48))] {
+        sqlx::query(
+            "insert into ligne_document (document_id, rang, reference, gencod, designation,
+                                         quantite, prix_unitaire_ht, montant_ht, ecomob_ht, taux_tva)
+             values ($1, 1, '35060239080', '8002523506023', 'Double crochet GALILEO pol', 12, 2.48,
+                     29.76, $2, 20),
+                    ($1, 2, '11160714080', '8002521116071', 'Passoire plast tamis fin', 5, 14.848,
+                     74.24, null, 20)",
+        )
+        .bind(doc)
+        .bind(eco)
+        .execute(p)
+        .await
+        .unwrap();
+    }
+    sqlx::query(
+        "insert into rapprochement (facture_id, bl_id, methode) values ($1, $2, 'numero_bl')",
+    )
+    .bind(fa)
+    .bind(bl)
+    .execute(p)
+    .await
+    .unwrap();
+    let mut c = p.acquire().await.unwrap();
+    gmflow_core::rapprochement::actualiser_ecarts(&mut c, fa)
+        .await
+        .unwrap();
+    // Une deuxième fois : rien ne bouge plus.
+    gmflow_core::rapprochement::actualiser_ecarts(&mut c, fa)
+        .await
+        .unwrap();
+    drop(c);
+    let (ht, tva, ttc): (Decimal, Decimal, Decimal) =
+        sqlx::query_as("select montant_ht, montant_tva, montant_ttc from document where id = $1")
+            .bind(bl)
+            .fetch_one(p)
+            .await
+            .unwrap();
+    assert_eq!((ht, tva, ttc), (dec!(104.48), dec!(20.89), dec!(125.37)));
+    let (eco, trace): (Decimal, Value) = sqlx::query_as(
+        "select ecomob_ht, ajustements from ligne_document where document_id = $1 and rang = 1",
+    )
+    .bind(bl)
+    .fetch_one(p)
+    .await
+    .unwrap();
+    assert_eq!(eco, dec!(0.04));
+    assert_eq!(trace[0]["regle"], "eco_par_ligne", "{trace}");
+    let l = liens(&b).await;
+    assert_eq!(l[0].ecart_montant, Some(Decimal::ZERO), "{l:?}");
+    b.fermer().await;
+}

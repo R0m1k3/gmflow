@@ -453,6 +453,11 @@ const SYNONYMES: &[(&str, &[&str])] = &[
             "unit price",
             "net price",
             "unit cost",
+            // METALTEX : « puht.tarif » (brut), « puht.net » (après remise).
+            "puht",
+            "puht net",
+            "pu ht net",
+            "prix ht net",
         ],
     ),
     (
@@ -479,6 +484,11 @@ const SYNONYMES: &[(&str, &[&str])] = &[
             "net amount",
             "line amount",
             "total amount",
+            // METALTEX : « mtht.net ».
+            "mtht",
+            "mtht net",
+            "mt ht net",
+            "montant ht net",
         ],
     ),
     (
@@ -674,6 +684,19 @@ fn champ_intitule(h: &str) -> Option<(&'static str, i32)> {
             {
                 score += 1000;
             }
+            // Prix ou montant brut et net côte à côte (« puht.tarif », « puht.net ») : la
+            // facture se paie au net, après la remise de la ligne.
+            if matches!(*champ, "prix_unitaire_ht" | "montant_ht") {
+                if contient_mot(h, "net") {
+                    score += 50;
+                }
+                if ["brut", "tarif", "catalogue"]
+                    .iter()
+                    .any(|m| contient_mot(h, m))
+                {
+                    score -= 50;
+                }
+            }
             if *champ == "quantite" {
                 if contient_mot(h, "livree")
                     || contient_mot(h, "liv")
@@ -720,13 +743,34 @@ fn reconnaitre(grille: &Grille, l: usize) -> BTreeMap<String, usize> {
     let Some(r) = grille.lignes.get(l) else {
         return BTreeMap::new();
     };
-    let mut candidats: Vec<(i32, usize, &'static str)> = r
+    let mut candidats: Vec<(i32, usize, &'static str, String)> = r
         .iter()
         .enumerate()
         .filter_map(|(c, v)| match v {
-            Valeur::Texte(t) => champ_intitule(&normaliser(t)).map(|(ch, s)| (s, c, ch)),
+            Valeur::Texte(t) => {
+                let h = normaliser(t);
+                champ_intitule(&h).map(|(ch, s)| (s, c, ch, h))
+            }
             _ => None,
         })
+        .collect();
+    // Une colonne de remise de la ligne : le prix unitaire gardé est le brut, la remise
+    // s'applique dessus (export Phénix, contrôles). Sans elle, le net (`champ_intitule`).
+    if candidats.iter().any(|x| x.2 == "remise_taux") {
+        for x in candidats.iter_mut().filter(|x| x.2 == "prix_unitaire_ht") {
+            if contient_mot(&x.3, "net") {
+                x.0 -= 100;
+            } else if ["brut", "tarif", "catalogue"]
+                .iter()
+                .any(|m| contient_mot(&x.3, m))
+            {
+                x.0 += 100;
+            }
+        }
+    }
+    let mut candidats: Vec<(i32, usize, &'static str)> = candidats
+        .into_iter()
+        .map(|(s, c, ch, _)| (s, c, ch))
         .collect();
     candidats.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
     let mut colonnes = BTreeMap::new();
@@ -1824,6 +1868,75 @@ mod tests {
         let c = reconnaitre(&g, 0);
         assert_eq!(c.get("quantite"), Some(&3));
         assert_eq!(c.get("prix_unitaire_ht"), Some(&4));
+    }
+
+    /// Détail Excel METALTEX (FAC2612MTX0297) : « puht.tarif » (brut), « puht.net » (après la
+    /// remise de la ligne), « mtht.net ». La facture se paie au net : le prix brut pris à sa
+    /// place faisait sonner « prix changé » contre le BL (1,44 facturé, 0,92 au BL).
+    #[test]
+    fn prix_net_metaltex() {
+        let g = grille(vec![
+            vec![
+                t("fac.num"),
+                t("bl.num"),
+                t("cde.client"),
+                t("référence"),
+                t("désignation"),
+                t("ean13"),
+                t("ref.douane"),
+                t("SPCB"),
+                t("qte"),
+                t("puht.tarif"),
+                t("puht.net"),
+                t("mtht.net"),
+                t("ecomob"),
+            ],
+            vec![
+                t("FAC2612MTX0297"),
+                t("LIV2612MTX0328"),
+                t("WEA.2100000000611"),
+                t("11160714080"),
+                t("Passoire plast tamis fin Ø7cm"),
+                t("8002521116071"),
+                t("3924100090"),
+                n(dec!(5)),
+                n(dec!(5)),
+                n(dec!(1.44)),
+                n(dec!(0.92)),
+                n(dec!(4.6)),
+                t(""),
+            ],
+        ]);
+        let c = reperer(&g).unwrap();
+        assert_eq!(c.col("prix_unitaire_ht"), Some(10));
+        assert_eq!(c.col("montant_ht"), Some(11));
+        assert_eq!(c.col("reference"), Some(3));
+        let lu = lire(std::slice::from_ref(&g), &Apprises::new()).unwrap();
+        assert_eq!(lu.lignes[0].prix_unitaire_ht, Some(dec!(0.92)));
+        assert_eq!(lu.lignes[0].montant_ht, Some(dec!(4.6)));
+        assert_eq!(lu.lignes[0].quantite, Some(dec!(5)));
+
+        // Prix brut, remise et prix net : le brut reste, la remise s'applique dessus.
+        let g = grille(vec![vec![
+            t("Réf."),
+            t("Qté"),
+            t("Prix brut"),
+            t("Remise %"),
+            t("Prix net"),
+            t("Montant net HT"),
+        ]]);
+        let c = reconnaitre(&g, 0);
+        assert_eq!(c.get("prix_unitaire_ht"), Some(&2));
+        assert_eq!(c.get("remise_taux"), Some(&3));
+        assert_eq!(c.get("montant_ht"), Some(&5));
+        // Sans remise : le net.
+        let g = grille(vec![vec![
+            t("Réf."),
+            t("Qté"),
+            t("Prix brut"),
+            t("Prix net"),
+        ]]);
+        assert_eq!(reconnaitre(&g, 0).get("prix_unitaire_ht"), Some(&3));
     }
 
     /// BL JJA : « Code produit éco-mobilier » est un code (2020…), pas l'éco-mobilier HT.

@@ -398,6 +398,11 @@ pub async fn lancer(config: Config) -> anyhow::Result<()> {
         Ok(n) => tracing::info!(pieces = n, "tableurs aux colonnes mal prises : relus"),
         Err(e) => tracing::warn!(erreur = %e, "relecture des tableurs aux colonnes mal prises"),
     }
+    match lecture::relire_tableurs_prix_net(&ctx.pool).await {
+        Ok(0) => {}
+        Ok(n) => tracing::info!(pieces = n, "tableurs lus au prix brut : relus"),
+        Err(e) => tracing::warn!(erreur = %e, "relecture des tableurs au prix brut"),
+    }
     match gmflow_core::articles_magasin::reprendre_recherches_partielles(&ctx.pool).await {
         Ok(0) => {}
         Ok(n) => tracing::info!(

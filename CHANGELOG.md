@@ -2,6 +2,19 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.16.3 — 9 décembre 2026
+
+- Lecture des tableurs : quand une ligne donne le prix brut et le prix net (détail Excel
+  METALTEX : « puht.tarif », « puht.net », « mtht.net »), le prix net et le montant net sont
+  repris. La facture FAC2612MTX0297 sonnait « prix changé » sur 10 articles remisés (1,44 €
+  facturé contre 0,92 € au BL) alors que le net était le même. Avec une colonne de remise, le
+  brut reste pris et la remise s'applique dessus, comme avant.
+- Rapprochement : un BL sans totaux qui donne l'éco-participation de la ligne entière
+  (METALTEX : « Eco Mobilier HT » 0,48 pour 12 crochets) la voit ramenée à l'unité quand la
+  facture donne, pour le même article, 0,04 l'unité ; le HT calculé du BL perd les 5,28 €
+  comptés en trop.
+- Au démarrage du worker, les tableurs déjà lus au prix brut sont relus une fois.
+
 ## 0.16.2 — 8 décembre 2026
 
 - À répondre et Mails : un mail rangé dans deux dossiers de la même boîte (par exemple Boîte de
