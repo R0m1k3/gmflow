@@ -738,6 +738,60 @@ pub async fn relire_codes_eco_mobilier(pool: &PgPool) -> anyhow::Result<usize> {
     Ok(ids.len())
 }
 
+/// Motif de la relecture des tableurs au prix brut pris pour le net (0.16.3).
+const MOTIF_PRIX_NET: &str = "prix net et montant net de la ligne (0.16.3)";
+
+/// Tableurs lus avant 0.16.3 avec un prix net à côté du brut (METALTEX : « puht.tarif »,
+/// « puht.net », « mtht.net ») : le brut était pris et le montant recalculé dessus, la facture
+/// sonnait « prix changé » contre ses BL. Relus une fois aux mêmes conditions que
+/// `relire_tableurs_colonnes` (le détail Excel d'une facture même envoyée aussi). Rend leur
+/// nombre.
+pub async fn relire_tableurs_prix_net(pool: &PgPool) -> anyhow::Result<usize> {
+    let ids: Vec<i64> = sqlx::query_scalar(
+        r#"select x.id
+         from document x join document f on f.id = coalesce(x.detail_de, x.id)
+         where x.voie = 'tableur' and x.type in ('facture', 'avoir', 'bl')
+           and (x.etat = 'lu' or (x.detail_de is not null and x.etat = 'ignore'))
+           and f.etat = 'lu'
+           and (x.detail_de is not null
+                or (f.verifie_le is null
+                    and coalesce(f.statut_depot, 'a_verifier') in ('a_verifier', 'pret', 'doublon')))
+           and not exists (select 1 from ligne_document l
+                           where l.document_id = f.id and l.corrigee_le is not null)
+           and not exists (select 1 from journal j where j.action = 'relecture_tableur'
+                           and j.objet_type = 'document' and j.objet_id = x.id::text
+                           and j.details->>'motif' = $1)
+           and left(x.texte, 4000) ~* '(pu|puht|prix)[^;\n]{0,4}net'
+           and exists (select 1 from ligne_document l
+                       where l.document_id = x.id
+                         and l.ajustements @> '[{"regle": "montant_calcule"}]')
+         order by x.id"#,
+    )
+    .bind(MOTIF_PRIX_NET)
+    .fetch_all(pool)
+    .await?;
+    for id in &ids {
+        sqlx::query(
+            "update document set etat = 'a_lire', planifie_le = now(), message = null
+             where id = $1",
+        )
+        .bind(id)
+        .execute(pool)
+        .await?;
+        file::pousser_lecture(pool, *id, true).await?;
+        journal::ecrire(
+            pool,
+            None,
+            "relecture_tableur",
+            "document",
+            Some(id.to_string()),
+            json!({ "motif": MOTIF_PRIX_NET }),
+        )
+        .await?;
+    }
+    Ok(ids.len())
+}
+
 /// Motif de la relecture des tableurs aux colonnes mal prises (0.13.1).
 const MOTIF_COLONNES_TABLEUR: &str = "poids, écotaxe de la ligne, code douanier (0.13.1)";
 

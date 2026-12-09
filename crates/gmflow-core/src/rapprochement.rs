@@ -615,6 +615,7 @@ pub async fn ecrire_lignes(
 /// (`extraction::completer_montants_bl` les y ajoute), que la facture compte aussi dans ses
 /// annexes.
 pub async fn actualiser_ecarts(c: &mut PgConnection, facture_id: i64) -> sqlx::Result<()> {
+    eco_des_bl_selon_facture(c, facture_id).await?;
     let bls = sqlx::query!(
         r#"select b.id, b.montant_ht as ht,
                   coalesce(b.confiance->'montants_calcules' ? 'ht', false) as "ht_calcule!",
@@ -675,6 +676,130 @@ pub async fn actualiser_ecarts(c: &mut PgConnection, facture_id: i64) -> sqlx::R
     )
     .execute(&mut *c)
     .await?;
+    Ok(())
+}
+
+/// Clé d'article commune à une ligne de facture et une ligne de BL : gencod, sinon référence.
+fn cles_eco(l: &Ligne) -> [Option<String>; 2] {
+    [cle_gencod(l), non_vide(&l.reference)]
+}
+
+/// Éco-participation d'une ligne (DEEE + éco-mobilier) par unité.
+fn eco_unite(l: &Ligne) -> Decimal {
+    l.deee_ht.unwrap_or_default() + l.ecomob_ht.unwrap_or_default()
+}
+
+/// Lignes du BL dont l'éco-participation est celle de la ligne entière, pas de l'unité : la
+/// facture donne, pour le même article, une éco par unité qui, fois la quantité, fait l'éco du
+/// BL (METALTEX : « Eco Mobilier HT » 0,48 pour 12 crochets au BL, 0,04 l'unité à la facture).
+/// Rend leurs index.
+pub fn eco_bl_par_ligne(facture: &[Ligne], bl: &[Ligne]) -> Vec<usize> {
+    let proche = |a: Decimal, b: Decimal| (a - b).abs() <= dec!(0.005);
+    bl.iter()
+        .enumerate()
+        .filter_map(|(i, b)| {
+            let (e, q) = (eco_unite(b), b.quantite?);
+            if e <= Decimal::ZERO || q <= Decimal::ONE {
+                return None;
+            }
+            let kb = cles_eco(b);
+            let f = facture.iter().find(|f| {
+                cles_eco(f)
+                    .iter()
+                    .zip(&kb)
+                    .any(|(x, y)| x.is_some() && x == y)
+            })?;
+            let ef = eco_unite(f);
+            (ef > Decimal::ZERO && proche(ef * q, e) && !proche(ef, e)).then_some(i)
+        })
+        .collect()
+}
+
+/// BL aux totaux calculés liés à la facture : une éco-participation donnée pour la ligne
+/// entière (`eco_bl_par_ligne`) est ramenée à l'unité (trace `eco_par_ligne`), le HT, la TVA et
+/// le TTC calculés du BL perdent le surplus qu'elle y ajoutait.
+async fn eco_des_bl_selon_facture(c: &mut PgConnection, facture_id: i64) -> sqlx::Result<()> {
+    let bls: Vec<i64> = sqlx::query_scalar(
+        "select b.id from rapprochement r join document b on b.id = r.bl_id
+         where r.facture_id = $1 and not r.rejete and b.montant_ht is not null
+           and coalesce(b.confiance->'montants_calcules' ? 'ht', false)",
+    )
+    .bind(facture_id)
+    .fetch_all(&mut *c)
+    .await?;
+    if bls.is_empty() {
+        return Ok(());
+    }
+    let lf = lignes(c, &[facture_id])
+        .await?
+        .remove(&facture_id)
+        .unwrap_or_default();
+    if lf.iter().all(|l| eco_unite(l) <= Decimal::ZERO) {
+        return Ok(());
+    }
+    for bl in bls {
+        let rangs: Vec<(i64, Option<Decimal>, Option<Decimal>)> = sqlx::query_as(
+            "select id, quantite, taux_tva from ligne_document
+             where document_id = $1 order by rang",
+        )
+        .bind(bl)
+        .fetch_all(&mut *c)
+        .await?;
+        let lb = lignes(c, &[bl]).await?.remove(&bl).unwrap_or_default();
+        if lb.len() != rangs.len() {
+            continue;
+        }
+        let (mut moins_ht, mut moins_tva) = (Decimal::ZERO, Decimal::ZERO);
+        for i in eco_bl_par_ligne(&lf, &lb) {
+            let (id, Some(q), taux) = rangs[i] else {
+                continue;
+            };
+            let surplus = eco_unite(&lb[i]) * (q - Decimal::ONE);
+            moins_ht += surplus;
+            moins_tva += surplus * taux.unwrap_or(crate::lecture::extraction::TVA_PAR_DEFAUT)
+                / Decimal::ONE_HUNDRED;
+            sqlx::query(
+                r#"update ligne_document
+                      set deee_ht = round(deee_ht / quantite, 4),
+                          ecomob_ht = round(ecomob_ht / quantite, 4),
+                          ajustements = ajustements
+                              || case when coalesce(deee_ht, 0) <> 0 then jsonb_build_array(
+                                     jsonb_build_object('regle', $2::text, 'champ', 'deee_ht',
+                                         'avant', trim_scale(deee_ht)::text,
+                                         'apres', trim_scale(round(deee_ht / quantite, 4))::text))
+                                 else '[]'::jsonb end
+                              || case when coalesce(ecomob_ht, 0) <> 0 then jsonb_build_array(
+                                     jsonb_build_object('regle', $2::text, 'champ', 'ecomob_ht',
+                                         'avant', trim_scale(ecomob_ht)::text,
+                                         'apres', trim_scale(round(ecomob_ht / quantite, 4))::text))
+                                 else '[]'::jsonb end
+                    where id = $1 and quantite > 0"#,
+            )
+            .bind(id)
+            .bind(crate::lecture::extraction::regle::ECO_PAR_LIGNE)
+            .execute(&mut *c)
+            .await?;
+        }
+        if moins_ht > Decimal::ZERO {
+            sqlx::query(
+                "update document
+                    set montant_ht = montant_ht - $2::numeric(14, 2),
+                        montant_tva = case when confiance->'montants_calcules' ? 'tva'
+                                           then montant_tva - $3::numeric(14, 2)
+                                           else montant_tva end,
+                        montant_ttc = case when confiance->'montants_calcules' ? 'ttc'
+                                           then montant_ttc - $2::numeric(14, 2)
+                                                - $3::numeric(14, 2)
+                                           else montant_ttc end
+                  where id = $1",
+            )
+            .bind(bl)
+            .bind(centimes(moins_ht))
+            .bind(centimes(moins_tva))
+            .execute(&mut *c)
+            .await?;
+        }
+    }
     Ok(())
 }
 
