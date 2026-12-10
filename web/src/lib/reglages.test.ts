@@ -5,6 +5,7 @@ import { GROUPES, SECTIONS, adresseAncre, estSection, sectionDe } from './reglag
 
 test('groupes Connexions et Maintenance', () => {
   const g = Object.fromEntries(GROUPES.map((x) => [x.titre, x.sections]));
+  assert.deepEqual(g['Magasins et accès'], ['societes', 'facturation', 'utilisateurs']);
   assert.deepEqual(g['Connexions'], ['boites', 'claude', 'envoi', 'serveur-api', 'logiflow']);
   assert.deepEqual(g['Maintenance'], ['traitements', 'avance', 'journal', 'zone-dangereuse']);
   assert.equal(new Set(SECTIONS).size, SECTIONS.length);

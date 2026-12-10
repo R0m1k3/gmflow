@@ -288,6 +288,7 @@ export function libelleTriePar(p: string | null | undefined): string {
 
 export const RUBRIQUES = {
   societes: 'Sociétés',
+  facturation: 'Facturation',
   boites: 'Boîtes mail',
   claude: 'Connexion à Claude',
   envoi: 'Envoi vers Dext / Yooz',

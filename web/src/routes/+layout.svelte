@@ -158,7 +158,7 @@
   // `tel` : présent dans les onglets du bas sur téléphone.
   // `compteur` : badge (choses à faire) ; `aFaire` : où mène le lien quand il y en a (le filtre « À contrôler »).
   type Lien = { href: string; texte: string; court: string; icone: NomIcone; tel: boolean; compteur?: () => number; aFaire?: string; echecs?: () => number; echec?: string };
-  type Groupe = { titre: string; numero?: number; liens: Lien[] };
+  type Groupe = { titre: string; numero?: number; admin?: boolean; liens: Lien[] };
   const groupes: Groupe[] = [
     { titre: '', liens: [{ href: '/', texte: 'Accueil', court: 'Accueil', icone: 'maison', tel: true }] },
     {
@@ -194,10 +194,21 @@
         { href: '/bl?filtre=valides', texte: 'Export Phénix', court: 'Phénix', icone: 'telecharger', tel: false },
         { href: '/bilan', texte: 'Bilan du mois', court: 'Bilan', icone: 'graphique', tel: false }
       ]
+    },
+    // Facturation (factures émises) : groupe à part, réservé aux admins (masqué aux autres comptes).
+    {
+      titre: 'Facturation',
+      admin: true,
+      liens: [
+        { href: '/facturation/factures', texte: 'Factures émises', court: 'Émises', icone: 'fichier', tel: false },
+        { href: '/facturation/clients', texte: 'Clients', court: 'Clients', icone: 'utilisateurs', tel: false },
+        { href: '/facturation/appels-ttm', texte: 'Appels TTM', court: 'TTM', icone: 'envoyer', tel: false }
+      ]
     }
   ];
-  const tousLiens = groupes.flatMap((g) => g.liens);
-  const onglets = tousLiens.filter((l) => l.tel);
+  const groupesVisibles = $derived(groupes.filter((g) => !g.admin || admin));
+  const tousLiens = $derived(groupesVisibles.flatMap((g) => g.liens));
+  const onglets = $derived(tousLiens.filter((l) => l.tel));
   /** Le lien correspond-il à l'adresse ? Un lien avec paramètres (« À confirmer ») exige ces paramètres. */
   function correspond(href: string): boolean {
     const [chemin, requete] = href.split('?');
@@ -299,9 +310,9 @@
       {/if}
 
       <nav class="groupes">
-        {#each groupes as g (g.titre)}
-          <div class="groupe">
-            {#if g.titre}<div class="g-titre">{#if g.numero}<span class="g-num" aria-hidden="true">{g.numero}</span>{/if}{g.titre}</div>{/if}
+        {#each groupesVisibles as g (g.titre)}
+          <div class="groupe" class:groupe-admin={g.admin}>
+            {#if g.titre}<div class="g-titre">{#if g.numero}<span class="g-num" aria-hidden="true">{g.numero}</span>{/if}{g.titre}{#if g.admin}<span class="g-admin">Admin</span>{/if}</div>{/if}
             {#each g.liens as l (l.href)}
               {@const n = l.compteur?.() ?? 0}
               {@const e = l.echecs?.() ?? 0}
@@ -601,6 +612,21 @@
     color: var(--accent-ink);
     font-size: 14px;
     font-weight: 700;
+  }
+  /* Facturation : groupe à part sous un filet, marqué « Admin » */
+  .groupe-admin {
+    padding-top: var(--e4);
+    border-top: 1px solid var(--line);
+  }
+  .g-admin {
+    margin-left: auto;
+    padding: 0 var(--e2);
+    border-radius: var(--r2);
+    background: var(--info-p, var(--sunk));
+    color: var(--info-ink, var(--accent-ink));
+    font-size: 14px;
+    font-weight: 500;
+    letter-spacing: 0;
   }
   .g-titre {
     display: flex;

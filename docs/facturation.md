@@ -79,3 +79,17 @@ de rachat. Tout est réservé aux administrateurs (`/api/facturation/ttm/*`, pag
 - **Tarifs** (`tarif_rachat`) : prix à la tonne par matière et par période.
 - Corpus : l'appel modèle `TTM/07-26110119` (un scan lu par OCR) est dans le corpus de rejeu
   (`docs/corpus.md`).
+
+## Écrans (web/src)
+
+Réservés aux admins (menu et pages masqués, refus clair sur lien direct).
+
+- `/facturation/factures` : liste (`?filtre=`), facture ouverte (`?id=`), nouveau brouillon
+  (`?nouvelle=1`). Composant `lib/ui/FactureFiche.svelte` : frise (`DocFrise`), formulaire ou
+  lecture, PDF (`/api/facturation/factures/{id}/pdf`). Logique pure testée : `lib/facturation.ts`.
+- `/facturation/clients` : clients facturés (une de nos sociétés, TTM…).
+- `/reglages/facturation` : une carte par société (`routes/reglages/Facturation.svelte`).
+- Points d'accroche pour les lots suivants : `ACTIONS_FACTURE` (`lib/facturation.ts`, boutons de la
+  fiche : Envoyer, Payée…) ; `ONGLETS` (`Facturation.svelte`, un composant par onglet de la carte
+  société : envoi, appels TTM, contrats RTMP, avec `entreeDe(société, changements)` pour le PUT) ;
+  `CleEtape` (`ui/frise.ts`) pour de nouvelles étapes de frise.

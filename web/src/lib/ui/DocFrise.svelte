@@ -13,7 +13,7 @@
   }: {
     etapes: EtapeFrise[];
     onetape: (cle: CleEtape) => void;
-    onphenix: () => void;
+    onphenix?: () => void;
   } = $props();
 
   /** Pièces montrées par case ; au-delà, « +N ». */
