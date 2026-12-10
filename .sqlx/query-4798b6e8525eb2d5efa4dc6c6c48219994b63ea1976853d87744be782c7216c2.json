@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select emettrice, archivee from societe where id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "emettrice",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "societe",
+            "name": "emettrice"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "archivee",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "societe",
+            "name": "archivee"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "4798b6e8525eb2d5efa4dc6c6c48219994b63ea1976853d87744be782c7216c2"
+}

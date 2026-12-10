@@ -1,0 +1,50 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select societe_id, annee, dernier from compteur_facture order by annee desc",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "societe_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "compteur_facture",
+            "name": "societe_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "annee",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "compteur_facture",
+            "name": "annee"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "dernier",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "compteur_facture",
+            "name": "dernier"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "412e985847f3ef831e637a723ce97c916d0a889237a5a2efc3c56938172765c1"
+}

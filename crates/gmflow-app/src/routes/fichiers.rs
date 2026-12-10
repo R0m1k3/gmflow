@@ -30,7 +30,7 @@ fn type_sur(t: &str) -> String {
 /// CSP de la réponse d'aperçu : rien d'autre que le document lui-même, affichable seulement
 /// dans une page de GMFlow. Le PDF n'est pas en `sandbox` : les lecteurs PDF de Chrome et de
 /// Firefox refusent de s'ouvrir dans un document isolé.
-const CSP_PDF: &str = "default-src 'none'; object-src 'self'; img-src 'self' data:; style-src 'unsafe-inline'; frame-ancestors 'self'";
+pub(crate) const CSP_PDF: &str = "default-src 'none'; object-src 'self'; img-src 'self' data:; style-src 'unsafe-inline'; frame-ancestors 'self'";
 const CSP_IMAGE: &str = "default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; frame-ancestors 'self'; sandbox";
 /// Téléchargement : rien ne doit s'exécuter si le navigateur l'ouvrait quand même.
 pub(crate) const CSP_TELECHARGEMENT: &str = "default-src 'none'; frame-ancestors 'none'; sandbox";
@@ -45,7 +45,7 @@ pub(crate) fn disposition(nom: &str) -> String {
     disposition_avec("attachment", nom)
 }
 
-fn disposition_avec(mode: &str, nom: &str) -> String {
+pub(crate) fn disposition_avec(mode: &str, nom: &str) -> String {
     let ascii: String = nom
         .chars()
         .map(|c| {

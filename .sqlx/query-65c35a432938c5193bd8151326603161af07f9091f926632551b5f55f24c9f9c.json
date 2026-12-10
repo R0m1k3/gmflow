@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select archive from client_facture where id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "archive",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "client_facture",
+            "name": "archive"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "65c35a432938c5193bd8151326603161af07f9091f926632551b5f55f24c9f9c"
+}

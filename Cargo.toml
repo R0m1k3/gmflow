@@ -4,7 +4,7 @@ members = ["crates/gmflow-core", "crates/gmflow-app", "crates/gmflow-worker"]
 
 [workspace.package]
 edition = "2024"
-version = "0.16.3"
+version = "0.17.0"
 
 [workspace.dependencies]
 gmflow-core = { path = "crates/gmflow-core" }
@@ -28,6 +28,10 @@ lopdf = "0.42"
 pdf-extract = "0.12.1"
 quick-xml = "0.42.0"
 rust_xlsxwriter = "0.103.0"
+# Fabrication des PDF Factur-X émis (module Facturation) : Typst embarqué, sans navigateur.
+typst = "0.15.1"
+typst-pdf = "0.15.1"
+typst-layout = "0.15.1"
 rust_decimal = { version = "1.43", default-features = false, features = ["std", "serde-float"] }
 rust_decimal_macros = "1.40"
 mail-parser = "1.0.1"

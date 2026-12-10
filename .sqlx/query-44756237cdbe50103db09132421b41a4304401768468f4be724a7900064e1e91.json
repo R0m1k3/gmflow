@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into compteur_facture (societe_id, annee, dernier) values ($1, $2, 1)\n         on conflict (societe_id, annee) do update set dernier = compteur_facture.dernier + 1\n         returning dernier",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "dernier",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "compteur_facture",
+            "name": "dernier"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "44756237cdbe50103db09132421b41a4304401768468f4be724a7900064e1e91"
+}

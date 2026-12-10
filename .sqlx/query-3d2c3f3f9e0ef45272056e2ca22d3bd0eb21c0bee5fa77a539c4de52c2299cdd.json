@@ -1,0 +1,254 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select id, raison_sociale, siret, tva, forme_juridique, capital, rcs, adresse_emission, telephone,\n                courriel_facturation, site_web, iban, bic, prefixe_facture, prefixe_avoir, code_site,\n                emettrice, holding, boite_envoi_id, archivee\n         from societe order by holding desc, raison_sociale",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "societe",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "raison_sociale",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "societe",
+            "name": "raison_sociale"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "siret",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "societe",
+            "name": "siret"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "tva",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "societe",
+            "name": "tva"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "forme_juridique",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "societe",
+            "name": "forme_juridique"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "capital",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "societe",
+            "name": "capital"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "rcs",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "societe",
+            "name": "rcs"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "adresse_emission",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "societe",
+            "name": "adresse_emission"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "telephone",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "societe",
+            "name": "telephone"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "courriel_facturation",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "societe",
+            "name": "courriel_facturation"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "site_web",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "societe",
+            "name": "site_web"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "iban",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "societe",
+            "name": "iban"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "bic",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "societe",
+            "name": "bic"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "prefixe_facture",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "societe",
+            "name": "prefixe_facture"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "prefixe_avoir",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "societe",
+            "name": "prefixe_avoir"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "code_site",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "societe",
+            "name": "code_site"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "emettrice",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "societe",
+            "name": "emettrice"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "holding",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "societe",
+            "name": "holding"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "boite_envoi_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "societe",
+            "name": "boite_envoi_id"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "archivee",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "societe",
+            "name": "archivee"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "3d2c3f3f9e0ef45272056e2ca22d3bd0eb21c0bee5fa77a539c4de52c2299cdd"
+}

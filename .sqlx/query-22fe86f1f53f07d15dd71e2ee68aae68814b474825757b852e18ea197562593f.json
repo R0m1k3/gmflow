@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update compteur_facture set dernier = $3 where societe_id = $1 and annee = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int4",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "22fe86f1f53f07d15dd71e2ee68aae68814b474825757b852e18ea197562593f"
+}

@@ -86,6 +86,18 @@ async fn vocabulaire_comme_la_base() {
         ),
         ("boite_mail", "smtp_securite", valeurs::<v::SecuriteSmtp>()),
         ("boite_mail", "portail", valeurs::<v::Portail>()),
+        ("facture_emise", "type", valeurs::<v::TypeFactureEmise>()),
+        ("facture_emise", "nature", valeurs::<v::NatureFacture>()),
+        (
+            "facture_emise",
+            "statut",
+            valeurs::<v::StatutFactureEmise>(),
+        ),
+        (
+            "facture_emise",
+            "categorie",
+            valeurs::<v::CategorieOperation>(),
+        ),
         ("fournisseur_iban", "origine", valeurs::<v::OrigineIban>()),
         ("seance_claude", "etat", valeurs::<v::EtatSeance>()),
     ];

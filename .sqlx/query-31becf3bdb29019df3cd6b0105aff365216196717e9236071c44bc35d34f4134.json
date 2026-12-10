@@ -1,0 +1,340 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select f.id, f.societe_id, s.raison_sociale as societe, f.client_id, c.raison_sociale as client,\n                  f.type as \"type\", f.nature, f.statut, f.numero, f.date_facture, f.date_echeance,\n                  f.conditions, f.periode_debut, f.periode_fin, f.categorie, f.autoliquidation, f.mentions,\n                  f.total_ht, f.total_tva, f.total_ttc, f.avoir_de, o.numero as \"avoir_de_numero?\",\n                  f.pdf_sha256, f.xml_sha256, f.emise_le, u.identifiant as \"emise_par?\", f.cree_le\n           from facture_emise f\n           join societe s on s.id = f.societe_id\n           join client_facture c on c.id = f.client_id\n           left join facture_emise o on o.id = f.avoir_de\n           left join utilisateur u on u.id = f.emise_par\n           where f.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "societe_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "societe_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "societe",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "societe",
+            "name": "raison_sociale"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "client_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "client_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "client",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "client_facture",
+            "name": "raison_sociale"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "type"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "nature",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "nature"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "statut",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "statut"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "numero",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "numero"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "date_facture",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "date_facture"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "date_echeance",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "date_echeance"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "conditions",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "conditions"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "periode_debut",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "periode_debut"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "periode_fin",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "periode_fin"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "categorie",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "categorie"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "autoliquidation",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "autoliquidation"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "mentions",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "mentions"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "total_ht",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "total_ht"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "total_tva",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "total_tva"
+          }
+        }
+      },
+      {
+        "ordinal": 19,
+        "name": "total_ttc",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "total_ttc"
+          }
+        }
+      },
+      {
+        "ordinal": 20,
+        "name": "avoir_de",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "avoir_de"
+          }
+        }
+      },
+      {
+        "ordinal": 21,
+        "name": "avoir_de_numero?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "numero"
+          }
+        }
+      },
+      {
+        "ordinal": 22,
+        "name": "pdf_sha256",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "pdf_sha256"
+          }
+        }
+      },
+      {
+        "ordinal": 23,
+        "name": "xml_sha256",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "xml_sha256"
+          }
+        }
+      },
+      {
+        "ordinal": 24,
+        "name": "emise_le",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "emise_le"
+          }
+        }
+      },
+      {
+        "ordinal": 25,
+        "name": "emise_par?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "utilisateur",
+            "name": "identifiant"
+          }
+        }
+      },
+      {
+        "ordinal": 26,
+        "name": "cree_le",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "cree_le"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      false,
+      true,
+      true,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "31becf3bdb29019df3cd6b0105aff365216196717e9236071c44bc35d34f4134"
+}

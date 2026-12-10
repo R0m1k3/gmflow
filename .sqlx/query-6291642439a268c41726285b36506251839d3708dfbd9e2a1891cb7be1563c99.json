@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update facture_emise set appel_document_id = null where appel_document_id is not null",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "6291642439a268c41726285b36506251839d3708dfbd9e2a1891cb7be1563c99"
+}

@@ -6,6 +6,7 @@
  */
 export type Refus =
   | "alertes"
+  | "compteur_absent"
   | "decoupe"
   | "deja_envoye"
   | "doublon"

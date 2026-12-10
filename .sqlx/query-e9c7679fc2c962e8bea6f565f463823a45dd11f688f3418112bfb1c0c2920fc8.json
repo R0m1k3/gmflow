@@ -1,0 +1,88 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select designation, detail, quantite, unite, prix_unitaire_ht, taux_tva\n         from facture_emise_ligne where facture_id = $1 order by rang",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "designation",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "facture_emise_ligne",
+            "name": "designation"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "detail",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "facture_emise_ligne",
+            "name": "detail"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "quantite",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "facture_emise_ligne",
+            "name": "quantite"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "unite",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "facture_emise_ligne",
+            "name": "unite"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "prix_unitaire_ht",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "facture_emise_ligne",
+            "name": "prix_unitaire_ht"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "taux_tva",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "facture_emise_ligne",
+            "name": "taux_tva"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "e9c7679fc2c962e8bea6f565f463823a45dd11f688f3418112bfb1c0c2920fc8"
+}

@@ -1,0 +1,160 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select f.societe_id, f.client_id, f.type as \"type\", f.date_facture, f.date_echeance, f.conditions,\n                  f.categorie, f.autoliquidation, f.mentions, f.avoir_de,\n                  o.numero as \"avoir_de_numero?\", o.date_facture as \"avoir_de_date?\"\n           from facture_emise f left join facture_emise o on o.id = f.avoir_de\n           where f.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "societe_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "societe_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "client_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "client_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "type"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "date_facture",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "date_facture"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "date_echeance",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "date_echeance"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "conditions",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "conditions"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "categorie",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "categorie"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "autoliquidation",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "autoliquidation"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "mentions",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "mentions"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "avoir_de",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "avoir_de"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "avoir_de_numero?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "numero"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "avoir_de_date?",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "date_facture"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "4107bb3543feee96c85bf4b01a3941135012ec18bafc1dc87aa6778a28cc67e2"
+}

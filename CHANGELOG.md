@@ -2,6 +2,27 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.17.0 — 10 décembre 2026
+
+- Nouveau module **Facturation** (socle, réservé aux administrateurs) : GMFlow sait émettre des
+  factures et des avoirs au nom de ses sociétés. Le lot 1 pose les données, la numérotation, le PDF
+  Factur-X et l'API ; l'écran viendra dans la PR suivante, après le choix de Michael entre les
+  trois propositions visuelles.
+- Numérotation `FA{AA}{MM}-{NNNN}` par société : la suite de Dolibarr est reprise (dernier numéro
+  réglable par société et par année), le compteur repart à 0001 le 1er janvier, le numéro n'est
+  donné qu'à l'émission, sans trou ni doublon. Les avoirs prennent leur numéro (`AV…`) dans la même
+  suite. Sans dernier numéro réglé, une société n'émet pas.
+- Brouillon modifiable sans numéro, puis « Émettre » : numéro, PDF et XML figés (empreintes SHA-256
+  gardées). Une facture émise ne se modifie plus (l'API refuse, la base aussi) ; l'erreur se corrige
+  par un avoir lié, qui annule la facture quand il la couvre en entier. Chaque action est au journal.
+- Montants exacts : arrondi au centime ligne par ligne puis par taux de TVA, TTC = HT arrondi + TVA
+  arrondie (RTMP de novembre : 4 785,37 + 957,07 = 5 742,44, là où Dolibarr affichait 5 742,45).
+- PDF **Factur-X** (PDF/A-3 avec XML CII EN 16931 joint) fabriqué dans l'app par Typst, sans
+  navigateur ni service en plus ; mentions B2B d'office (pénalités, indemnité de 40 €, TVA, RCS,
+  SIRET, capital) et mention d'autoliquidation (art. 283-2 sexies du CGI) à 0 %. GMFlow relit ses
+  propres PDF avec son lecteur de factures reçues.
+- Migration 0040 : mettre à jour l'app et le worker ensemble.
+
 ## 0.16.3 — 9 décembre 2026
 
 - Lecture des tableurs : quand une ligne donne le prix brut et le prix net (détail Excel

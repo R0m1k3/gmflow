@@ -1,0 +1,76 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select statut, numero, societe_id, pdf_chemin, pdf_sha256 from facture_emise where id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "statut",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "statut"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "numero",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "numero"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "societe_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "societe_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "pdf_chemin",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "pdf_chemin"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "pdf_sha256",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "pdf_sha256"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "62ccd96f1eabc120451ab26c0bcf569a99728966c3604b8db79cd044b03d362e"
+}

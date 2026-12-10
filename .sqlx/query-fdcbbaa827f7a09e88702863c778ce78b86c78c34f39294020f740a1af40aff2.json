@@ -1,0 +1,76 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select raison_sociale, adresse, siret, tva, code_client from client_facture where id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "raison_sociale",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "client_facture",
+            "name": "raison_sociale"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "adresse",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "client_facture",
+            "name": "adresse"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "siret",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "client_facture",
+            "name": "siret"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "tva",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "client_facture",
+            "name": "tva"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "code_client",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "client_facture",
+            "name": "code_client"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "fdcbbaa827f7a09e88702863c778ce78b86c78c34f39294020f740a1af40aff2"
+}

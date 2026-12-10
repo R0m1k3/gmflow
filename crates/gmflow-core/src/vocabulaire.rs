@@ -58,6 +58,14 @@ vocabulaire! {
     MethodeRapprochement { Commande, NumeroBl, FactureCitee, Manuel }
     /// `boite_mail.smtp_securite` (`clair` : serveur de test seulement).
     SecuriteSmtp { Tls, Starttls, Clair }
+    /// `facture_emise.type`.
+    TypeFactureEmise { Facture, Avoir }
+    /// `facture_emise.nature`.
+    NatureFacture { Libre, Rtmp, Rachat }
+    /// `facture_emise.statut`.
+    StatutFactureEmise { Brouillon, Emise, Envoyee, Payee, Annulee }
+    /// `facture_emise.categorie` (catégorie d'opérations de la facture).
+    CategorieOperation { Service, Livraison, Mixte }
     /// `boite_mail.portail` (portail fournisseur au lieu d'un serveur IMAP).
     Portail { Easyrea }
     /// `fournisseur_iban.origine`.

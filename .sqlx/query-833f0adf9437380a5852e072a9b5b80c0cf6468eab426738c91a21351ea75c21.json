@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update client_facture set fournisseur_id = null where fournisseur_id is not null",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "833f0adf9437380a5852e072a9b5b80c0cf6468eab426738c91a21351ea75c21"
+}

@@ -1,0 +1,47 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select prefixe_facture, prefixe_avoir,\n                exists(select 1 from compteur_facture where societe_id = $1) as \"reglee!\"\n         from societe where id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "prefixe_facture",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "societe",
+            "name": "prefixe_facture"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "prefixe_avoir",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "societe",
+            "name": "prefixe_avoir"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "reglee!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "fd1da12fdbe0b741c729a2119f1fb148047f7cb6ccce76334990c617563de4aa"
+}

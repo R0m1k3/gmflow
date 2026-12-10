@@ -1,0 +1,167 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select f.id, f.societe_id, s.raison_sociale as societe, f.client_id, c.raison_sociale as client,\n                  f.type as \"type\", f.nature, f.statut, f.numero, f.date_facture, f.total_ht, f.total_ttc\n           from facture_emise f\n           join societe s on s.id = f.societe_id\n           join client_facture c on c.id = f.client_id\n           where ($1::bigint is null or f.societe_id = $1)\n             and ($2::bigint is null or f.client_id = $2)\n             and ($3::text is null or f.statut = $3)\n             and ($4::text is null or f.nature = $4)\n             and ($5::text is null or f.type = $5)\n             and ($6::date is null or (f.date_facture >= $6 and f.date_facture < $7))\n           order by f.date_facture desc, f.id desc\n           limit $8",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "societe_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "societe_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "societe",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "societe",
+            "name": "raison_sociale"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "client_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "client_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "client",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "client_facture",
+            "name": "raison_sociale"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "type"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "nature",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "nature"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "statut",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "statut"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "numero",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "numero"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "date_facture",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "date_facture"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "total_ht",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "total_ht"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "total_ttc",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "total_ttc"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Date",
+        "Date",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "364631520c6850779e9540466a516f13096914c3b5839e0ae6a7e168ae7d3fb7"
+}

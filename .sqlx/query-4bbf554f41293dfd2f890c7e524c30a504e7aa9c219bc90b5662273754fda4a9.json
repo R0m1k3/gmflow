@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select coalesce(sum(total_ttc), 0) as \"somme!\" from facture_emise\n           where avoir_de = $1 and id <> $2 and statut <> 'brouillon'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "somme!",
+        "type_info": "Numeric",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "4bbf554f41293dfd2f890c7e524c30a504e7aa9c219bc90b5662273754fda4a9"
+}

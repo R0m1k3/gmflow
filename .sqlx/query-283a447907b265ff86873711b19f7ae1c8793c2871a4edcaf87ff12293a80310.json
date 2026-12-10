@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "delete from facture_emise_ligne where facture_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "283a447907b265ff86873711b19f7ae1c8793c2871a4edcaf87ff12293a80310"
+}

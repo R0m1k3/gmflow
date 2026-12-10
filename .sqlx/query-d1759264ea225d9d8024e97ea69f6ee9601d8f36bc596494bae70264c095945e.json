@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select statut from facture_emise where id = $1 for update",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "statut",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "statut"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "d1759264ea225d9d8024e97ea69f6ee9601d8f36bc596494bae70264c095945e"
+}
