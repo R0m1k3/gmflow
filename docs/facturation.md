@@ -65,3 +65,27 @@ Réservés aux admins (menu et pages masqués, refus clair sur lien direct).
   fiche : Envoyer, Payée…) ; `ONGLETS` (`Facturation.svelte`, un composant par onglet de la carte
   société : envoi, appels TTM, contrats RTMP, avec `entreeDe(société, changements)` pour le PUT) ;
   `CleEtape` (`ui/frise.ts`) pour de nouvelles étapes de frise.
+
+## RTMP mensuelle (0.20.0, lot 4)
+
+Migration 0043 : `contrat_facture` (émettrice, client, `taux` 1,2 %, `taux_tva`, `code_site` Phénix,
+`base` `ca_ttc` net des retours ou `ca_ttc_brut`, `echeance_jours`, désignation, référence, `actif`),
+`facture_rtmp` (CA retenu, source `apiflow` ou `saisi`, ce qu'Apiflow donnait) et un index unique
+« une facture par contrat et par mois, hors annulée ». Code : `gmflow_core::facturation::rtmp`,
+routes `/api/facturation/rtmp/...` (`routes/facturation_rtmp.rs`, dans le routeur admin du module).
+
+- **CA** : `GET {Apiflow}/api/performance/ca?groupBy=mois&site=…&dateDebut=…&dateFin=…`, lu par l'app à la
+  demande de l'administrateur (adresse et clé de Réglages > Serveur du magasin, pas de redirection). Le
+  site est celui du contrat, à défaut `societe.code_site` de la société cliente. Une réponse sans ligne
+  pour ce site et ce mois est une erreur, jamais un zéro ; la saisie à la main reste possible.
+- **Calcul** : HT = CA × taux arrondi au centime, TVA arrondie, TTC = HT + TVA (398 781 → 4 785,37 /
+  957,07 / 5 742,44). Une ligne : désignation du contrat, puis protocole, période, CA, calcul.
+- **Préparer le mois** (`GET /rtmp/mois`, `POST /rtmp/preparer`) : un brouillon par contrat actif, en
+  une transaction (tout ou rien) ; le mois doit être terminé ; la date du brouillon est celle du jour.
+- **Rappel** : le worker (tâche `Alertes`, toutes les 5 min) envoie un courriel le mois suivant tant
+  qu'un contrat actif n'a pas sa facture RTMP (brouillon compris), une fois par mois (`parametre`
+  `rtmp_rappel`) ; `GET /rtmp/rappel` donne le même état à la page.
+- **Interface** : `/facturation/preparer` (`RtmpMois.svelte`), `/facturation/contrats` et la carte par
+  société `RtmpContrats.svelte` (à intégrer dans Réglages > Facturation).
+- Tests : `gmflow-core/tests/facturation_rtmp.rs` (Apiflow simulé, préparation simultanée,
+  rappel), `gmflow-app/tests/facturation_rtmp.rs` (refus non-admin sur chaque route, parcours).

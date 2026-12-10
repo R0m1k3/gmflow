@@ -63,6 +63,7 @@ pub fn routeur(etat: Etat) -> Router<Etat> {
         .route("/factures/{id}/emettre", post(emettre))
         .route("/factures/{id}/avoir", post(creer_avoir))
         .route("/factures/{id}/pdf", get(pdf))
+        .nest("/rtmp", super::facturation_rtmp::routeur())
         .route_layer(middleware::from_fn_with_state(etat, garde_admin))
 }
 

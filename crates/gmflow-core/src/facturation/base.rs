@@ -285,7 +285,7 @@ fn nettoyer(s: Option<String>) -> Option<String> {
 }
 
 /// Entrée contrôlée et arrondie à la précision des colonnes.
-fn valider(mut e: EntreeFacture) -> Result<EntreeFacture, ErreurFacturation> {
+pub(super) fn valider(mut e: EntreeFacture) -> Result<EntreeFacture, ErreurFacturation> {
     let d = |m: &str| ErreurFacturation::Donnees(m.to_string());
     e.nature = Some(nettoyer(e.nature).unwrap_or_else(|| "libre".into()));
     e.categorie = Some(nettoyer(e.categorie).unwrap_or_else(|| "service".into()));
@@ -394,7 +394,7 @@ pub async fn journaliser(
     Ok(())
 }
 
-async fn ecrire_lignes(
+pub(super) async fn ecrire_lignes(
     tx: &mut Transaction<'_, Postgres>,
     facture_id: i64,
     lignes: &[EntreeLigne],
@@ -444,7 +444,7 @@ async fn ecrire_lignes(
     Ok(())
 }
 
-async fn controler_parties(
+pub(super) async fn controler_parties(
     tx: &mut Transaction<'_, Postgres>,
     e: &EntreeFacture,
 ) -> Result<(), ErreurFacturation> {
