@@ -10,7 +10,7 @@ import { additionRapprochement, type Addition } from './addition.ts';
 
 /** Pastille d'une case : vert, ambre ou creux. */
 export type EtatEtape = 'ok' | 'alerte' | 'creux';
-export type CleEtape = 'bl' | 'logiflow' | 'facture' | 'avoir' | 'envoi';
+export type CleEtape = 'bl' | 'logiflow' | 'facture' | 'avoir' | 'envoi' | 'brouillon' | 'emise' | 'envoyee' | 'payee';
 export type TonEtiquette = 'neutre' | 'ok' | 'alerte';
 
 export interface PieceFrise {

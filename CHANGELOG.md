@@ -6,8 +6,13 @@ Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.
 
 - Nouveau module **Facturation** (socle, réservé aux administrateurs) : GMFlow sait émettre des
   factures et des avoirs au nom de ses sociétés. Le lot 1 pose les données, la numérotation, le PDF
-  Factur-X et l'API ; l'écran viendra dans la PR suivante, après le choix de Michael entre les
-  trois propositions visuelles.
+  Factur-X, l'API et les écrans.
+- Écrans (menu de gauche : groupe « Facturation » marqué Admin, caché aux autres comptes) :
+  **Factures émises** (liste par mois et statut, puis la facture ouverte : frise Brouillon → Émise
+  → Envoyée → Payée, formulaire tant que c'est un brouillon, PDF à droite ; Émettre avec
+  confirmation et numéro annoncé, Créer un avoir, Supprimer un brouillon), **Clients**, et
+  **Réglages > Facturation** (une carte par société : coordonnées légales, IBAN, préfixes, dernier
+  numéro de l'année et prochain numéro).
 - Numérotation `FA{AA}{MM}-{NNNN}` par société : la suite de Dolibarr est reprise (dernier numéro
   réglable par société et par année), le compteur repart à 0001 le 1er janvier, le numéro n'est
   donné qu'à l'émission, sans trou ni doublon. Les avoirs prennent leur numéro (`AV…`) dans la même

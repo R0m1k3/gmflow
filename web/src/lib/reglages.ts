@@ -5,6 +5,7 @@
 
 export type CleSection =
   | 'societes'
+  | 'facturation'
   | 'utilisateurs'
   | 'boites'
   | 'claude'
@@ -23,7 +24,7 @@ export interface GroupeReglages {
 
 /** Ordre du menu. Toutes ces sections sont réservées aux administrateurs. */
 export const GROUPES: GroupeReglages[] = [
-  { titre: 'Magasins et accès', sections: ['societes', 'utilisateurs'] },
+  { titre: 'Magasins et accès', sections: ['societes', 'facturation', 'utilisateurs'] },
   { titre: 'Connexions', sections: ['boites', 'claude', 'envoi', 'serveur-api', 'logiflow'] },
   { titre: 'Maintenance', sections: ['traitements', 'avance', 'journal', 'zone-dangereuse'] }
 ];

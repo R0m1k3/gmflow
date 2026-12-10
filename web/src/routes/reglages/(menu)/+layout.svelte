@@ -29,6 +29,7 @@
 
   const ENTREES: Record<CleSection, { titre: string; icone: NomIcone }> = {
     societes: { titre: RUBRIQUES.societes, icone: 'batiment' },
+    facturation: { titre: RUBRIQUES.facturation, icone: 'fichier' },
     utilisateurs: { titre: RUBRIQUES.utilisateurs, icone: 'utilisateurs' },
     boites: { titre: RUBRIQUES.boites, icone: 'boite' },
     claude: { titre: RUBRIQUES.claude, icone: 'prise' },
