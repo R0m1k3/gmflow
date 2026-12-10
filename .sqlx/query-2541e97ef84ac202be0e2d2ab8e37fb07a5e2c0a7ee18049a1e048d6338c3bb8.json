@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into appel_ttm_ligne (appel_id, rang, date_ligne, matiere, quantite, unite, prix_tonne, montant_ht)\n             values ($1, $2, $3, $4, $5, $6, $7, $8)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int4",
+        "Date",
+        "Text",
+        "Numeric",
+        "Text",
+        "Numeric",
+        "Numeric"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2541e97ef84ac202be0e2d2ab8e37fb07a5e2c0a7ee18049a1e048d6338c3bb8"
+}

@@ -2,6 +2,23 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.19.0 — 10 décembre 2026
+
+- Facturation, lot 3 : **rachat carton et plastique à TTM Environnement** (réservé aux
+  administrateurs). Les « appels de facture » de TTM reçus par mail sont reconnus à leur titre,
+  lus à part (n° de pièce, date, compte, matières, tonnes, prix à la tonne, montant) et rangés dans
+  Facturation > Appels TTM ; ils ne sont ni des factures reçues ni des BL, et ne partent jamais vers
+  Dext ou Yooz. Le même n° reçu deux fois ne fait qu'un appel.
+- Contrôles : tonnes × prix = montant, somme des lignes = total, société reconnue par son n° de TVA,
+  écart avec le tarif connu (tarifs réglables par matière). Un point bloquant empêche de facturer.
+- Rattrapage depuis janvier : dépôt de plusieurs PDF d'un coup (suivi de la lecture) ou saisie à la
+  main ; case « déjà facturé hors GMFlow » avec le n° de la facture émise ailleurs.
+- « Créer la facture » : brouillon au nom de la société, client TTM, TVA 0 % en autoliquidation,
+  échéance à 45 jours fin de mois, virement. L'appel est la page 2 du PDF (le PDF/A-3 Factur-X reste
+  valide, l'appel d'origine est aussi joint au fichier). Un avoir qui annule la facture rouvre l'appel.
+- Solde mensuel par société : collecte facturée par TTM moins rachat facturé à TTM.
+- Migration 0042 : mettre à jour l'app et le worker ensemble.
+
 ## 0.17.0 — 10 décembre 2026
 
 - Nouveau module **Facturation** (socle, réservé aux administrateurs) : GMFlow sait émettre des

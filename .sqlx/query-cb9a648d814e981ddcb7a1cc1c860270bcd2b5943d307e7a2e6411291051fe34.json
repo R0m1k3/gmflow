@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select id, document_id, pdf_chemin from appel_ttm\n         where numero_cle = upper(regexp_replace($1, '[^A-Za-z0-9]', '', 'g'))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "appel_ttm",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "document_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "appel_ttm",
+            "name": "document_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "pdf_chemin",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "appel_ttm",
+            "name": "pdf_chemin"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "cb9a648d814e981ddcb7a1cc1c860270bcd2b5943d307e7a2e6411291051fe34"
+}

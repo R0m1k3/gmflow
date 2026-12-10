@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select distinct upper(regexp_replace(t, '[^A-Za-z0-9]', '', 'g')) as \"t!\" from (\n               select emetteur->>'tva' as t from appel_ttm\n               union all select tva from client_facture where raison_sociale ilike 'TTM%') x\n           where t is not null and btrim(t) <> ''",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "t!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "35b6463a1068f75073c204ffe05439c1860b2a583c425cfeabe9e40f312df6c3"
+}

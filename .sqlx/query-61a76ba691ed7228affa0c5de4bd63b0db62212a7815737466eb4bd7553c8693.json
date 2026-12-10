@@ -1,0 +1,36 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into mail (message_id, empreinte_contenu, expediteur, destinataires, objet, date_mail,\n                           corps_texte, chemin_eml, sha256, taille, categorie, categorie_par, tri_etat, trie_le)\n         values ($1, $2, $3, $4, $5, now(), $6, $7, $8, $9, 'document_seul', 'regle', 'trie', now())\n         on conflict (message_id, empreinte_contenu) do nothing returning id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "mail",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Bytea",
+        "Text",
+        "TextArray",
+        "Text",
+        "Text",
+        "Text",
+        "Bytea",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "61a76ba691ed7228affa0c5de4bd63b0db62212a7815737466eb4bd7553c8693"
+}

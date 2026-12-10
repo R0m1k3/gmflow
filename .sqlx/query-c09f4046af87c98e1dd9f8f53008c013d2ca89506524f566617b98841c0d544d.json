@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update appel_ttm set statut = $2, facture_externe = $3, modifie_le = now() where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c09f4046af87c98e1dd9f8f53008c013d2ca89506524f566617b98841c0d544d"
+}

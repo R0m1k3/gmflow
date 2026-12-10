@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update appel_ttm set pdf_chemin = $2, pdf_sha256 = $3 where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a7471f5d1a0d504d93d4c144a06aa4df2faf0b43c375b2ba363d1b0e3ea37e1d"
+}

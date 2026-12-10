@@ -1,0 +1,22 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update appel_ttm set numero = $2, societe_id = $3, date_appel = $4, compte = $5,\n             periode_debut = $6, periode_fin = $7, conditions = $8, note = $9, modifie_le = now()\n         where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Int8",
+        "Date",
+        "Text",
+        "Date",
+        "Date",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "383a29decc25e58d8ab33e79db9f621431b1fe5900dd9323864052bd25a948b1"
+}

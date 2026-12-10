@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select d.id from document d join mail m on m.id = d.mail_id\n         where m.message_id = $1 order by d.id limit 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "document",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "a1f3e21964beecc80846082001d77aaeccd5dc60a3cbc4f90f4ea3cede379434"
+}

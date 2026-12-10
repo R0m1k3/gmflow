@@ -1,0 +1,124 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select compte, periode_debut, periode_fin, conditions, total_ttc, emetteur, document_id, note, cree_le\n         from appel_ttm where id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "compte",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "appel_ttm",
+            "name": "compte"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "periode_debut",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "appel_ttm",
+            "name": "periode_debut"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "periode_fin",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "appel_ttm",
+            "name": "periode_fin"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "conditions",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "appel_ttm",
+            "name": "conditions"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "total_ttc",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "appel_ttm",
+            "name": "total_ttc"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "emetteur",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "appel_ttm",
+            "name": "emetteur"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "document_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "appel_ttm",
+            "name": "document_id"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "note",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "appel_ttm",
+            "name": "note"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "cree_le",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "appel_ttm",
+            "name": "cree_le"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "aef1a1db913c173a036f7f799840548d73be87615b18dc0d3de59f9f25ee5cbb"
+}
