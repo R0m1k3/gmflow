@@ -156,13 +156,17 @@ async fn appel_lu_range_et_jamais_traite_comme_une_facture() {
             .fetch_all(b.pool())
             .await
             .unwrap();
-    assert!(
-        messages[0].as_deref().unwrap().contains("rangé"),
-        "{messages:?}"
-    );
-    assert!(
-        messages[1].as_deref().unwrap().contains("déjà enregistré"),
-        "{messages:?}"
-    );
+    // Les deux lectures vont en parallèle : l'ordre dépend de la course, pas le résultat.
+    let a_range = messages
+        .iter()
+        .flatten()
+        .filter(|m| m.contains("rangé dans"))
+        .count();
+    let deja = messages
+        .iter()
+        .flatten()
+        .filter(|m| m.contains("déjà enregistré"))
+        .count();
+    assert_eq!((a_range, deja), (1, 1), "{messages:?}");
     let _: Value = json!(null);
 }
