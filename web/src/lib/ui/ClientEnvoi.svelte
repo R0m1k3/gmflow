@@ -1,36 +1,22 @@
 <script lang="ts">
-  // Section « Envoi » de la fiche d'un client facturé : destinataires, copie, objet et texte du
-  // mail (avec les variables {numero}, {mois}, {montant}…), et « Envoyer un essai » vers l'adresse
-  // d'un administrateur. À poser dans la fiche client :
-  //   <ClientEnvoi {client} onchange={recharger} />
-  // Enregistre par PUT /api/facturation/clients/{id} (tous les champs du client sont renvoyés).
+  // Boîte d'envoi de chaque société émettrice et « Envoyer un essai » d'un client facturé : le modèle
+  // enregistré du client part vers l'adresse d'un administrateur, jamais vers le client. Les
+  // destinataires, la copie et le modèle se règlent dans le formulaire du client (page Clients).
+  //   <ClientEnvoi {client} />
   import { api, message } from '#lib/api.ts';
-  import { adresses, enAdresses, VARIABLES } from '#lib/facturationEnvoi.ts';
-  import type { BoiteDEnvoiFacture, ClientFacture, EntreeClientFacture, SocieteEmettrice } from '#lib/types.ts';
+    import type { BoiteDEnvoiFacture, ClientFacture, SocieteEmettrice } from '#lib/types.ts';
   import Bandeau from './Bandeau.svelte';
   import Champ from './Champ.svelte';
   import Chargement from './Chargement.svelte';
 
-  let { client, onchange }: { client: ClientFacture; onchange?: () => void | Promise<void> } = $props();
+  let { client }: { client: ClientFacture } = $props();
 
-  let f = $state({ courriels: '', copie: '', objet: '', corps: '' });
   let erreur = $state('');
-  let erreurs = $state<Record<string, string>>({});
   let info = $state('');
-  let enCours = $state(false);
   let societes = $state<SocieteEmettrice[] | null>(null);
   let boites = $state<BoiteDEnvoiFacture[]>([]);
   let essaiSociete = $state('');
   let essaiA = $state('');
-
-  $effect(() => {
-    f = {
-      courriels: enAdresses(client.courriels),
-      copie: enAdresses(client.copie),
-      objet: client.modele_objet ?? '',
-      corps: client.modele_corps ?? ''
-    };
-  });
 
   $effect(() => {
     Promise.all([
@@ -53,39 +39,6 @@
     return boites.find((b) => b.societe_id === s.id && b.active && b.smtp_ok);
   }
 
-  async function enregistrer(e: SubmitEvent) {
-    e.preventDefault();
-    erreur = '';
-    erreurs = {};
-    info = '';
-    enCours = true;
-    const corps: EntreeClientFacture = {
-      raison_sociale: client.raison_sociale,
-      adresse: client.adresse,
-      siret: client.siret,
-      tva: client.tva,
-      code_client: client.code_client,
-      courriels: adresses(f.courriels),
-      copie: adresses(f.copie),
-      modele_objet: f.objet.trim() || null,
-      modele_corps: f.corps.trim() || null,
-      societe_id: client.societe_id,
-      fournisseur_id: client.fournisseur_id,
-      archive: client.archive
-    };
-    try {
-      await api.put(`/api/facturation/clients/${client.id}`, corps);
-      info = 'Réglages d’envoi enregistrés';
-      await onchange?.();
-    } catch (err) {
-      const champ = (err as { champ?: string }).champ;
-      if (champ) erreurs = { [champ]: message(err) };
-      else erreur = message(err);
-    } finally {
-      enCours = false;
-    }
-  }
-
   async function essayer() {
     erreur = '';
     info = '';
@@ -98,41 +51,11 @@
   }
 </script>
 
-<section class="sujet" id="envoi">
-  <div class="sujet-h"><h2>Envoi</h2></div>
-  <p class="lead">
-    Les factures partent au clic, depuis la boîte mail de la société qui les émet, avec le PDF Factur-X joint.
-  </p>
+<section class="sujet client-envoi" id="envoi">
+  <div class="sujet-h"><h2>Envoi des factures</h2></div>
+  <p class="lead">Les factures partent au clic, depuis la boîte mail de la société qui les émet, avec le PDF Factur-X joint.</p>
   {#if erreur}<Bandeau ton="erreur">{erreur}</Bandeau>{/if}
   {#if info}<Bandeau ton="ok" role="status">{info}</Bandeau>{/if}
-
-  <form class="formulaire client-envoi" onsubmit={enregistrer}>
-    <div class="plein">
-      <Champ libelle="Destinataires" type="textarea" bind:valeur={f.courriels} erreur={erreurs.courriels} aide="Une adresse par ligne" />
-    </div>
-    <div class="plein">
-      <Champ libelle="Copie" type="textarea" bind:valeur={f.copie} erreur={erreurs.copie} aide="Par exemple la compta de l’émetteur" />
-    </div>
-    <div class="plein">
-      <Champ
-        libelle="Objet"
-        bind:valeur={f.objet}
-        erreur={erreurs.modele_objet}
-        placeholder="Facture {'{numero}'} - {'{societe}'}"
-        aide="Vide : le modèle par défaut"
-      />
-    </div>
-    <div class="plein">
-      <Champ libelle="Texte du message" type="textarea" bind:valeur={f.corps} erreur={erreurs.modele_corps} aide="Vide : le modèle par défaut" />
-    </div>
-    <div class="plein variables">
-      <span class="petit t2">Variables :</span>
-      {#each VARIABLES as v (v.nom)}<code title={v.sens}>{'{' + v.nom + '}'}</code>{/each}
-    </div>
-    <div class="plein">
-      <button type="submit" class="btn principal" class:en-cours={enCours} disabled={enCours}>Enregistrer</button>
-    </div>
-  </form>
 
   <h3 class="sous-titre">Boîte d’envoi et essai</h3>
   {#if !societes}
@@ -173,18 +96,6 @@
 </section>
 
 <style>
-  .variables {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--e2);
-  }
-  .variables code {
-    padding: 2px 6px;
-    border-radius: var(--r1);
-    background: var(--sunk);
-    font-size: 14px;
-  }
   .client-essai {
     margin-top: var(--e4);
   }

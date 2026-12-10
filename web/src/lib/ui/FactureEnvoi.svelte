@@ -1,7 +1,9 @@
 <script lang="ts">
-  // Zone d'actions d'une facture émise : Envoyer, Marquer payée, et le journal de ses envois
-  // (relance d'un envoi en échec). À poser dans la zone d'actions de la page facture :
-  //   <FactureEnvoi factureId={f.id} statut={f.statut} onchange={recharger} />
+  // Envoi d'une facture émise : dialogues Envoyer et Marquer payée, journal de ses envois (relance
+  // d'un envoi en échec). Dans la fiche, les boutons sont ceux de la barre d'actions
+  // (ACTIONS_FACTURE) qui appellent `ouvrirEnvoi()` et `ouvrirPaiement()` ; `boutons` affiche les
+  // siens pour un usage hors de la fiche :
+  //   <FactureEnvoi bind:this={envoi} factureId={f.id} statut={f.statut} onchange={recharger} />
   // Rien ne part sans la confirmation de ce dialogue ; jamais automatiquement. Un brouillon, une
   // facture annulée : rien n'est affiché. API : /api/facturation/factures/{id}/envoi, /paiement.
   import { api, message, sonder } from '#lib/api.ts';
@@ -17,8 +19,9 @@
   let {
     factureId,
     statut,
-    onchange
-  }: { factureId: number; statut: string; onchange?: () => void | Promise<void> } = $props();
+    onchange,
+    boutons = false
+  }: { factureId: number; statut: string; onchange?: () => void | Promise<void>; boutons?: boolean } = $props();
 
   let a = $state<ApercuEnvoiFacture | null>(null);
   let erreur = $state('');
@@ -67,7 +70,7 @@
 
   let dejaParti = $derived((canal: string) => a?.envois.some((e) => e.canal === canal && e.etat !== 'erreur') ?? false);
 
-  function ouvrirEnvoi() {
+  export function ouvrirEnvoi() {
     if (!a) return;
     erreurEnvoi = '';
     essaiInfo = '';
@@ -152,7 +155,7 @@
   let datePaiement = $state(aujourdhui());
   let montantPaye = $state('');
   let erreurPaiement = $state('');
-  function ouvrirPaiement() {
+  export function ouvrirPaiement() {
     datePaiement = aujourdhui();
     montantPaye = a ? String(a.total_ttc).replace('.', ',') : '';
     erreurPaiement = '';
@@ -191,6 +194,7 @@
 {#if erreur}<Bandeau ton="erreur">{erreur}</Bandeau>{/if}
 
 {#if a && envoyable(statut)}
+  {#if boutons}
   <div class="envoi-actions pas-imprime">
     {#if statut === 'emise'}
       <button type="button" class="btn principal" onclick={ouvrirEnvoi}>Envoyer</button>
@@ -201,6 +205,7 @@
       <button type="button" class="btn" onclick={ouvrirPaiement}>Marquer payée</button>
     {/if}
   </div>
+  {/if}
 
   {#if statut === 'payee' && a.payee_le}
     <p class="envoi-paye">

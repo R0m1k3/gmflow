@@ -85,6 +85,23 @@ automatique. Routes sous `/api/facturation` (administrateurs seulement, comme le
   des alertes), jamais renvoyé seul ; seule une relance confirmée le renvoie.
 - **Statut** : le mail au client (pas le dépôt, pas l'essai) passe la facture de `emise` à
   `envoyee`. `payee` se pose à la main (`payee_le`, `montant_paye`), annulable ; un avoir ne se paie pas.
-- Écrans : `FactureEnvoi.svelte` (zone d'actions d'une facture : Envoyer, Marquer payée, journal),
-  `ClientEnvoi.svelte` (section Envoi de la fiche client), page `/facturation/envois` (journal, échecs,
-  envoi groupé).
+- Écrans : `FactureEnvoi.svelte` (dialogues Envoyer et Marquer payée, journal des envois, relance),
+  branché sur `ACTIONS_FACTURE` (`lib/facturation.ts`, `actionsEnvoi` : Envoyer… principal d'une
+  facture émise, Marquer payée…, Renvoyer…) et monté dans `FactureFiche.svelte` ; `ClientEnvoi.svelte`
+  (boîte de chaque société et « Envoyer un essai ») sous le formulaire d'un client, dont les champs
+  objet et texte du mail portent le modèle ; page `/facturation/envois` (journal, échecs, envoi
+  groupé ; pas encore dans le menu).
+
+## Écrans (web/src)
+
+Réservés aux admins (menu et pages masqués, refus clair sur lien direct).
+
+- `/facturation/factures` : liste (`?filtre=`), facture ouverte (`?id=`), nouveau brouillon
+  (`?nouvelle=1`). Composant `lib/ui/FactureFiche.svelte` : frise (`DocFrise`), formulaire ou
+  lecture, PDF (`/api/facturation/factures/{id}/pdf`). Logique pure testée : `lib/facturation.ts`.
+- `/facturation/clients` : clients facturés (une de nos sociétés, TTM…).
+- `/reglages/facturation` : une carte par société (`routes/reglages/Facturation.svelte`).
+- Points d'accroche pour les lots suivants : `ACTIONS_FACTURE` (`lib/facturation.ts`, boutons de la
+  fiche : Envoyer, Payée…) ; `ONGLETS` (`Facturation.svelte`, un composant par onglet de la carte
+  société : envoi, appels TTM, contrats RTMP, avec `entreeDe(société, changements)` pour le PUT) ;
+  `CleEtape` (`ui/frise.ts`) pour de nouvelles étapes de frise.
