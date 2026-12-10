@@ -85,7 +85,8 @@ routes `/api/facturation/rtmp/...` (`routes/facturation_rtmp.rs`, dans le routeu
 - **Rappel** : le worker (tâche `Alertes`, toutes les 5 min) envoie un courriel le mois suivant tant
   qu'un contrat actif n'a pas sa facture RTMP (brouillon compris), une fois par mois (`parametre`
   `rtmp_rappel`) ; `GET /rtmp/rappel` donne le même état à la page.
-- **Interface** : `/facturation/preparer` (`RtmpMois.svelte`), `/facturation/contrats` et la carte par
-  société `RtmpContrats.svelte` (à intégrer dans Réglages > Facturation).
+- **Interface** : `/facturation/preparer` (`RtmpMois.svelte`, lien « Préparer le mois » du groupe
+  Facturation) ; contrats dans l'onglet « Contrats RTMP » de chaque société (Réglages > Facturation,
+  `reglages/facturation/ContratsRtmp.svelte`).
 - Tests : `gmflow-core/tests/facturation_rtmp.rs` (Apiflow simulé, préparation simultanée,
   rappel), `gmflow-app/tests/facturation_rtmp.rs` (refus non-admin sur chaque route, parcours).

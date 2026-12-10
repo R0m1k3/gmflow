@@ -12,7 +12,7 @@
   import Vide from '#lib/ui/Vide.svelte';
   import { decaler, lireCa, texteCa } from './rtmpOutils.ts';
 
-  let { urlFacture = (id: number) => `/facturation/${id}` }: { urlFacture?: (id: number) => string } = $props();
+  let { urlFacture = (id: number) => `/facturation/factures?id=${id}` }: { urlFacture?: (id: number) => string } = $props();
 
   let vue = $state<MoisRtmp | null>(null);
   let rappel = $state<RappelRtmp | null>(null);
@@ -143,7 +143,7 @@
     {#if !erreur}<Chargement />{/if}
   {:else if vue.lignes.length === 0}
     <Vide titre="Aucun contrat RTMP actif" texte="Ajoutez un contrat par société cliente pour préparer le mois.">
-      <a class="btn" href="/facturation/contrats">Contrats RTMP</a>
+      <a class="btn" href="/reglages/facturation">Contrats RTMP</a>
     </Vide>
   {:else}
     <div class="liste">
@@ -205,7 +205,7 @@
       <button type="button" class="btn principal" class:en-cours={enCours} disabled={!valide || enCours} onclick={creer}>
         {aFaire.length > 1 ? `Créer les ${aFaire.length} brouillons` : 'Créer le brouillon'}
       </button>
-      <a class="lien-a" href="/facturation/contrats">Contrats RTMP</a>
+      <a class="lien-a" href="/reglages/facturation">Contrats RTMP</a>
       {#if aFaire.length === 0}<span class="note">Tout est déjà facturé pour ce mois.</span>{/if}
     </div>
   {/if}

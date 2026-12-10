@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Contrats RTMP, une carte par société émettrice (Réglages > Facturation) : client facturé, taux
+  // Onglet « Contrats RTMP » d'une société émettrice (Réglages > Facturation) : client facturé, taux
   // (1,2 % du CA TTC du mois), TVA, site Phénix du CA, échéance. Un contrat désactivé n'est plus
   // proposé dans « Préparer le mois ».
   import { api, message } from '#lib/api.ts';
@@ -8,10 +8,10 @@
   import Champ from '#lib/ui/Champ.svelte';
   import Chargement from '#lib/ui/Chargement.svelte';
   import Etiquette from '#lib/ui/Etiquette.svelte';
-  import Vide from '#lib/ui/Vide.svelte';
+
+  let { societe, onchange }: { societe: SocieteEmettrice; onchange: () => Promise<void> } = $props();
 
   let contrats = $state<ContratRtmp[] | null>(null);
-  let societes = $state<SocieteEmettrice[]>([]);
   let clients = $state<ClientFacture[]>([]);
   let erreur = $state('');
   let erreurForm = $state('');
@@ -34,11 +34,12 @@
 
   async function charger() {
     try {
-      [contrats, societes, clients] = await Promise.all([
+      const [tous, c] = await Promise.all([
         api.get<ContratRtmp[]>('/api/facturation/rtmp/contrats'),
-        api.get<SocieteEmettrice[]>('/api/facturation/societes'),
         api.get<ClientFacture[]>('/api/facturation/clients')
       ]);
+      contrats = tous.filter((x) => x.societe_id === societe.id);
+      clients = c;
     } catch (e) {
       erreur = message(e);
     }
@@ -47,19 +48,12 @@
     charger();
   });
 
-  let emettrices = $derived(societes.filter((s) => s.emettrice && !s.archivee));
   let clientsActifs = $derived(clients.filter((c) => !c.archive));
-  // Les sociétés « holding » et celles qui ont un contrat ; à défaut, toutes les émettrices.
-  let parSociete = $derived.by(() => {
-    const l = emettrices.map((s) => ({ societe: s, contrats: (contrats ?? []).filter((c) => c.societe_id === s.id) }));
-    const utiles = l.filter((x) => x.societe.holding || x.contrats.length > 0);
-    return utiles.length > 0 ? utiles : l;
-  });
 
   const virgule = (n: number) => String(n).replace('.', ',');
   const nombre = (t: string) => Number(t.trim().replace(',', '.'));
 
-  function ouvrir(c?: ContratRtmp, societeId?: number) {
+  function ouvrir(c?: ContratRtmp) {
     erreurForm = '';
     form = c
       ? {
@@ -77,7 +71,7 @@
         }
       : {
           id: null,
-          societe_id: String(societeId ?? ''),
+          societe_id: String(societe.id),
           client_id: '',
           taux: '1,2',
           taux_tva: '20',
@@ -116,6 +110,7 @@
       else await api.put(`/api/facturation/rtmp/contrats/${form.id}`, corps);
       form = null;
       await charger();
+      await onchange();
     } catch (err) {
       erreurForm = message(err);
     } finally {
@@ -142,51 +137,41 @@
   }
 </script>
 
-<section class="sujet" id="contrats-rtmp">
-  <div class="sujet-h"><h2>Contrats RTMP</h2></div>
-  <p class="lead">
-    Chaque mois, la société émettrice facture son client d’un pourcentage du CA TTC du mois (protocole du 9 février 2024 :
-    1,2 %, TVA 20 %). Le CA est lu dans Apiflow avec le site Phénix du client.
+<div class="cr">
+  <p class="t2">
+    Chaque mois, {societe.raison_sociale} facture son client d’un pourcentage du CA TTC du mois (protocole du 9 février 2024 :
+    1,2 %, TVA 20 %). Le CA est lu dans Apiflow avec le site Phénix du client ; la préparation du mois est dans
+    <a href="/facturation/preparer">Facturation &gt; Préparer le mois</a>.
   </p>
   {#if erreur}<Bandeau ton="erreur">{erreur}</Bandeau>{/if}
 
   {#if !contrats}
     {#if !erreur}<Chargement compact />{/if}
-  {:else if emettrices.length === 0}
-    <Vide compact titre="Aucune société émettrice" texte="Cochez « société émettrice » sur MS CONSULTANTS dans Réglages > Facturation." />
   {:else}
-    {#each parSociete as { societe, contrats: liste } (societe.id)}
-      <div class="carte-r">
-        <div class="rang tete">
+    <div class="carte-r">
+      {#each contrats as c (c.id)}
+        <div class="rang" class:inactif={!c.actif}>
           <div class="g">
-            <span class="t">{societe.raison_sociale}</span>
-            {#if societe.holding}<span class="s">société holding</span>{/if}
+            <span class="t">{c.client}</span>
+            <span class="s">
+              <span class="num">{virgule(c.taux)} %</span> du CA TTC, TVA <span class="num">{virgule(c.taux_tva)} %</span>, site
+              <span class="num">{c.site_effectif ?? 'à régler'}</span>{c.code_site ? '' : c.site_effectif ? ' (celui du client)' : ''},
+              {c.echeance_jours === 0 ? 'à réception' : `${c.echeance_jours} jours`}{c.base === 'ca_ttc_brut' ? ', CA brut des retours' : ''}
+            </span>
           </div>
           <div class="d">
-            <button type="button" class="btn sm" onclick={() => ouvrir(undefined, societe.id)}>Ajouter un contrat</button>
+            {#if !c.actif}<Etiquette ton="neutre">Désactivé</Etiquette>{/if}
+            <button type="button" class="lien-a" onclick={() => ouvrir(c)}>Modifier</button>
+            <button type="button" class="lien-a" onclick={() => basculer(c)}>{c.actif ? 'Désactiver' : 'Réactiver'}</button>
           </div>
         </div>
-        {#each liste as c (c.id)}
-          <div class="rang" class:inactif={!c.actif}>
-            <div class="g">
-              <span class="t">{c.client}</span>
-              <span class="s">
-                <span class="num">{virgule(c.taux)} %</span> du CA TTC, TVA <span class="num">{virgule(c.taux_tva)} %</span>, site
-                <span class="num">{c.site_effectif ?? 'à régler'}</span>{c.code_site ? '' : c.site_effectif ? ' (celui du client)' : ''},
-                {c.echeance_jours === 0 ? 'à réception' : `${c.echeance_jours} jours`}{c.base === 'ca_ttc_brut' ? ', CA brut des retours' : ''}
-              </span>
-            </div>
-            <div class="d">
-              {#if !c.actif}<Etiquette ton="neutre">Désactivé</Etiquette>{/if}
-              <button type="button" class="lien-a" onclick={() => ouvrir(c)}>Modifier</button>
-              <button type="button" class="lien-a" onclick={() => basculer(c)}>{c.actif ? 'Désactiver' : 'Réactiver'}</button>
-            </div>
-          </div>
-        {:else}
-          <div class="rang"><span class="s">Aucun contrat</span></div>
-        {/each}
-      </div>
-    {/each}
+      {:else}
+        <div class="rang"><span class="s">Aucun contrat</span></div>
+      {/each}
+      {#if !form}
+        <div class="rang"><button type="button" class="btn sm" onclick={() => ouvrir()}>Ajouter un contrat</button></div>
+      {/if}
+    </div>
   {/if}
 
   {#if form}
@@ -194,12 +179,6 @@
       <h3>{form.id === null ? 'Nouveau contrat' : 'Modifier le contrat'}</h3>
       {#if erreurForm}<Bandeau ton="erreur">{erreurForm}</Bandeau>{/if}
       <div class="formulaire">
-        <Champ
-          libelle="Société émettrice"
-          type="select"
-          bind:valeur={form.societe_id}
-          options={emettrices.map((s) => ({ valeur: String(s.id), libelle: s.raison_sociale }))}
-        />
         <Champ
           libelle="Client facturé"
           type="select"
@@ -236,7 +215,7 @@
       </div>
     </form>
   {/if}
-</section>
+</div>
 
 <style>
   .inactif .t {

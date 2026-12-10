@@ -10,13 +10,15 @@
   import Chargement from '#lib/ui/Chargement.svelte';
   import Etiquette from '#lib/ui/Etiquette.svelte';
   import Vide from '#lib/ui/Vide.svelte';
+  import Contrats from './facturation/ContratsRtmp.svelte';
   import Coordonnees from './facturation/Coordonnees.svelte';
   import Numerotation from './facturation/Numerotation.svelte';
 
   type PropsOnglet = { societe: SocieteEmettrice; onchange: () => Promise<void> };
   const ONGLETS: { cle: string; titre: string; composant: Component<PropsOnglet> }[] = [
     { cle: 'coordonnees', titre: 'Coordonnées légales', composant: Coordonnees },
-    { cle: 'numerotation', titre: 'Numérotation', composant: Numerotation }
+    { cle: 'numerotation', titre: 'Numérotation', composant: Numerotation },
+    { cle: 'contrats', titre: 'Contrats RTMP', composant: Contrats }
   ];
 
   let societes = $state<SocieteEmettrice[]>([]);
