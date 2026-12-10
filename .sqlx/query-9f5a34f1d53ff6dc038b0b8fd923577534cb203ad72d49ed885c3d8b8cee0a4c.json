@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select etat, demande_le from envoi_facture\n                   where facture_id = $1 and canal = $2 and etat <> 'erreur'\n                   order by id desc limit 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "etat",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "envoi_facture",
+            "name": "etat"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "demande_le",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "envoi_facture",
+            "name": "demande_le"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "9f5a34f1d53ff6dc038b0b8fd923577534cb203ad72d49ed885c3d8b8cee0a4c"
+}

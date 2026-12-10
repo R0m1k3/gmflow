@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select canal from envoi_facture where id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "canal",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "envoi_facture",
+            "name": "canal"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "b8269bb648c1fee2fc5c91a824e46caacc06ce0671b1ec7426f574d68dc556f2"
+}

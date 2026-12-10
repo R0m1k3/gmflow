@@ -3,6 +3,7 @@
 
 pub mod decoupage;
 pub mod envoi;
+pub mod envoi_facture;
 pub mod fournisseur;
 mod garde;
 pub mod lecture;
@@ -159,12 +160,17 @@ async fn tache_envoi(
                 }
                 TacheEnvoi::Alertes => {
                     reponse::interrompus(&ctx.pool).await?;
+                    envoi_facture::interrompus(&ctx.pool).await?;
                     envoi::alertes(&ctx).await?
                 }
                 TacheEnvoi::EnvoyerReponse {
                     brouillon_id,
                     auteur_id,
                 } => reponse::envoyer(&ctx, brouillon_id, auteur_id).await?,
+                TacheEnvoi::EnvoyerFacture {
+                    envoi_id,
+                    auteur_id,
+                } => envoi_facture::envoyer(&ctx, envoi_id, auteur_id).await?,
             }
             Ok(())
         })

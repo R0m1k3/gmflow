@@ -1,0 +1,220 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "with pris as (\n             update envoi_facture set etat = 'en_cours', pris_le = now()\n             where id = $1 and etat = 'attente' returning *\n           )\n           select p.id, p.facture_id, p.canal, p.societe_id, s.raison_sociale as societe, p.boite_id,\n                  p.destinataires, p.copie, p.objet, p.corps, p.adresse_depot, p.outil_depot,\n                  c.raison_sociale as client, f.numero as \"numero?\", f.type as \"genre?\",\n                  f.date_facture as \"date_facture?\", f.total_ttc as \"total_ttc?\"\n           from pris p\n           join societe s on s.id = p.societe_id\n           join client_facture c on c.id = p.client_id\n           left join facture_emise f on f.id = p.facture_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "envoi_facture",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "facture_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "envoi_facture",
+            "name": "facture_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "canal",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "envoi_facture",
+            "name": "canal"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "societe_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "envoi_facture",
+            "name": "societe_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "societe",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "societe",
+            "name": "raison_sociale"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "boite_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "envoi_facture",
+            "name": "boite_id"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "destinataires",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "envoi_facture",
+            "name": "destinataires"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "copie",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "envoi_facture",
+            "name": "copie"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "objet",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "envoi_facture",
+            "name": "objet"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "corps",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "envoi_facture",
+            "name": "corps"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "adresse_depot",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "envoi_facture",
+            "name": "adresse_depot"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "outil_depot",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "envoi_facture",
+            "name": "outil_depot"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "client",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "client_facture",
+            "name": "raison_sociale"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "numero?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "numero"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "genre?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "type"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "date_facture?",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "date_facture"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "total_ttc?",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "total_ttc"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "7d9205d14b03ec5510f654043f7e0ea8c039b5a281289a4fe09bd7f12bd4e8b4"
+}

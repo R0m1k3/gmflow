@@ -1,4 +1,4 @@
-# Module Facturation (0.17.0, lot 1 : socle)
+# Module Facturation (0.18.0 : socle et envoi)
 
 Réservé aux administrateurs : toute l'API `/api/facturation/...` (lecture comprise) répond « accès
 refusé » aux autres comptes. Plan complet : 4 lots (socle, RTMP, envoi, appels TTM).
@@ -6,7 +6,7 @@ refusé » aux autres comptes. Plan complet : 4 lots (socle, RTMP, envoi, appels
 ## Cycle d'une facture
 
 `brouillon` (modifiable, sans numéro) → `emise` (numéro, PDF et XML figés) → `envoyee` → `payee`
-(envoi et paiement : lot 3), ou `annulee` quand un avoir couvre toute la facture.
+(envoi et paiement : voir « Envoi »), ou `annulee` quand un avoir couvre toute la facture.
 
 - **Émettre** (`POST /factures/{id}/emettre`) : une transaction verrouille la facture, attribue le
   numéro, fabrique le PDF Factur-X, écrit `factures/<société>/<numéro>.pdf` et `.xml` sous le volume
@@ -51,3 +51,40 @@ Un brouillon donne un aperçu avec filigrane, sans XML. À faire passer par un v
 `facturation_base.rs` (numéros simultanés, remise à zéro annuelle, reprise, factures figées, avoirs),
 `gmflow-app/tests/facturation.rs` (refus non-admin sur chaque route, parcours complet).
 Exemples de PDF : `GMFLOW_EXEMPLES=/dossier cargo test -p gmflow-core --test facturation_pdf`.
+
+## Envoi (0.18.0)
+
+Tout est au clic, après confirmation (`confirme: true` dans le corps, sinon 400) ; jamais
+automatique. Routes sous `/api/facturation` (administrateurs seulement, comme le reste) :
+
+| Route | Rôle |
+|---|---|
+| `GET /factures/{id}/envoi` | message proposé (modèle du client rendu), boîte, dépôts possibles, blocages, historique |
+| `POST /factures/{id}/envoi` | demande : `client`, `depot_vente`, `depot_achat`, `renvoyer`, et le message modifié (`destinataires`, `copie`, `objet`, `corps`) |
+| `POST /factures/{id}/envoi/essai`, `POST /clients/{id}/essai` | essai vers `a` (adresse d'un administrateur), jamais vers le client |
+| `POST /envois` | envoi groupé (`facture_ids`, 100 au plus) ; une facture refusée n'arrête pas les autres |
+| `GET /envois?etat=erreur&facture_id=` | journal d'envoi |
+| `POST /envois/{id}/relancer` | relance d'un envoi en échec |
+| `POST /factures/{id}/paiement`, `DELETE` | statut payée (date, montant) / annulation |
+| `GET /boites` | boîtes qui peuvent envoyer (SMTP configuré ou non) |
+
+- **Boîte d'envoi** : `societe.boite_envoi_id`, sinon la première boîte active de la société avec
+  SMTP. Mail depuis son adresse, PDF joint, copie dans `boite_mail.dossier_envoyes` (un échec de la
+  copie est noté sur l'envoi, le mail est parti).
+- **Modèles** (`client_facture.modele_objet` / `modele_corps`) : variables `{numero}`, `{mois}`,
+  `{montant}`, `{client}`, `{societe}`, `{date}`, `{echeance}`, `{type}` ; inconnue = refusée. Défaut :
+  « Facture {numero} - {societe} » et un texte court.
+- **Dépôts Dext/Yooz** : adresse de collecte de la société (`societe.adresse_depot`), depuis
+  l'adresse d'expédition de GMFlow ; `depot_vente` chez l'émetteur, `depot_achat` chez la société
+  cliente (`client_facture.societe_id`), coché d'office pour la nature RTMP.
+- **Suivi** : table `envoi_facture`, une ligne par canal (`client`, `depot_vente`, `depot_achat`,
+  `essai`), états `attente` -> `en_cours` -> `envoye` | `erreur`. Le message est figé à la demande.
+  Tâche `EnvoyerFacture` de la file `envoi`, jamais rejouée : réservation `attente` -> `en_cours`
+  avant le SMTP. Un deuxième clic sur un canal déjà demandé ou envoyé est refusé (`deja_envoye`)
+  sauf `renvoyer`. Un envoi `en_cours` depuis plus de 15 min passe en erreur « état inconnu » (tâche
+  des alertes), jamais renvoyé seul ; seule une relance confirmée le renvoie.
+- **Statut** : le mail au client (pas le dépôt, pas l'essai) passe la facture de `emise` à
+  `envoyee`. `payee` se pose à la main (`payee_le`, `montant_paye`), annulable ; un avoir ne se paie pas.
+- Écrans : `FactureEnvoi.svelte` (zone d'actions d'une facture : Envoyer, Marquer payée, journal),
+  `ClientEnvoi.svelte` (section Envoi de la fiche client), page `/facturation/envois` (journal, échecs,
+  envoi groupé).

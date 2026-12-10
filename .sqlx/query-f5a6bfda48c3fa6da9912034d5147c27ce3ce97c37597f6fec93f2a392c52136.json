@@ -1,0 +1,100 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select b.id, b.libelle, b.identifiant, b.smtp_serveur, b.smtp_port, b.smtp_securite,\n                b.dossier_envoyes\n         from societe s\n         join boite_mail b on b.societe_id = s.id\n         where s.id = $1\n           and (b.id = s.boite_envoi_id\n                or (s.boite_envoi_id is null and b.active and coalesce(b.smtp_serveur, '') <> ''))\n         order by (b.id = s.boite_envoi_id) desc, b.id\n         limit 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "boite_mail",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "libelle",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "boite_mail",
+            "name": "libelle"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "identifiant",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "boite_mail",
+            "name": "identifiant"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "smtp_serveur",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "boite_mail",
+            "name": "smtp_serveur"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "smtp_port",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "boite_mail",
+            "name": "smtp_port"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "smtp_securite",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "boite_mail",
+            "name": "smtp_securite"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "dossier_envoyes",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "boite_mail",
+            "name": "dossier_envoyes"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "f5a6bfda48c3fa6da9912034d5147c27ce3ce97c37597f6fec93f2a392c52136"
+}

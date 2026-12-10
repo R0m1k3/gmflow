@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update envoi_facture set etat = 'erreur', termine_le = now(),\n             message = 'envoi non parti : la file d''envoi ne l''a pas pris, il peut être relancé'\n         where etat = 'attente' and demande_le < now() - make_interval(mins => $1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5646f7702c51a0ba090dd2205689227bb68188476af34ca902880b1d5de59e1c"
+}

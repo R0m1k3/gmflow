@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update facture_emise set statut = $2, payee_le = null, montant_paye = null, modifie_le = now()\n         where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4616f75d6dd4d9ce3e2d5938a5bb740bdb8db1297012683fc2b5371b3dbb6389"
+}

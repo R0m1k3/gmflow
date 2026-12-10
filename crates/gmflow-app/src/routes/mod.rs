@@ -16,6 +16,7 @@ pub mod diagnostic;
 pub mod documents;
 pub mod export_phenix;
 pub mod facturation;
+pub mod facturation_envoi;
 pub mod fichiers;
 #[cfg(feature = "ts")]
 pub mod formes;

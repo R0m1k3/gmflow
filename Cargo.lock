@@ -1766,7 +1766,7 @@ dependencies = [
 
 [[package]]
 name = "gmflow-app"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "anyhow",
  "argon2",
@@ -1795,7 +1795,7 @@ dependencies = [
 
 [[package]]
 name = "gmflow-core"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -1841,7 +1841,7 @@ dependencies = [
 
 [[package]]
 name = "gmflow-worker"
-version = "0.17.0"
+version = "0.18.0"
 dependencies = [
  "anyhow",
  "apalis",
