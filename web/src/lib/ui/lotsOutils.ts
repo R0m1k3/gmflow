@@ -59,6 +59,16 @@ export function sousTexte(l: LotPiece, pieceId: number): string {
   return m.join(" · ");
 }
 
+/** Référence et gencod lus sur la pièce : « Réf. 222970B · Gencod 3560231319915 » (vide si aucun). */
+export function codesLus(l: Pick<LotPiece, "reference" | "gencod">): string {
+  const m: string[] = [];
+  const r = l.reference?.trim();
+  const g = l.gencod?.replace(/\s/g, "");
+  if (r) m.push(`Réf. ${r}`);
+  if (g) m.push(`Gencod ${g}`);
+  return m.join(" · ");
+}
+
 /** Somme des PA des composants, au centime ; null si un PA manque. */
 export function totalPa(
   enfants: { prix_achat_ht: number | null }[],

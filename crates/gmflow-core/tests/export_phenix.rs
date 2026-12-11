@@ -687,6 +687,7 @@ async fn recherche_par_gencod_puis_reference_avec_detail_du_lot() {
         &Recherche {
             gencod: Some("3262 3130 80538".into()),
             reference: Some("03/3484-S".into()),
+            designation: None,
             lot: true,
         },
         &codes,
@@ -704,6 +705,7 @@ async fn recherche_par_gencod_puis_reference_avec_detail_du_lot() {
         &Recherche {
             gencod: None,
             reference: Some("03/3484".into()),
+            designation: None,
             lot: true,
         },
         &codes,
@@ -732,6 +734,7 @@ async fn recherche_par_gencod_puis_reference_avec_detail_du_lot() {
         &Recherche {
             gencod: None,
             reference: Some("03/3484".into()),
+            designation: None,
             lot: false,
         },
         &codes,
@@ -748,6 +751,7 @@ async fn recherche_par_gencod_puis_reference_avec_detail_du_lot() {
         &Recherche {
             gencod: Some("1234567890123".into()),
             reference: Some("INCONNUE".into()),
+            designation: None,
             lot: true,
         },
         &codes,
@@ -756,6 +760,99 @@ async fn recherche_par_gencod_puis_reference_avec_detail_du_lot() {
     .await
     .unwrap();
     assert!(a.is_none());
+}
+
+/// Facture JJA JJASA26FAC0170716 : le gencod du « Lot de 4 boîtes Bonie PU kaki » mène à
+/// l'ancienne fiche (réf. « 222970B. », sans composants) ; le lot a été recréé au magasin sous
+/// un autre article sans gencod (réf. 222970B), avec ses 4 composants. Le filtre `ref` n'est
+/// pas appliqué par le serveur : le lot est retrouvé par son libellé chez le fournisseur.
+#[tokio::test]
+async fn lot_recree_sous_un_autre_article_que_celui_du_gencod() {
+    let mut r = HashMap::new();
+    r.insert(
+        cle("/articles", &[("ean", "3560231319915"), ("limit", "20")]),
+        json!({ "articles": [{ "no_id": "190399", "codein": "498206", "libelle1": "BOITE PU BONIE KAKI X4",
+                               "gtin": "3560231319915", "ref_fou_principale": "222970B.", "codefou_principal": "J009" }] }),
+    );
+    r.insert(
+        cle("/appro/article/190399", &[]),
+        json!({ "lots": [] }),
+    );
+    // Serveur sans filtre `ref` : n'importe quels articles, écartés par leur fiche.
+    r.insert(
+        cle("/articles", &[("codefou", "J009"), ("limit", "20"), ("ref", "222970B")]),
+        json!({ "articles": [{ "no_id": "999", "codein": "AUTRE", "libelle1": "SANS RAPPORT", "ref_fou_principale": "ZZ", "codefou_principal": "J009" }] }),
+    );
+    r.insert(
+        cle("/articles/999", &[]),
+        json!({ "fournisseurs": [{ "codefou": "J009", "reference": "ZZ" }] }),
+    );
+    r.insert(
+        cle(
+            "/articles",
+            &[("codefou", "J009"), ("limit", "20"), ("search", "Lot de 4 boîtes Bonie PU kaki")],
+        ),
+        json!({ "articles": [
+            { "no_id": "195311", "codein": "503118", "libelle1": "Lot de 4 boîtes Bonie PU kaki", "gtin": null,
+              "ref_fou_principale": "222970B", "codefou_principal": "J009" },
+            { "no_id": "195310", "codein": "503117", "libelle1": "Lot de 4 boîtes Bonie PU taupe", "gtin": null,
+              "ref_fou_principale": "222970A", "codefou_principal": "J009" }
+        ] }),
+    );
+    let composants_bonie: Vec<Value> = ["S", "M", "L", "XL"]
+        .iter()
+        .enumerate()
+        .map(|(i, t)| {
+            json!({
+                "art_lot_noid": format!("19533{}", 8 + i), "codein": format!("50314{}", 5 + i),
+                "libelle1": format!("BOITE PU BONIE KAKI {t}"), "quantite": "1.000"
+            })
+        })
+        .collect();
+    r.insert(
+        cle("/appro/article/195311", &[]),
+        json!({ "lots": composants_bonie }),
+    );
+    let s = Fausse {
+        reponses: r,
+        appels: Default::default(),
+    };
+    let codes = vec!["J009".to_string()];
+    let mut cache = HashMap::new();
+    let a = articles_magasin::chercher(
+        &s,
+        &Recherche {
+            gencod: Some("3560231319915".into()),
+            reference: Some("222970B".into()),
+            designation: Some("Lot de 4  boîtes Bonie PU kaki".into()),
+            lot: true,
+        },
+        &codes,
+        &mut cache,
+    )
+    .await
+    .unwrap()
+    .expect("trouvé");
+    assert_eq!(a.codein.as_deref(), Some("503118"));
+    assert_eq!(a.par, "designation");
+    assert_eq!(a.composants.len(), 4);
+
+    // Pas présumé lot : l'article du gencod reste, sans autre recherche.
+    let a = articles_magasin::chercher(
+        &s,
+        &Recherche {
+            gencod: Some("3560231319915".into()),
+            reference: Some("222970B".into()),
+            designation: Some("BOITE PU BONIE KAKI".into()),
+            lot: false,
+        },
+        &codes,
+        &mut cache,
+    )
+    .await
+    .unwrap()
+    .expect("trouvé");
+    assert_eq!(a.codein.as_deref(), Some("498206"));
 }
 
 #[test]
@@ -787,6 +884,7 @@ async fn vrai_serveur() {
             &Recherche {
                 gencod: g.map(Into::into),
                 reference: r.map(Into::into),
+                designation: None,
                 lot: true,
             },
             &codes,
@@ -1300,4 +1398,34 @@ fn presentoir_seulement_pour_l_article_de_la_regle() {
     assert_eq!(export_phenix::presentoir(&l), None);
     assert_eq!(export_phenix::unites(&l), Some(dec!(60)));
     assert_eq!(export_phenix::prix_achat(&l), (Some(dec!(11.5)), None));
+}
+
+/// Contre le vrai serveur (comme `vrai_serveur`) : le lot Bonie kaki de la facture JJA
+/// JJASA26FAC0170716 est retrouvé avec ses composants.
+#[tokio::test]
+#[ignore]
+async fn vrai_serveur_lot_bonie() {
+    let (Ok(adresse), Ok(cle)) = (
+        std::env::var("GMFLOW_TEST_APIFLOW"),
+        std::env::var("GMFLOW_TEST_APIFLOW_CLE"),
+    ) else {
+        return;
+    };
+    let s = articles_magasin::Http::new(&adresse, Some(cle));
+    let a = articles_magasin::chercher(
+        &s,
+        &Recherche {
+            gencod: Some("3560231319915".into()),
+            reference: Some("222970B".into()),
+            designation: Some("Lot de 4 boîtes Bonie PU kaki".into()),
+            lot: true,
+        },
+        &["J009".to_string(), "J012".to_string()],
+        &mut HashMap::new(),
+    )
+    .await
+    .unwrap()
+    .expect("trouvé");
+    println!("{} {:?} {} composants", a.par, a.codein, a.composants.len());
+    assert_eq!(a.composants.len(), 4);
 }

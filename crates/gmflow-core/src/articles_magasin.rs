@@ -45,7 +45,7 @@ pub struct Composant {
 /// Article d'une ligne de BL retrouvé au magasin.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct ArticleMagasin {
-    /// « gencod » ou « reference » : ce qui a permis de le retrouver.
+    /// « gencod », « reference » ou « designation » : ce qui a permis de le retrouver.
     pub par: String,
     pub no_id: String,
     pub codein: Option<String>,
@@ -61,6 +61,9 @@ pub struct ArticleMagasin {
 pub struct Recherche {
     pub gencod: Option<String>,
     pub reference: Option<String>,
+    /// Désignation lue : retrouve un lot créé au magasin sous un autre article que celui du
+    /// gencod (même libellé chez le fournisseur).
+    pub designation: Option<String>,
     /// Chercher aussi ses composants (lot présumé, ou composants donnés par le fournisseur).
     pub lot: bool,
 }
@@ -377,7 +380,94 @@ pub async fn chercher<S: Source>(
     {
         art.composants = composants(s, &art.no_id, codes, cache).await?;
     }
+    // Le gencod mène à un article sans composants (ancienne fiche) alors que le magasin a créé
+    // le lot sous un autre article, souvent sans gencod : même référence fournisseur, sinon
+    // même libellé chez le fournisseur. Ce lot-là est pris s'il a des composants.
+    if r.lot
+        && let Some(art) = &a
+        && art.composants.is_empty()
+        && let Some(lot) = autre_lot(s, r, codes, &art.no_id, cache).await?
+    {
+        a = Some(lot);
+    }
     Ok(a)
+}
+
+/// Libellé comparé sans casse ni espaces en trop.
+fn normaliser_libelle(l: &str) -> String {
+    l.split_whitespace()
+        .map(str::to_lowercase)
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Autre article que `deja` (trouvé par gencod) qui est un lot avec composants : par référence
+/// fournisseur, puis par libellé identique à la désignation chez l'un des `codes`.
+async fn autre_lot<S: Source>(
+    s: &S,
+    r: &Recherche,
+    codes: &[String],
+    deja: &str,
+    cache: &mut HashMap<String, Value>,
+) -> Result<Option<ArticleMagasin>, String> {
+    let mut candidats: Vec<ArticleMagasin> = Vec::new();
+    if let Some(re) = r
+        .reference
+        .as_deref()
+        .map(str::trim)
+        .filter(|x| !x.is_empty())
+        && let Some(a) = par_reference(s, re, codes).await?
+    {
+        candidats.push(a);
+    }
+    if let Some(d) = r
+        .designation
+        .as_deref()
+        .map(str::trim)
+        .filter(|x| !x.is_empty())
+    {
+        let cible = normaliser_libelle(d);
+        let requete = d.split_whitespace().collect::<Vec<_>>().join(" ");
+        let essais: Vec<Option<&str>> = if codes.is_empty() {
+            vec![None]
+        } else {
+            codes.iter().map(|c| Some(c.as_str())).collect()
+        };
+        for code in essais {
+            let mut params = vec![("search", requete.as_str()), ("limit", "20")];
+            if let Some(c) = code {
+                params.push(("codefou", c));
+            }
+            let v = s.obtenir("/articles", &params).await?;
+            for a in liste(&v, "articles") {
+                let meme = texte(a, "libelle1").is_some_and(|l| normaliser_libelle(&l) == cible);
+                let chez = code.is_none_or(|c| {
+                    texte(a, "codefou_principal").is_some_and(|x| x.eq_ignore_ascii_case(c))
+                });
+                if meme
+                    && chez
+                    && let Some(art) = article("designation", a)
+                {
+                    candidats.push(art);
+                }
+            }
+        }
+    }
+    let mut vus = vec![deja.to_string()];
+    for mut c in candidats {
+        if vus.contains(&c.no_id) {
+            continue;
+        }
+        vus.push(c.no_id.clone());
+        if vus.len() > 6 {
+            break;
+        }
+        c.composants = composants(s, &c.no_id, codes, cache).await?;
+        if !c.composants.is_empty() {
+            return Ok(Some(c));
+        }
+    }
+    Ok(None)
 }
 
 /// Codes BO Phénix du fournisseur d'un document : sa fiche, son groupe, puis ses marques.
@@ -499,6 +589,7 @@ pub async fn verifier_document<S: Source>(
         let r = Recherche {
             gencod: l.gencod.clone(),
             reference: l.reference.clone(),
+            designation: l.designation.clone(),
             lot: l.detail || semble_lot(l.designation.as_deref()),
         };
         match chercher(s, &r, &codes, &mut cache).await {

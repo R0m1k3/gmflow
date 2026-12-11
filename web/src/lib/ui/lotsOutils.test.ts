@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { LotPiece } from "#lib/types.ts";
-import { aDecider, phraseTotal, sousTexte, totalPa } from "./lotsOutils.ts";
+import { aDecider, codesLus, phraseTotal, sousTexte, totalPa } from "./lotsOutils.ts";
 
 const LOT: LotPiece = {
   document_id: 7,
@@ -104,4 +104,11 @@ test("total des PA comparé au prix du lot", () => {
       ecart: true,
     },
   );
+});
+
+test("référence et gencod lus sur la pièce", () => {
+  assert.equal(codesLus(LOT), "Réf. 334123 · Gencod 3560231341206");
+  assert.equal(codesLus({ reference: " 222970B ", gencod: null }), "Réf. 222970B");
+  assert.equal(codesLus({ reference: null, gencod: "3560 2313 19915" }), "Gencod 3560231319915");
+  assert.equal(codesLus({ reference: "", gencod: null }), "");
 });
