@@ -2,6 +2,21 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.20.0 — 10 décembre 2026
+
+- **Facturation, RTMP mensuelle** (réservé aux administrateurs) : MS CONSULTANTS facture chaque mois
+  NANCY DIFFUSION et FROUARD DISTRIBUTION (CA TTC du mois × 1,2 %, TVA 20 %). Les **contrats RTMP**
+  (émettrice, client, taux, TVA, désignation, échéance) se règlent dans l'onglet « Contrats RTMP » de
+  chaque société (Réglages > Facturation).
+- Page **Préparer le mois** : le CA TTC du mois est **saisi à la main** (CA Phénix, cartes cadeaux,
+  Illicado…), champ vide et obligatoire, jamais 0 par défaut ; le calcul s'affiche en direct
+  (novembre : 4 785,37 HT, 957,07 de TVA, 5 742,44 TTC) et un clic crée les brouillons de toutes les
+  sociétés. Une société déjà facturée pour le mois est signalée et ne se recrée pas (la base
+  l'interdit aussi). Rien n'est lu dans Apiflow.
+- **Rappel** le 1er du mois : un courriel aux destinataires des alertes dit que la RTMP du mois écoulé
+  est à préparer (une seule fois par mois, tant qu'un contrat n'est pas facturé) ; la page affiche le même rappel.
+- Migration 0043 : mettre à jour l'app et le worker ensemble.
+
 ## 0.19.0 — 10 décembre 2026
 
 - Facturation, lot 3 : **rachat carton et plastique à TTM Environnement** (réservé aux

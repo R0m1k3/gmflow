@@ -201,8 +201,10 @@
       admin: true,
       liens: [
         { href: '/facturation/factures', texte: 'Factures émises', court: 'Émises', icone: 'fichier', tel: false },
+        { href: '/facturation/preparer', texte: 'Préparer le mois', court: 'Mois', icone: 'graphique', tel: false },
         { href: '/facturation/clients', texte: 'Clients', court: 'Clients', icone: 'utilisateurs', tel: false },
-        { href: '/facturation/appels-ttm', texte: 'Appels TTM', court: 'TTM', icone: 'envoyer', tel: false }
+        { href: '/facturation/appels-ttm', texte: 'Appels TTM', court: 'TTM', icone: 'envoyer', tel: false },
+        { href: '/facturation/envois', texte: 'Envois', court: 'Envois', icone: 'envoyer', tel: false }
       ]
     }
   ];

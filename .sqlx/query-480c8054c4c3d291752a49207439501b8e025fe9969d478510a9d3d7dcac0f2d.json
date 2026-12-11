@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select emettrice from societe where id = $1 and not archivee",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "emettrice",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "societe",
+            "name": "emettrice"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "480c8054c4c3d291752a49207439501b8e025fe9969d478510a9d3d7dcac0f2d"
+}

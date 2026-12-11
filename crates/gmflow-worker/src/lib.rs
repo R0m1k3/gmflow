@@ -16,6 +16,7 @@ pub mod redaction;
 pub mod relance;
 pub mod releve;
 pub mod reponse;
+pub mod rtmp;
 pub mod sante;
 pub mod serveur_api;
 pub mod setup_token;

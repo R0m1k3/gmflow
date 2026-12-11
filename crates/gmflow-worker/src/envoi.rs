@@ -483,6 +483,10 @@ pub async fn releves_muettes(ctx: &Contexte) -> anyhow::Result<()> {
 /// depuis plus de 30 min (une alerte par incident), boîtes rétablies.
 pub async fn alertes(ctx: &Contexte) -> anyhow::Result<()> {
     let pool = &ctx.pool;
+    // Rappel du 1er du mois : la RTMP du mois écoulé est à préparer.
+    if let Err(e) = crate::rtmp::rappel(ctx).await {
+        tracing::warn!(erreur = ?e, "rappel RTMP non envoyé");
+    }
     let interrompus = envois_interrompus(pool).await?;
     if !interrompus.is_empty() {
         alerter_sans_echec(

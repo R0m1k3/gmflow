@@ -138,3 +138,26 @@ Réservés aux admins (menu et pages masqués, refus clair sur lien direct).
   fiche : Envoyer, Payée…) ; `ONGLETS` (`Facturation.svelte`, un composant par onglet de la carte
   société : envoi, appels TTM, contrats RTMP, avec `entreeDe(société, changements)` pour le PUT) ;
   `CleEtape` (`ui/frise.ts`) pour de nouvelles étapes de frise.
+
+## RTMP mensuelle (0.20.0, lot 4)
+
+Migration 0043 : `contrat_facture` (émettrice, client, `taux` 1,2 %, `taux_tva`, `echeance_jours`,
+désignation, référence, `actif`), `facture_rtmp` (CA TTC saisi retenu pour chaque facture) et un index
+unique « une facture par contrat et par mois, hors annulée ». Code : `gmflow_core::facturation::rtmp`,
+routes `/api/facturation/rtmp/...` (`routes/facturation_rtmp.rs`, dans le routeur admin du module).
+
+- **CA** : saisi à la main chaque mois par l'administrateur (CA Phénix + cartes cadeaux, Illicado,
+  etc.). Aucune lecture dans Apiflow ni ailleurs, aucun pré-remplissage, jamais 0 par défaut : un CA
+  vide, nul ou négatif est refusé.
+- **Calcul** : HT = CA × taux arrondi au centime, TVA arrondie, TTC = HT + TVA (398 781 → 4 785,37 /
+  957,07 / 5 742,44). Une ligne : désignation du contrat, puis protocole, période, CA, calcul.
+- **Préparer le mois** (`GET /rtmp/mois`, `POST /rtmp/apercu` pour le calcul en direct, `POST /rtmp/preparer`) : un brouillon par contrat actif, en
+  une transaction (tout ou rien) ; le mois doit être terminé ; la date du brouillon est celle du jour.
+- **Rappel** : le worker (tâche `Alertes`, toutes les 5 min) envoie un courriel le mois suivant tant
+  qu'un contrat actif n'a pas sa facture RTMP (brouillon compris), une fois par mois (`parametre`
+  `rtmp_rappel`) ; `GET /rtmp/rappel` donne le même état à la page.
+- **Interface** : `/facturation/preparer` (`RtmpMois.svelte`, lien « Préparer le mois » du groupe
+  Facturation) ; contrats dans l'onglet « Contrats RTMP » de chaque société (Réglages > Facturation,
+  `reglages/facturation/ContratsRtmp.svelte`).
+- Tests : `gmflow-core/tests/facturation_rtmp.rs` (préparation simultanée,
+  rappel), `gmflow-app/tests/facturation_rtmp.rs` (refus non-admin sur chaque route, parcours).
