@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update societe set forme_juridique = $2, capital = $3, rcs = $4, adresse_emission = $5,\n             telephone = $6, courriel_facturation = $7, site_web = $8, iban = $9, bic = $10,\n             prefixe_facture = $11, prefixe_avoir = $12, code_site = $13, emettrice = $14,\n             holding = $15, boite_envoi_id = $16\n         where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Numeric",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Bool",
+        "Bool",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "165500a0994ab7220b48b25e7de851b103855c8a8d64db1fe56d85cb67a50709"
+}

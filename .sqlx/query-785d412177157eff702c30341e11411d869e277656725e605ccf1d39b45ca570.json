@@ -1,0 +1,183 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into client_facture (raison_sociale, adresse, siret, tva, code_client, courriels, copie,\n             modele_objet, modele_corps, societe_id, fournisseur_id, archive)\n         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)\n         returning id, raison_sociale, adresse, siret, tva, code_client, courriels, copie, modele_objet,\n                   modele_corps, societe_id, fournisseur_id, archive",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "client_facture",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "raison_sociale",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "client_facture",
+            "name": "raison_sociale"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "adresse",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "client_facture",
+            "name": "adresse"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "siret",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "client_facture",
+            "name": "siret"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "tva",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "client_facture",
+            "name": "tva"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "code_client",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "client_facture",
+            "name": "code_client"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "courriels",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "client_facture",
+            "name": "courriels"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "copie",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "client_facture",
+            "name": "copie"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "modele_objet",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "client_facture",
+            "name": "modele_objet"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "modele_corps",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "client_facture",
+            "name": "modele_corps"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "societe_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "client_facture",
+            "name": "societe_id"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "fournisseur_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "client_facture",
+            "name": "fournisseur_id"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "archive",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "client_facture",
+            "name": "archive"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "TextArray",
+        "TextArray",
+        "Text",
+        "Text",
+        "Int8",
+        "Int8",
+        "Bool"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "785d412177157eff702c30341e11411d869e277656725e605ccf1d39b45ca570"
+}

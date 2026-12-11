@@ -185,6 +185,19 @@ async fn effacer(pool: &PgPool, auteur_id: Option<i64>) -> Result<Bilan, Refus> 
         .execute(&mut *tx)
         .await?;
 
+    // Module Facturation : les liens vers les fournisseurs et les appels lus (sans clé étrangère,
+    // `truncate` n'en veut pas) tombent avec eux ; les factures émises restent.
+    sqlx::query!(
+        "update client_facture set fournisseur_id = null where fournisseur_id is not null"
+    )
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query!(
+        "update facture_emise set appel_document_id = null where appel_document_id is not null"
+    )
+    .execute(&mut *tx)
+    .await?;
+
     // Tâches pas encore prises qui portent sur les données effacées. Celles en cours finissent
     // seules ; la séance Claude, les essais de boîte, le test d'expédition et les alertes restent.
     let taches = sqlx::query(

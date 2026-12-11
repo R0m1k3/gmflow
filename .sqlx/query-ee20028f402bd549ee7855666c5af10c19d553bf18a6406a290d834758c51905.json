@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select max(numero_seq) from facture_emise where societe_id = $1 and annee_seq = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "max",
+        "type_info": "Int4",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "ee20028f402bd549ee7855666c5af10c19d553bf18a6406a290d834758c51905"
+}

@@ -10,6 +10,7 @@
   import Boites from '../../Boites.svelte';
   import Claude from '../../Claude.svelte';
   import Envoi from '../../Envoi.svelte';
+  import Facturation from '../../Facturation.svelte';
   import Logiflow from '../../Logiflow.svelte';
   import ServeurApi from '../../ServeurApi.svelte';
   import Societes from '../../Societes.svelte';
@@ -47,6 +48,8 @@
 
 {#if section === 'societes'}
   <Societes bind:this={refSocietes} societes={d.societes} onchange={() => d.rafraichir(true)} />
+{:else if section === 'facturation'}
+  <Facturation />
 {:else if section === 'utilisateurs'}
   <Utilisateurs bind:this={refUtilisateurs} utilisateurs={d.utilisateurs} societes={d.societes} onchange={() => d.rafraichir()} />
 {:else if section === 'boites'}

@@ -104,6 +104,11 @@ const PAR_CODE: Record<CodeErreur | 'reseau', Traduction> = {
   smtp_absent: reglage('Le serveur d’envoi (SMTP) de cette boîte n’est pas réglé.', 'boites', 'Régler les boîtes mail'),
   serveur_magasin_absent: reglage('Le serveur du magasin (Apiflow) n’est pas réglé.', 'serveur-api', 'Régler le serveur du magasin'),
   logiflow_absent: reglage('Logiflow n’est pas réglé.', 'logiflow', 'Régler Logiflow'),
+  compteur_absent: (s) => ({
+    message: phrase(s) || 'Le dernier numéro de facture de cette société n’est pas réglé.',
+    quoiFaire: 'Réglez-le (la suite de Dolibarr à reprendre) avant d’émettre une facture.',
+    action: null
+  }),
   essai: (s) => ({
     message: phrase(s) || 'L’essai de connexion n’est plus valable.',
     quoiFaire: 'Relancez l’essai de connexion, puis enregistrez.',

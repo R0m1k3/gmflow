@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into facture_emise_ligne\n            (facture_id, rang, designation, detail, quantite, unite, prix_unitaire_ht, taux_tva, total_ht)\n         select $1, rang, designation, detail, quantite, unite, prix_unitaire_ht, taux_tva, total_ht\n         from facture_emise_ligne where facture_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3d6092b2c1719d48906b2e87de930e23b12a1360b6aa30fbb77278c6c2f9154b"
+}

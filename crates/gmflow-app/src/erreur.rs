@@ -44,6 +44,8 @@ pub type Resultat<T> = Result<T, ErreurApi>;
 pub enum Refus {
     /// La pièce a des alertes à lire avant d'être validée.
     Alertes,
+    /// Société sans dernier numéro de facture réglé (suite de Dolibarr à reprendre).
+    CompteurAbsent,
     /// Fichier découpé en plusieurs pièces : on ne le remet pas en lecture d'un bloc.
     Decoupe,
     /// Pièce déjà envoyée, ou en cours d'envoi.
@@ -66,8 +68,9 @@ pub enum Refus {
 }
 
 impl Refus {
-    pub const TOUS: [Refus; 12] = [
+    pub const TOUS: [Refus; 13] = [
         Refus::Alertes,
+        Refus::CompteurAbsent,
         Refus::Decoupe,
         Refus::DejaEnvoye,
         Refus::Doublon,
@@ -84,6 +87,7 @@ impl Refus {
     pub fn code(self) -> &'static str {
         match self {
             Refus::Alertes => "alertes",
+            Refus::CompteurAbsent => "compteur_absent",
             Refus::Decoupe => "decoupe",
             Refus::DejaEnvoye => "deja_envoye",
             Refus::Doublon => "doublon",
@@ -268,17 +272,18 @@ mod tests {
     fn rang(r: Refus) -> usize {
         match r {
             Refus::Alertes => 0,
-            Refus::Decoupe => 1,
-            Refus::DejaEnvoye => 2,
-            Refus::Doublon => 3,
-            Refus::ErreurEnvoi => 4,
-            Refus::Essai => 5,
-            Refus::Etat => 6,
-            Refus::Expedition => 7,
-            Refus::LogiflowAbsent => 8,
-            Refus::SansAdresse => 9,
-            Refus::ServeurMagasinAbsent => 10,
-            Refus::SmtpAbsent => 11,
+            Refus::CompteurAbsent => 1,
+            Refus::Decoupe => 2,
+            Refus::DejaEnvoye => 3,
+            Refus::Doublon => 4,
+            Refus::ErreurEnvoi => 5,
+            Refus::Essai => 6,
+            Refus::Etat => 7,
+            Refus::Expedition => 8,
+            Refus::LogiflowAbsent => 9,
+            Refus::SansAdresse => 10,
+            Refus::ServeurMagasinAbsent => 11,
+            Refus::SmtpAbsent => 12,
         }
     }
 

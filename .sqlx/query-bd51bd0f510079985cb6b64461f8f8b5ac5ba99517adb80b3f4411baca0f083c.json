@@ -1,0 +1,160 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select raison_sociale, forme_juridique, capital, rcs, adresse_emission, siret, tva, telephone,\n                courriel_facturation, site_web, iban, bic\n         from societe where id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "raison_sociale",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "societe",
+            "name": "raison_sociale"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "forme_juridique",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "societe",
+            "name": "forme_juridique"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "capital",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "societe",
+            "name": "capital"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "rcs",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "societe",
+            "name": "rcs"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "adresse_emission",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "societe",
+            "name": "adresse_emission"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "siret",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "societe",
+            "name": "siret"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "tva",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "societe",
+            "name": "tva"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "telephone",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "societe",
+            "name": "telephone"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "courriel_facturation",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "societe",
+            "name": "courriel_facturation"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "site_web",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "societe",
+            "name": "site_web"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "iban",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "societe",
+            "name": "iban"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "bic",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "societe",
+            "name": "bic"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "bd51bd0f510079985cb6b64461f8f8b5ac5ba99517adb80b3f4411baca0f083c"
+}
