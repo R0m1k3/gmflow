@@ -4,6 +4,7 @@
 //! - [`cii`] : XML Factur-X (CII, profil EN 16931) ;
 //! - [`envoi`] : envoi au client, dépôt Dext/Yooz, paiement ;
 //! - [`pdf`] : PDF/A-3 Factur-X fabriqué par Typst, XML joint ;
+//! - [`ttm`] : rachat TTM (appels à facture lus ou saisis, facture de rachat, solde mensuel) ;
 //!
 //! Tout ce module est réservé aux administrateurs (voir `docs/facturation.md`).
 
@@ -14,3 +15,4 @@ pub mod envoi;
 pub mod modele;
 pub mod numero;
 pub mod pdf;
+pub mod ttm;

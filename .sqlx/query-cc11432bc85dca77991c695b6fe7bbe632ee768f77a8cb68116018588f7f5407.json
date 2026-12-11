@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update appel_ttm set total_ht = $2 where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Numeric"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cc11432bc85dca77991c695b6fe7bbe632ee768f77a8cb68116018588f7f5407"
+}

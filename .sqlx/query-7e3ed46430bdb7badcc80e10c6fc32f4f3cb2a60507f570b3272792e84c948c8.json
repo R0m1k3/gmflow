@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select f.statut from appel_ttm a join facture_emise f on f.id = a.facture_id\n           where a.id = $1 and f.statut <> 'annulee'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "statut",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "statut"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "7e3ed46430bdb7badcc80e10c6fc32f4f3cb2a60507f570b3272792e84c948c8"
+}

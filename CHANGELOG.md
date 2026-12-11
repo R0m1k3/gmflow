@@ -2,6 +2,28 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.19.0 — 10 décembre 2026
+
+- Facturation, lot 3 : **rachat carton et plastique à TTM Environnement** (réservé aux
+  administrateurs). Les « appels de facture » de TTM reçus par mail sont reconnus à leur titre,
+  lus à part (n° de pièce, date, compte, matières, tonnes, prix à la tonne, montant) et rangés dans
+  Facturation > Appels TTM ; ils ne sont ni des factures reçues ni des BL, et ne partent jamais vers
+  Dext ou Yooz. Le même n° reçu deux fois ne fait qu'un appel.
+- Contrôles : tonnes × prix = montant, somme des lignes = total, société reconnue par son n° de TVA,
+  écart avec le tarif connu (tarifs réglables par matière). Un point bloquant empêche de facturer.
+- Rattrapage depuis janvier : dépôt de plusieurs PDF d'un coup (suivi de la lecture) ou saisie à la
+  main ; case « déjà facturé hors GMFlow » avec le n° de la facture émise ailleurs.
+- « Créer la facture » : brouillon au nom de la société, client TTM, TVA 0 % en autoliquidation,
+  échéance à 45 jours fin de mois, virement. L'appel est la page 2 du PDF (le PDF/A-3 Factur-X reste
+  valide, l'appel d'origine est aussi joint au fichier). Un avoir qui annule la facture rouvre l'appel.
+- Solde mensuel par société : collecte facturée par TTM moins rachat facturé à TTM.
+- Envoi d'une facture de rachat à TTM : le mail joint aussi le PDF d'origine de l'appel, en pièce
+  séparée (« Appel TTM 07-26110119.pdf »), en plus du PDF Factur-X de la facture (qui garde l'appel
+  en page 2). Vaut pour le mail au client, l'envoi groupé, la relance et l'essai. La confirmation
+  annonce « Pièces jointes : facture + appel » et signale un rachat sans PDF d'appel ; le journal
+  garde les noms des pièces parties. Dépôt Dext/Yooz : la facture seule. Un avoir ne joint rien.
+- Migration 0042 : mettre à jour l'app et le worker ensemble.
+
 ## 0.18.0 — 10 décembre 2026
 
 - Module **Facturation**, lot envoi (administrateurs seulement) : une facture émise part **au clic,
@@ -20,7 +42,6 @@ Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.
   worker est signalé « état inconnu » avant toute relance), alerte par mail en cas d'échec.
 - Statut **payée** posé à la main (date, montant), annulable ; frise Brouillon, Émise, Envoyée, Payée.
 - Migration 0041 : mettre à jour l'app et le worker ensemble.
-
 ## 0.17.0 — 10 décembre 2026
 
 - Nouveau module **Facturation** (socle, réservé aux administrateurs) : GMFlow sait émettre des

@@ -268,8 +268,12 @@
           <Champ libelle="Destinataires" type="textarea" bind:valeur={f.destinataires} aide="Une adresse par ligne" />
           <Champ libelle="Copie" type="textarea" bind:valeur={f.copie} />
           <Champ libelle="Objet" bind:valeur={f.objet} />
-          <Champ libelle="Texte" type="textarea" bind:valeur={f.corps} aide="Le PDF Factur-X est joint au message" />
+          <Champ libelle="Texte" type="textarea" bind:valeur={f.corps} aide={a.pieces_jointes.length
+              ? `Pièces jointes : facture + appel (${a.pieces_jointes.join(', ')})`
+              : 'Pièces jointes : le PDF Factur-X de la facture'}
+          />
         </div>
+        {#each a.avertissements as w (w)}<Bandeau ton="attention">{w}</Bandeau>{/each}
       {/if}
       {#if a.depot_vente}
         <label class="case">
@@ -294,7 +298,7 @@
         <label class="case"><input type="checkbox" bind:checked={f.renvoyer} /> <span>Renvoyer quand même</span></label>
       {/if}
       <div class="envoi-essai">
-        <Champ libelle="Essai vers" type="email" bind:valeur={essaiA} aide="Le message part à cette adresse seulement, avec le PDF" />
+        <Champ libelle="Essai vers" type="email" bind:valeur={essaiA} aide={a.pieces_jointes.length ? 'Le message part à cette adresse seulement, avec la facture et l’appel' : 'Le message part à cette adresse seulement, avec le PDF'} />
         <button type="button" class="btn sm" disabled={!essaiA.trim() || !a.boite} onclick={essayer}>Envoyer un essai</button>
       </div>
       {#if essaiInfo}<p class="petit" role="status">{essaiInfo}</p>{/if}

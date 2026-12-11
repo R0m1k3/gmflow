@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into appel_ttm (numero, societe_id, date_appel, compte, periode_debut, periode_fin,\n                                        conditions, total_ht, total_tva, total_ttc, emetteur, source, document_id)\n                 values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)\n                 on conflict do nothing returning id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "appel_ttm",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8",
+        "Date",
+        "Text",
+        "Date",
+        "Date",
+        "Text",
+        "Numeric",
+        "Numeric",
+        "Numeric",
+        "Jsonb",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "77d9c9ca416e87b188bcd1bf86f3106e061e3d576dcb20f61b0846ff8112aba0"
+}

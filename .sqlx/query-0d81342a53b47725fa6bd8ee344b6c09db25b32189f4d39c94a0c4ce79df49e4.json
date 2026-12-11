@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select extract(year from now() at time zone 'Europe/Paris')::int as \"a!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "a!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "0d81342a53b47725fa6bd8ee344b6c09db25b32189f4d39c94a0c4ce79df49e4"
+}

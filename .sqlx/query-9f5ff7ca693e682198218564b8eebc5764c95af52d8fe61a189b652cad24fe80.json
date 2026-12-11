@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into tarif_rachat (matiere, prix_tonne, debut, fin) values ($1, $2, $3, $4)\n         on conflict (lower(btrim(matiere)), debut) do update set prix_tonne = excluded.prix_tonne, fin = excluded.fin\n         returning id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "tarif_rachat",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Numeric",
+        "Date",
+        "Date"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9f5ff7ca693e682198218564b8eebc5764c95af52d8fe61a189b652cad24fe80"
+}

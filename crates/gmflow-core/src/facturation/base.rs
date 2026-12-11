@@ -742,6 +742,8 @@ fn lignes_depuis_fiche(l: &[LigneFiche]) -> Vec<LigneFacture> {
 }
 
 struct Charge {
+    /// PDF joint en pages suivantes (l'appel à facture de TTM pour un rachat).
+    annexe: Option<Vec<u8>>,
     facture: FactureAImprimer,
     societe_id: i64,
     type_avoir: bool,
@@ -751,6 +753,7 @@ struct Charge {
 /// Ce qu'il faut pour fabriquer le PDF, lu en base (dans la transaction d'émission ou pour un aperçu).
 async fn charger(
     db: &mut sqlx::PgConnection,
+    racine: &Path,
     id: i64,
     numero: Option<String>,
 ) -> Result<Charge, ErreurFacturation> {
@@ -787,7 +790,9 @@ async fn charger(
     .fetch_all(&mut *db)
     .await?;
     let avoir = f.r#type == "avoir";
+    let annexe = super::ttm::annexe_de_facture(&mut *db, racine, id).await?;
     Ok(Charge {
+        annexe,
         societe_id: f.societe_id,
         type_avoir: avoir,
         avoir_de: f.avoir_de,
@@ -925,7 +930,7 @@ pub async fn emettre(
     if statut != "brouillon" {
         return Err(ErreurFacturation::Etat("facture déjà émise".into()));
     }
-    let mut c = charger(&mut tx, id, None).await?;
+    let mut c = charger(&mut tx, racine, id, None).await?;
     let mut manque = manques(&c.facture);
     if c.type_avoir {
         match c.avoir_de {
@@ -947,9 +952,12 @@ pub async fn emettre(
         c.facture.date_echeance = Some(c.facture.date_facture);
     }
     let a_imprimer = c.facture.clone();
-    let fabrique = tokio::task::spawn_blocking(move || pdf::fabriquer(&a_imprimer))
-        .await
-        .map_err(|e| ErreurFacturation::Interne(e.into()))??;
+    let annexe = c.annexe.clone();
+    let fabrique = tokio::task::spawn_blocking(move || {
+        pdf::fabriquer_avec_annexe(&a_imprimer, annexe.as_deref())
+    })
+    .await
+    .map_err(|e| ErreurFacturation::Interne(e.into()))??;
     let xml = fabrique
         .xml
         .context("XML Factur-X absent du PDF fabriqué")?
@@ -1169,11 +1177,13 @@ pub async fn pdf_de(
     .ok_or(ErreurFacturation::Absente)?;
     if f.statut == "brouillon" {
         let mut conn = pool.acquire().await?;
-        let c = charger(&mut conn, id, None).await?;
-        let imprimable = c.facture;
-        let fabrique = tokio::task::spawn_blocking(move || pdf::fabriquer(&imprimable))
-            .await
-            .map_err(|e| ErreurFacturation::Interne(e.into()))??;
+        let c = charger(&mut conn, racine, id, None).await?;
+        let (imprimable, annexe) = (c.facture, c.annexe);
+        let fabrique = tokio::task::spawn_blocking(move || {
+            pdf::fabriquer_avec_annexe(&imprimable, annexe.as_deref())
+        })
+        .await
+        .map_err(|e| ErreurFacturation::Interne(e.into()))??;
         return Ok((fabrique.pdf, format!("brouillon-{id}.pdf")));
     }
     let (chemin, sha, numero) = f

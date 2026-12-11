@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select emetteur from appel_ttm where coalesce(btrim(emetteur->>'adresse'), '') <> ''\n             order by id desc limit 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "emetteur",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "appel_ttm",
+            "name": "emetteur"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "c6bc760add6cc78a11721010868a589ffc990af117a735fedd2362f42c2e5ec3"
+}

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select statut from appel_ttm where id = $1 for update",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "statut",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "appel_ttm",
+            "name": "statut"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "a2215beefe17f567426f6dc83b05545f5eb85df22e161f0da14dc274949275bb"
+}

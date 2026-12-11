@@ -52,6 +52,39 @@ Un brouillon donne un aperçu avec filigrane, sans XML. À faire passer par un v
 `gmflow-app/tests/facturation.rs` (refus non-admin sur chaque route, parcours complet).
 Exemples de PDF : `GMFLOW_EXEMPLES=/dossier cargo test -p gmflow-core --test facturation_pdf`.
 
+## Rachat TTM (0.19.0, lot 3)
+
+TTM Environnement rachète le carton et le plastique des magasins : elle envoie un « appel de
+facture » (n°, date, compte, lignes matière / tonnes / prix à la tonne), le magasin émet la facture
+de rachat. Tout est réservé aux administrateurs (`/api/facturation/ttm/*`, page
+`/facturation/appels-ttm`).
+
+- **Lecture** (`worker/src/lecture/appel.rs`) : un PDF dont le début dit « appel de facture » (ou
+  déposé à la main) est lu avec son propre schéma, jamais comme une facture. Le document a le type
+  `appel_facture` et l'état `ignore` (ni liste, ni dépôt, ni rapprochement) ; `ttm::ranger_document`
+  crée la fiche `appel_ttm` (n° unique par `numero_cle`, copie du PDF sous `appels-ttm/`). Texte du
+  PDF ou OCR d'un scan : les deux sont reconnus.
+- **Contrôles** (`ttm::alertes`) : bloquants (société inconnue ou non émettrice, aucune ligne, poids
+  ou prix absent, tonnes × prix différent du montant, somme différente du total) et avertissements
+  (écart de tarif, unité autre que T, TVA non nulle). L'état d'un appel se déduit : `a_verifier`,
+  `pret`, `brouillon`, `facturee`, `deja_facture`, `ecarte`.
+- **Facture de rachat** (`ttm::creer_facture`) : brouillon de nature rachat, client TTM, TVA 0 %
+  autoliquidation, échéance 45 jours fin de mois, virement. À l'émission, l'appel est la page 2 du
+  PDF : Typst ne peut pas inclure un PDF en PDF/A, les pages sont rastérisées (`pdftoppm`) et le PDF
+  d'origine est joint (relation `supplement`) ; le Factur-X reste valide.
+- **Rattrapage** : dépôt de PDF (`POST /depot`, lecture suivie par `GET /depots`), saisie à la main,
+  ou « déjà facturé hors GMFlow » (n° externe facultatif) : l'appel compte dans le solde sans facture.
+- **Envoi** : le mail au client (et l'essai, la relance, l'envoi groupé : même chemin du worker,
+  `envoi_facture::pieces_en_plus`) joint les PDF d'origine des appels liés (`ttm::pieces_jointes_de_facture`,
+  empreinte revérifiée, nom `Appel TTM <n°>.pdf`) après le PDF de la facture. `GET .../envoi` donne
+  `pieces_jointes` et `avertissements` (rachat sans appel lié, appel saisi à la main sans PDF) pour la
+  confirmation ; le journal `facture_envoyee` garde `pieces`. Pas de pièce en plus pour le dépôt
+  Dext/Yooz (l'appel est déjà page 2 du PDF : un seul fichier à classer) ni pour un avoir.
+- **Solde** (`GET /solde?annee=`) : par société et par mois, collecte (factures et avoirs reçus de TTM)
+  moins rachat (factures et avoirs émis, appels déjà facturés).
+- **Tarifs** (`tarif_rachat`) : prix à la tonne par matière et par période.
+- Corpus : l'appel modèle `TTM/07-26110119` (un scan lu par OCR) est dans le corpus de rejeu
+  (`docs/corpus.md`).
 ## Envoi (0.18.0)
 
 Tout est au clic, après confirmation (`confirme: true` dans le corps, sinon 400) ; jamais

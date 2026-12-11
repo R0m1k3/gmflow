@@ -205,7 +205,8 @@ pub struct Construit {
     pub brut: Vec<u8>,
 }
 
-/// Mail au client : texte, puis le PDF Factur-X en pièce jointe. `de` est l'adresse de la boîte.
+/// Mail au client : texte, puis le PDF Factur-X en pièce jointe (et `en_plus`, les appels TTM). `de` est l'adresse de la boîte.
+#[allow(clippy::too_many_arguments)]
 pub fn construire(
     de: &str,
     nom: Option<&str>,
@@ -214,6 +215,7 @@ pub fn construire(
     objet: &str,
     corps: &str,
     piece: Option<(&str, Vec<u8>)>,
+    en_plus: &[(String, Vec<u8>)],
 ) -> anyhow::Result<Construit> {
     let de_boite = Mailbox::new(
         nom.map(str::to_string).filter(|n| !n.trim().is_empty()),
@@ -243,12 +245,17 @@ pub fn construire(
     let texte = SinglePart::plain(corps.to_string());
     let message = match piece {
         None => b.singlepart(texte)?,
-        Some((nom_pj, contenu)) => b.multipart(
-            MultiPart::mixed().singlepart(texte).singlepart(
-                Attachment::new(nom_pj.to_string())
-                    .body(contenu, ContentType::parse("application/pdf").unwrap()),
-            ),
-        )?,
+        Some((nom_pj, contenu)) => {
+            let pdf = || ContentType::parse("application/pdf").unwrap();
+            let mut m = MultiPart::mixed()
+                .singlepart(texte)
+                .singlepart(Attachment::new(nom_pj.to_string()).body(contenu, pdf()));
+            // Pièces en plus (appels TTM d'une facture de rachat), après le PDF de la facture.
+            for (nom, contenu) in en_plus {
+                m = m.singlepart(Attachment::new(nom.clone()).body(contenu.clone(), pdf()));
+            }
+            b.multipart(m)?
+        }
     };
     let brut = message.formatted();
     Ok(Construit {
@@ -395,6 +402,10 @@ pub struct Apercu {
     pub depot_achat_propose: bool,
     /// Ce qui empêche l'envoi au client (aucun destinataire, pas de boîte...).
     pub blocages: Vec<String>,
+    /// Pièces jointes en plus du PDF de la facture (appels TTM), par nom de fichier.
+    pub pieces_jointes: Vec<String>,
+    /// À savoir avant d'envoyer (appel sans PDF, rachat sans appel) : ne bloque pas.
+    pub avertissements: Vec<String>,
     /// Adresse proposée pour l'essai (première adresse d'alerte des administrateurs).
     pub essai_a: Option<String>,
     #[serde(with = "date_iso::option")]
@@ -555,6 +566,7 @@ pub async fn apercu(pool: &PgPool, facture_id: i64) -> Result<Apercu, ErreurEnvo
         )),
         _ => {}
     }
+    let (pieces_jointes, avertissements) = super::ttm::pieces_annoncees(pool, facture_id).await?;
     let depot_vente = depot_de(pool, e.societe_id).await?;
     let depot_achat = match e.client_societe_id {
         Some(s) => depot_de(pool, s).await?,
@@ -583,6 +595,8 @@ pub async fn apercu(pool: &PgPool, facture_id: i64) -> Result<Apercu, ErreurEnvo
         depot_achat_propose: e.nature == "rtmp" && depot_achat.is_some(),
         depot_achat: depot_achat.map(apercu_depot),
         blocages,
+        pieces_jointes,
+        avertissements,
         essai_a: crate::expedition::destinataires_alertes(pool)
             .await?
             .into_iter()

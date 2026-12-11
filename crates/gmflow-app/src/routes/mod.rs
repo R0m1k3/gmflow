@@ -17,6 +17,7 @@ pub mod documents;
 pub mod export_phenix;
 pub mod facturation;
 pub mod facturation_envoi;
+pub mod facturation_ttm;
 pub mod fichiers;
 #[cfg(feature = "ts")]
 pub mod formes;
@@ -388,6 +389,7 @@ pub fn routeur(etat: Etat, store: PostgresStore, web: Option<PathBuf>) -> Router
             "/admin/utilisateurs/{id}",
             put(admin_utilisateurs::modifier),
         )
+        .nest("/facturation/ttm", facturation_ttm::routeur(etat.clone()))
         .nest("/facturation", facturation::routeur(etat.clone()))
         .fallback(api_inconnue)
         .layer(middleware::from_fn(exiger_entete))

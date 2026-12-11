@@ -35,7 +35,7 @@ vocabulaire! {
     /// `brouillon_reponse.statut`.
     StatutBrouillon { Generation, Propose, Modifie, Envoi, Envoye, Abandonne }
     /// `document.type`.
-    TypeDocument { Facture, Avoir, Bl, Relance, Devis, Autre }
+    TypeDocument { Facture, Avoir, Bl, Relance, Devis, Autre, AppelFacture }
     /// Types de document qu'on valide (file « À valider », fil d'un fournisseur).
     TypePiece { Facture, Avoir, Bl }
     /// `document.etat` (lecture).

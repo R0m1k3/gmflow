@@ -15,6 +15,7 @@ use sqlx::PgPool;
 
 use crate::Contexte;
 
+mod appel;
 mod tranches;
 
 /// Documents mis en file par tour de pompe.
@@ -1582,6 +1583,15 @@ pub async fn lire(
 /// des BL et des factures. Une erreur ici ne remet pas la lecture en cause : elle est
 /// journalisée, et la fiche du document permet de relancer les contrôles.
 pub async fn apres_lecture(ctx: &Contexte, document_id: i64) {
+    // Appel à facture TTM : rangé dans Facturation, ni fournisseur, ni contrôles de dépôt, ni rapprochement.
+    if let Ok(Some(t)) = sqlx::query_scalar!("select type from document where id = $1", document_id)
+        .fetch_optional(&ctx.pool)
+        .await
+        && t.as_deref() == Some(gmflow_core::facturation::ttm::TYPE_DOCUMENT)
+    {
+        appel::ranger(ctx, document_id).await;
+        return;
+    }
     let etat = sqlx::query_scalar!("select etat from document where id = $1", document_id)
         .fetch_optional(&ctx.pool)
         .await;
@@ -1791,12 +1801,43 @@ async fn lire_pris(
         }
         Some(_) => None,
     };
+    // Appel à facture de TTM (module Facturation) : sa propre lecture, hors factures et BL. Le
+    // texte est celui de la couche texte du PDF, ou celui que l'OCR local en a tiré.
+    let texte_appel = match (&aiguillage, &ocr) {
+        (
+            Aiguillage::Texte {
+                voie: Voie::PdfTexte,
+                texte,
+                ..
+            },
+            None,
+        ) => Some((Voie::PdfTexte, texte.clone())),
+        // PDF avec OCR (couche texte complétée, ou scan) : le texte de l'OCR.
+        (
+            Aiguillage::Texte { .. }
+            | Aiguillage::Scan {
+                extension: "pdf", ..
+            },
+            Some((voie, t)),
+        ) => Some((*voie, t.texte.clone())),
+        _ => None,
+    }
+    .filter(|(_, t)| {
+        decoupe.is_none() && par_tranches.is_none() && appel::a_lire(t, &e.expediteur)
+    });
     let lu = match aiguillage {
         _ if decoupe.is_some() => decoupe.take().unwrap_or_default(),
         _ if par_tranches.is_some() => match par_tranches.take().flatten() {
             Some(lu) => lu,
             None => return Ok(()),
         },
+        _ if texte_appel.is_some() => {
+            let (voie, texte) = texte_appel.unwrap_or((Voie::PdfTexte, String::new()));
+            match appel::lire(ctx, id, voie, &texte, &soc, hors_quota).await? {
+                Some(lu) => lu,
+                None => return Ok(()),
+            }
+        }
         _ if ocr.is_some() => {
             let Some((voie, t)) = ocr.take() else {
                 unreachable!("OCR vérifié")
