@@ -2,6 +2,14 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.20.1 — 11 décembre 2026
+
+- Export Phénix : le CLAC'DOIGT LE TIGRE de PYRAGRIC (réf. P052189, « PRESENTOIR X 50 BOITES »)
+  est facturé au présentoir mais vendu à la boîte. Dans la trame et la matrice, la quantité est
+  multipliée par le « x 50 » de la désignation et le prix d'achat divisé d'autant (facture
+  126120084 : 60 présentoirs à 11,50 € → 3 000 boîtes à 0,23 €), et la ligne n'est plus vue
+  comme un lot. Règle propre à cet article (liste `VENDUS_AU_PRESENTOIR`).
+
 ## 0.20.0 — 10 décembre 2026
 
 - **Facturation, RTMP mensuelle** (réservé aux administrateurs) : MS CONSULTANTS facture chaque mois

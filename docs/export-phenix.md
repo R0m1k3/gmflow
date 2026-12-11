@@ -35,6 +35,10 @@ modèles du magasin :
   une quantité inférieure à N compte des cartons : quantité = Qté × N, prix d'achat = prix ÷ N,
   et la ligne n'est pas un lot. Qté de N ou plus (cartons ou unités ?) : exportée telle
   qu'imprimée, avec une alerte (`export_phenix::carton`).
+- **Présentoir vendu à l'unité** (`export_phenix::presentoir`, liste `VENDUS_AU_PRESENTOIR` par
+  gencod, un article à la fois, sur demande de Michael) : PYRAGRIC P052189 « CLAC'DOIGT® LE TIGRE®
+  PRESENTOIR X 50 BOITES », facturé au présentoir, vendu à la boîte. Quantité facturée × N et prix
+  d'achat ÷ N (N = le « x N » de la désignation), pas un lot.
 ## Lots (`gmflow_core::lots`, bloc « Lots » de la fiche)
 
 - **Un lot** : une ligne dont le fournisseur donne les composants (BL JJA en Excel : feuille
