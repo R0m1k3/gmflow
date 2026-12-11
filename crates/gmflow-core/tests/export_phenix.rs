@@ -774,10 +774,7 @@ async fn lot_recree_sous_un_autre_article_que_celui_du_gencod() {
         json!({ "articles": [{ "no_id": "190399", "codein": "498206", "libelle1": "BOITE PU BONIE KAKI X4",
                                "gtin": "3560231319915", "ref_fou_principale": "222970B.", "codefou_principal": "J009" }] }),
     );
-    r.insert(
-        cle("/appro/article/190399", &[]),
-        json!({ "lots": [] }),
-    );
+    r.insert(cle("/appro/article/190399", &[]), json!({ "lots": [] }));
     // Serveur sans filtre `ref` : n'importe quels articles, écartés par leur fiche.
     r.insert(
         cle("/articles", &[("codefou", "J009"), ("limit", "20"), ("ref", "222970B")]),
