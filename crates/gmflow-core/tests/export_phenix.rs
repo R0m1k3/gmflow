@@ -1256,3 +1256,48 @@ fn pas_de_carton_sans_x_n_egal_au_pcb() {
     };
     assert_eq!(export_phenix::carton(&l), export_phenix::Carton::Non);
 }
+
+/// Facture PYRAGRIC 126120084 : 10 cartons de présentoirs de 50 boîtes, 11,50 € le présentoir,
+/// 690 € ; le magasin vend la boîte (0,23 €).
+fn clac_doigt(gencod: &str) -> LigneBl {
+    LigneBl {
+        rang: 0,
+        reference: Some("P052189".into()),
+        designation: Some("CLAC'DOIGT® LE TIGRE® PRESENTOIR X 50 BOITES".into()),
+        gencod: Some(gencod.into()),
+        quantite: Some(dec!(60)),
+        colis: Some(dec!(10)),
+        prix_unitaire_ht: Some(dec!(11.5)),
+        montant_ht: Some(dec!(690)),
+        taux_tva: Some(dec!(20)),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn presentoir_pyragric_exporte_a_la_boite() {
+    let l = clac_doigt("3219030001896");
+    assert_eq!(export_phenix::presentoir(&l), Some(dec!(50)));
+    assert_eq!(export_phenix::unites(&l), Some(dec!(3000)));
+    assert_eq!(export_phenix::prix_achat(&l), (Some(dec!(0.23)), None));
+    // Pas un lot.
+    assert!(lots::analyser(std::slice::from_ref(&l)).is_empty());
+    let t = export_phenix::trame(std::slice::from_ref(&l), Some("P021"), Colonnes::LesDeux);
+    assert!(t.alertes.is_empty(), "{:?}", t.alertes);
+    assert_eq!(num(&t.rangees[0], "Qté à commander"), Some(dec!(3000)));
+    assert_eq!(num(&t.rangees[0], "PrixAchat"), Some(dec!(0.23)));
+    assert_eq!(val(&t.rangees[0], "TauxTva"), None);
+    let m = export_phenix::matrice(std::slice::from_ref(&l), Colonnes::LesDeux);
+    assert!(m.alertes.is_empty(), "{:?}", m.alertes);
+    assert_eq!(num(&m.rangees[0], "QTECDE"), Some(dec!(3000)));
+    assert_eq!(num(&m.rangees[0], "PA"), Some(dec!(0.23)));
+}
+
+#[test]
+fn presentoir_seulement_pour_l_article_de_la_regle() {
+    // Même désignation, autre gencod : exporté tel qu'imprimé.
+    let l = clac_doigt("3017620422003");
+    assert_eq!(export_phenix::presentoir(&l), None);
+    assert_eq!(export_phenix::unites(&l), Some(dec!(60)));
+    assert_eq!(export_phenix::prix_achat(&l), (Some(dec!(11.5)), None));
+}

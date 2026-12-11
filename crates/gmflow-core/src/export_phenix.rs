@@ -253,6 +253,43 @@ fn pousser(r: &mut Rangee, col: &'static str, c: Option<Cellule>) {
 
 /// Quantité livrée en unités : colis × PCB quand le BL donne les deux, sinon la quantité.
 pub fn unites(l: &LigneBl) -> Option<Decimal> {
+    let u = unites_facturees(l)?;
+    Some(match presentoir(l) {
+        Some(n) => arrondi(u * n, montant::DEC_QUANTITE),
+        None => u,
+    })
+}
+
+/// Articles facturés au présentoir mais vendus à l'unité par le magasin (gencod du fournisseur) :
+/// le « x N » de la désignation est le nombre d'unités du présentoir.
+/// PYRAGRIC P052189 « CLAC'DOIGT® LE TIGRE® PRESENTOIR X 50 BOITES » (facture 126120084 : 60
+/// présentoirs à 11,50 € = 3 000 boîtes à 0,23 €).
+const VENDUS_AU_PRESENTOIR: &[&str] = &["3219030001896"];
+
+/// Nombre d'unités du présentoir (le « x N » de la désignation) pour un article de
+/// [`VENDUS_AU_PRESENTOIR`] ; `None` pour tout autre article, ou sans « x N » lisible.
+pub fn presentoir(l: &LigneBl) -> Option<Decimal> {
+    let g = l.gencod.as_deref().map(str::trim)?;
+    if !VENDUS_AU_PRESENTOIR.contains(&g) {
+        return None;
+    }
+    let d = DIMENSION.replace_all(l.designation.as_deref()?, " ");
+    FOIS.captures_iter(&d)
+        .filter_map(|c| c.iter().skip(1).flatten().next())
+        .filter_map(|n| n.as_str().parse::<Decimal>().ok())
+        .find(|n| *n > Decimal::ONE)
+}
+
+static DIMENSION: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(r"(?i)\d+(?:[.,]\d+)?\s?x\s?\d+(?:[.,]\d+)?").expect("motif de dimension")
+});
+static FOIS: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+    regex::Regex::new(r"(?i)(?:^|[^\p{L}\d.,])(?:x\s?(\d{1,3})|(\d{1,3})\s?x)(?:$|[^\p{L}\d])")
+        .expect("motif « x N »")
+});
+
+/// Quantité facturée en unités du fournisseur (avant la règle des présentoirs).
+fn unites_facturees(l: &LigneBl) -> Option<Decimal> {
     match (l.colis, l.pcb) {
         (Some(c), Some(p)) if c > ZERO && p > ZERO => Some(arrondi(c * p, montant::DEC_QUANTITE)),
         (_, Some(p)) if carton(l) == Carton::Sur => {
@@ -279,15 +316,9 @@ pub enum Carton {
 /// unitaire donne le montant de la ligne (remise déduite) : la quantité imprimée peut être un
 /// nombre de cartons. Elle l'est sûrement quand elle est inférieure à N.
 pub fn carton(l: &LigneBl) -> Carton {
-    use regex::Regex;
-    use std::sync::LazyLock;
-    static DIMENSION: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?i)\d+(?:[.,]\d+)?\s?x\s?\d+(?:[.,]\d+)?").expect("motif de dimension")
-    });
-    static FOIS: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(r"(?i)(?:^|[^\p{L}\d.,])(?:x\s?(\d{1,3})|(\d{1,3})\s?x)(?:$|[^\p{L}\d])")
-            .expect("motif « x N »")
-    });
+    if presentoir(l).is_some() {
+        return Carton::Non;
+    }
     let (None, Some(p), Some(q), Some(pu), Some(m), Some(d)) = (
         l.colis,
         l.pcb,
@@ -333,6 +364,10 @@ pub fn prix_achat(l: &LigneBl) -> (Option<Decimal>, Option<Decimal>) {
         .filter(|r| *r > ZERO && *r < Decimal::ONE_HUNDRED);
     let u = unites(l);
     match l.prix_unitaire_ht.filter(|p| *p > ZERO) {
+        Some(pu) if presentoir(l).is_some() => {
+            let n = presentoir(l).unwrap_or(Decimal::ONE);
+            (Some(arrondi(pu / n, montant::DEC_PRIX)), remise)
+        }
         Some(pu) if carton(l) == Carton::Sur => {
             let p = l.pcb.unwrap_or(Decimal::ONE);
             (Some(arrondi(pu / p, montant::DEC_PRIX)), remise)
