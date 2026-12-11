@@ -42,6 +42,10 @@
     ouvrir: '<path d="M15 3h6v6M10 14 21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
     crayon: '<path d="M17 3a2.8 2.8 0 0 1 4 4L7.5 20.5 2 22l1.5-5.5z"/><path d="m15 5 4 4"/>',
     plus: '<path d="M12 5v14M5 12h14"/>',
+    repondre: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 6 6v4"/>',
+    calendrier: '<path d="M3 5h18v16H3zM3 10h18M8 3v4M16 3v4"/>',
+    recu: '<path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2zM9 8h6M9 12h6"/>',
+    'facture-emise': '<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h7M14 3v5h5v5M15 19h6M18 16l3 3-3 3"/>',
     rafraichir: '<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/>'
   } as const;
   export type NomIcone = keyof typeof TRACES;
