@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update envoi_facture set etat = 'attente', message = null, pris_le = null, termine_le = null,\n             demande_le = now(), auteur_id = $2\n         where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4d0d080757c392a642c65442a6b003c7f3023773f8c1ca8a07fc84f996ac67c4"
+}

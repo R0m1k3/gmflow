@@ -19,6 +19,24 @@ Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.
 - Solde mensuel par société : collecte facturée par TTM moins rachat facturé à TTM.
 - Migration 0042 : mettre à jour l'app et le worker ensemble.
 
+## 0.18.0 — 10 décembre 2026
+
+- Module **Facturation**, lot envoi (administrateurs seulement) : une facture émise part **au clic,
+  après confirmation**, jamais seule. Le mail part depuis la boîte de la société qui émet (SMTP de
+  la boîte, réglée sur la société, sinon sa première boîte avec SMTP), le PDF Factur-X en pièce
+  jointe, avec copie dans le dossier des envoyés de la boîte.
+- Réglages d'envoi sur le **client facturé** : destinataires, copie, objet et texte du mail, avec
+  les variables `{numero}`, `{mois}`, `{montant}`, `{client}`, `{societe}`, `{date}`, `{echeance}`,
+  `{type}` (une variable inconnue est refusée à l'enregistrement). Le message est figé à la demande
+  et modifiable dans la confirmation. « Envoyer un essai » : le même message, vers l'adresse d'un
+  administrateur seulement.
+- **Dépôt Dext/Yooz** aux adresses déjà configurées : en facture de vente chez l'émetteur, et pour
+  la RTMP (client = une de nos sociétés) aussi en facture d'achat chez la société facturée.
+- **Envoi groupé** (« Envoyer les 12 factures sélectionnées »), **journal d'envoi** par facture et
+  global, **relance** d'un envoi en échec (jamais rejoué seul ; un envoi interrompu par un arrêt du
+  worker est signalé « état inconnu » avant toute relance), alerte par mail en cas d'échec.
+- Statut **payée** posé à la main (date, montant), annulable ; frise Brouillon, Émise, Envoyée, Payée.
+- Migration 0041 : mettre à jour l'app et le worker ensemble.
 ## 0.17.0 — 10 décembre 2026
 
 - Nouveau module **Facturation** (socle, réservé aux administrateurs) : GMFlow sait émettre des

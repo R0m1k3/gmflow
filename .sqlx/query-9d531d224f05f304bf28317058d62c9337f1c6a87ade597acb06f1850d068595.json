@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into envoi_facture (facture_id, client_id, societe_id, canal, boite_id, destinataires,\n             objet, corps, auteur_id)\n         values ($1, $2, $3, 'essai', $4, $5, $6, $7, $8) returning id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "envoi_facture",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8",
+        "TextArray",
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9d531d224f05f304bf28317058d62c9337f1c6a87ade597acb06f1850d068595"
+}

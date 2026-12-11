@@ -177,6 +177,17 @@ const actionsBrouillon: FabriqueActions = (f, c) =>
         { libelle: 'Supprimer', onclick: c.supprimer, danger: true, desactive: c.enCours }
       ];
 
+/** Envoi (lot 2) : Envoyer… est le bouton principal d'une facture émise ; Marquer payée… et Renvoyer… à côté. */
+const actionsEnvoi: FabriqueActions = (f, c) => {
+  const ouvrir = (nom: string) => (typeof c[nom] === 'function' ? (c[nom] as () => void) : undefined);
+  if (!['emise', 'envoyee', 'payee'].includes(f.statut)) return [];
+  const a: Action[] = [];
+  if (f.statut === 'emise') a.push({ libelle: 'Envoyer…', onclick: ouvrir('envoyer'), desactive: c.enCours });
+  else a.push({ libelle: 'Renvoyer…', onclick: ouvrir('envoyer'), desactive: c.enCours });
+  if (f.type === 'facture' && f.statut !== 'payee') a.push({ libelle: 'Marquer payée…', onclick: ouvrir('marquerPayee'), desactive: c.enCours });
+  return a;
+};
+
 const actionsEmise: FabriqueActions = (f, c) =>
   f.statut === 'brouillon'
     ? []
@@ -190,7 +201,7 @@ const actionsEmise: FabriqueActions = (f, c) =>
  * secondaires. Lots 2-4 : ajouter une fabrique à ce tableau (Envoyer… avant `actionsEmise` pour
  * en faire le bouton principal d'une facture émise).
  */
-export const ACTIONS_FACTURE: FabriqueActions[] = [actionsBrouillon, actionsEmise];
+export const ACTIONS_FACTURE: FabriqueActions[] = [actionsBrouillon, actionsEnvoi, actionsEmise];
 
 export function barreActions(f: FicheFactureEmise, ctx: ContexteActions): { principal: Action; secondaires: Action[] } {
   const toutes = ACTIONS_FACTURE.flatMap((fab) => fab(f, ctx));
