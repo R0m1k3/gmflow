@@ -2,6 +2,15 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.20.3 — 11 décembre 2026
+
+- Lots : quand le gencod de la pièce mène à une ancienne fiche sans composants, GMFlow cherche
+  aussi le lot créé au magasin sous un autre article (même référence fournisseur, sinon même
+  libellé chez le fournisseur) et le prend s'il a ses composants. Facture JJA
+  JJASA26FAC0170716 : le « Lot de 4 boîtes Bonie PU kaki » (gencod → fiche 498206 sans
+  composants) est retrouvé comme lot 503118 à 4 composants, « existe » au lieu de « à décider ».
+- Bloc Lots : chaque lot affiche la référence et le gencod lus sur la facture ou le BL.
+
 ## 0.20.2 — 11 décembre 2026
 
 - **Barre latérale réorganisée en deux espaces** : un sélecteur « Achats | Facturation » (administrateurs)

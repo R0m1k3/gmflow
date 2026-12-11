@@ -7,7 +7,7 @@
   import { ecrireMontant, lireMontant } from './DocOutils.ts';
   import Etiquette from './Etiquette.svelte';
   import Icone from './Icone.svelte';
-  import { aDecider, decidable, enfantVide, phraseTotal, sousTexte } from './lotsOutils.ts';
+  import { aDecider, codesLus, decidable, enfantVide, phraseTotal, sousTexte } from './lotsOutils.ts';
 
   let {
     id,
@@ -151,7 +151,7 @@
         {#if decidable(l)}
           <button type="button" class="tete" aria-expanded={ouvert} onclick={() => (ouverts[l.ligne_id] = !ouvert)}>
             <Icone nom={ouvert ? 'bas' : 'droite'} class="chevron" />
-            <span class="txt"><b>{l.designation ?? l.reference ?? `Ligne ${l.rang + 1}`}</b><span class="sous">{sousTexte(l, id)}</span></span>
+            <span class="txt"><b>{l.designation ?? l.reference ?? `Ligne ${l.rang + 1}`}</b>{#if codesLus(l)}<span class="sous codes num">{codesLus(l)}</span>{/if}<span class="sous">{sousTexte(l, id)}</span></span>
           </button>
           <span class="choix" role="group" aria-label="Décision pour ce lot">
             <button type="button" aria-pressed={l.creer === true} disabled={occupe !== null} onclick={() => decider(l, true)}>Créer</button>
@@ -159,7 +159,7 @@
           </span>
         {:else}
           <span class="tete fixe">
-            <span class="txt"><b>{l.designation ?? l.reference ?? `Ligne ${l.rang + 1}`}</b><span class="sous">{sousTexte(l, id)}</span></span>
+            <span class="txt"><b>{l.designation ?? l.reference ?? `Ligne ${l.rang + 1}`}</b>{#if codesLus(l)}<span class="sous codes num">{codesLus(l)}</span>{/if}<span class="sous">{sousTexte(l, id)}</span></span>
           </span>
           <span class="etiq-fixe">{l.etat === 'existe' ? 'existe' : 'identique'}</span>
         {/if}
