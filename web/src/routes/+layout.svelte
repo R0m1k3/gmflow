@@ -154,63 +154,68 @@
   }
 
   // ---------- Menu ----------
-  // Rangé dans l'ordre du trajet d'une pièce : 1 Courrier, 2 Pièces, 3 Fournisseurs, 4 Compta (étape F).
+  // Menu en deux espaces : Achats (Courrier, pièces reçues, compta) et Facturation (admins).
   // `tel` : présent dans les onglets du bas sur téléphone.
   // `compteur` : badge (choses à faire) ; `aFaire` : où mène le lien quand il y en a (le filtre « À contrôler »).
-  type Lien = { href: string; texte: string; court: string; icone: NomIcone; tel: boolean; compteur?: () => number; aFaire?: string; echecs?: () => number; echec?: string };
-  type Groupe = { titre: string; numero?: number; admin?: boolean; liens: Lien[] };
+  type Lien = { href: string; texte: string; court: string; icone: NomIcone; tel: boolean; compteur?: () => number; aFaire?: string; aFaireTitre?: string; echecs?: () => number; echec?: string };
+  type Espace = 'achats' | 'facturation';
+  type Groupe = { titre: string; espace: Espace; liens: Lien[] };
+  // Deux espaces : Achats (le quotidien) et Facturation (réservé aux admins, une fois par mois).
+  // La barre ne montre que les liens de l'espace de la page ouverte.
   const groupes: Groupe[] = [
-    { titre: '', liens: [{ href: '/', texte: 'Accueil', court: 'Accueil', icone: 'maison', tel: true }] },
     {
-      titre: 'Courrier',
-      numero: 1,
+      titre: '',
+      espace: 'achats',
       liens: [
+        { href: '/', texte: 'Accueil', court: 'Accueil', icone: 'maison', tel: true },
         { href: '/mails', texte: 'Mails', court: 'Mails', icone: 'mail', tel: true },
-        { href: '/a-repondre', texte: 'À répondre', court: 'Répondre', icone: 'envoyer', tel: true, compteur: () => compteurs.aRepondre }
+        { href: '/a-repondre', texte: 'À répondre', court: 'Répondre', icone: 'repondre', tel: true, compteur: () => compteurs.aRepondre }
       ]
     },
     {
-      titre: 'Pièces',
-      numero: 2,
+      titre: 'Pièces reçues',
+      espace: 'achats',
       liens: [
         { href: '/factures', texte: 'Factures', court: 'Factures', icone: 'fichier', tel: true, compteur: () => compteurs.factures, aFaire: '/factures?filtre=a-valider' },
         { href: '/avoirs', texte: 'Avoirs', court: 'Avoirs', icone: 'avoir', tel: false, compteur: () => compteurs.avoirs, aFaire: '/avoirs?filtre=a-valider' },
-        { href: '/bl', texte: 'Bons de livraison', court: 'BL', icone: 'camion', tel: true, compteur: () => compteurs.bl, aFaire: '/bl?filtre=a-valider' }
-      ]
-    },
-    {
-      titre: 'Fournisseurs',
-      numero: 3,
-      liens: [
-        { href: '/fournisseurs', texte: 'Fournisseurs', court: 'Fournisseurs', icone: 'batiment', tel: false },
-        { href: '/fournisseurs?onglet=nouveaux', texte: 'À confirmer', court: 'À confirmer', icone: 'coche', tel: false, compteur: () => compteurs.fournisseursAConfirmer }
+        { href: '/bl', texte: 'Bons de livraison', court: 'BL', icone: 'camion', tel: true, compteur: () => compteurs.bl, aFaire: '/bl?filtre=a-valider' },
+        // « À confirmer » n'est plus un lien à part : c'est le compteur de Fournisseurs.
+        { href: '/fournisseurs', texte: 'Fournisseurs', court: 'Fournisseurs', icone: 'batiment', tel: false, compteur: () => compteurs.fournisseursAConfirmer, aFaire: '/fournisseurs?onglet=nouveaux', aFaireTitre: 'à confirmer' }
       ]
     },
     {
       titre: 'Compta',
-      numero: 4,
+      espace: 'achats',
       liens: [
         { href: '/envois', texte: 'Envois Dext / Yooz', court: 'Envois', icone: 'envoyer', tel: false, echecs: () => compteurs.echecsFactures + compteurs.echecsAvoirs, echec: '/envois?filtre=echec' },
         { href: '/bl?filtre=valides', texte: 'Export Phénix', court: 'Phénix', icone: 'telecharger', tel: false },
         { href: '/bilan', texte: 'Bilan du mois', court: 'Bilan', icone: 'graphique', tel: false }
       ]
     },
-    // Facturation (factures émises) : groupe à part, réservé aux admins (masqué aux autres comptes).
     {
-      titre: 'Facturation',
-      admin: true,
+      titre: 'Chaque mois',
+      espace: 'facturation',
       liens: [
-        { href: '/facturation/factures', texte: 'Factures émises', court: 'Émises', icone: 'fichier', tel: false },
-        { href: '/facturation/preparer', texte: 'Préparer le mois', court: 'Mois', icone: 'graphique', tel: false },
-        { href: '/facturation/clients', texte: 'Clients', court: 'Clients', icone: 'utilisateurs', tel: false },
-        { href: '/facturation/appels-ttm', texte: 'Appels TTM', court: 'TTM', icone: 'envoyer', tel: false },
-        { href: '/facturation/envois', texte: 'Envois', court: 'Envois', icone: 'envoyer', tel: false }
+        { href: '/facturation/preparer', texte: 'Préparer le mois', court: 'Mois', icone: 'calendrier', tel: false },
+        { href: '/facturation/factures', texte: 'Factures émises', court: 'Émises', icone: 'facture-emise', tel: false },
+        { href: '/facturation/appels-ttm', texte: 'Appels TTM', court: 'TTM', icone: 'recu', tel: false },
+        { href: '/facturation/envois', texte: 'Envois aux clients', court: 'Envois', icone: 'envoyer', tel: false }
       ]
+    },
+    {
+      titre: 'Fiches',
+      espace: 'facturation',
+      liens: [{ href: '/facturation/clients', texte: 'Clients', court: 'Clients', icone: 'utilisateurs', tel: false }]
     }
   ];
-  const groupesVisibles = $derived(groupes.filter((g) => !g.admin || admin));
-  const tousLiens = $derived(groupesVisibles.flatMap((g) => g.liens));
-  const onglets = $derived(tousLiens.filter((l) => l.tel));
+  const ESPACES: { id: Espace; texte: string; href: string }[] = [
+    { id: 'achats', texte: 'Achats', href: '/' },
+    { id: 'facturation', texte: 'Facturation', href: '/facturation/preparer' }
+  ];
+  const espace = $derived<Espace>(admin && page.url.pathname.startsWith('/facturation') ? 'facturation' : 'achats');
+  const groupesVisibles = $derived(groupes.filter((g) => g.espace === espace));
+  const tousLiens = groupes.flatMap((g) => g.liens);
+  const onglets = tousLiens.filter((l) => l.tel);
   /** Le lien correspond-il à l'adresse ? Un lien avec paramètres (« À confirmer ») exige ces paramètres. */
   function correspond(href: string): boolean {
     const [chemin, requete] = href.split('?');
@@ -311,15 +316,23 @@
         <a class="lien" href="/recherche" class:cur={surRecherche}><Icone nom="chercher" /><span class="t">Chercher</span></a>
       {/if}
 
-      <nav class="groupes">
+      {#if admin}
+        <nav class="espaces" aria-label="Espace">
+          {#each ESPACES as es (es.id)}
+            <a href={es.href} class:cur={espace === es.id} aria-current={espace === es.id ? 'true' : undefined}>{es.texte}</a>
+          {/each}
+        </nav>
+      {/if}
+
+      <nav class="groupes" aria-label={espace === 'facturation' ? 'Facturation' : 'Achats'}>
         {#each groupesVisibles as g (g.titre)}
-          <div class="groupe" class:groupe-admin={g.admin}>
-            {#if g.titre}<div class="g-titre">{#if g.numero}<span class="g-num" aria-hidden="true">{g.numero}</span>{/if}{g.titre}{#if g.admin}<span class="g-admin">Admin</span>{/if}</div>{/if}
+          <div class="groupe">
+            {#if g.titre}<div class="g-titre">{g.titre}</div>{/if}
             {#each g.liens as l (l.href)}
               {@const n = l.compteur?.() ?? 0}
               {@const e = l.echecs?.() ?? 0}
-              <a class="lien" class:en-groupe={!!g.numero} href={n > 0 && l.aFaire ? l.aFaire : e > 0 && l.echec ? l.echec : l.href} title={n > 0 && l.aFaire ? `${n} à contrôler` : undefined} class:cur={actif(l.href)} aria-current={actif(l.href) ? 'page' : undefined}>
-                {#if !g.numero}<Icone nom={l.icone} />{/if}<span class="t">{l.texte}</span>
+              <a class="lien" href={n > 0 && l.aFaire ? l.aFaire : e > 0 && l.echec ? l.echec : l.href} title={n > 0 && l.aFaire ? `${n} ${l.aFaireTitre ?? 'à contrôler'}` : undefined} class:cur={actif(l.href)} aria-current={actif(l.href) ? 'page' : undefined}>
+                <Icone nom={l.icone} /><span class="t">{l.texte}</span>
                 {#if e > 0}<span class="echec-point" role="img" aria-label="{e} envoi{e > 1 ? 's' : ''} en échec" title="{e} envoi{e > 1 ? 's' : ''} en échec"></span>{/if}
                 {#if n > 0}<span class="compteur">{n}</span>{/if}
               </a>
@@ -572,7 +585,7 @@
     flex-direction: column;
     gap: var(--e1);
   }
-  /* Écran peu haut (portable 768 px) : les quatre étapes tiennent sans faire défiler la barre. */
+  /* Écran peu haut (portable 768 px) : le menu tient sans faire défiler la barre. */
   @media (max-height: 860px) {
     .lateral {
       gap: var(--e3);
@@ -601,34 +614,36 @@
       padding-bottom: 2px;
     }
   }
-  /* pastille d'étape : 1 Courrier, 2 Pièces, 3 Fournisseurs, 4 Compta */
-  .g-num {
-    display: inline-flex;
+  /* Sélecteur d'espace (admins) : Achats | Facturation, deux liens en segments */
+  .espaces {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    padding: 3px;
+    border-radius: var(--r2);
+    background: var(--sunk);
+  }
+  .espaces a {
+    display: flex;
     align-items: center;
     justify-content: center;
-    flex: none;
-    width: 22px;
-    height: 22px;
-    border-radius: 50%;
-    background: var(--accent-weak);
-    color: var(--accent-ink);
-    font-size: 14px;
-    font-weight: 700;
-  }
-  /* Facturation : groupe à part sous un filet, marqué « Admin » */
-  .groupe-admin {
-    padding-top: var(--e4);
-    border-top: 1px solid var(--line);
-  }
-  .g-admin {
-    margin-left: auto;
-    padding: 0 var(--e2);
-    border-radius: var(--r2);
-    background: var(--info-p, var(--sunk));
-    color: var(--info-ink, var(--accent-ink));
-    font-size: 14px;
+    height: 36px;
+    border-radius: calc(var(--r2) - 2px);
+    color: var(--text2);
+    font-size: 15px;
     font-weight: 500;
-    letter-spacing: 0;
+    text-decoration: none;
+    transition:
+      background-color var(--vite) var(--ease),
+      color var(--vite) var(--ease);
+  }
+  .espaces a:hover {
+    color: var(--text);
+  }
+  .espaces a.cur {
+    background: var(--white);
+    color: var(--text);
+    font-weight: 600;
+    box-shadow: 0 0 0 1px var(--line);
   }
   .g-titre {
     display: flex;
@@ -668,10 +683,6 @@
   .lien:hover {
     background: var(--sunk);
     color: var(--text);
-  }
-  /* lien d'un groupe : aligné sur le titre, après la pastille d'étape (12 + 22 + 8 px) */
-  .lien.en-groupe {
-    padding-left: 42px;
   }
   /* page ouverte : tuile blanche bordée, barre d'accent à gauche */
   .lien.cur {

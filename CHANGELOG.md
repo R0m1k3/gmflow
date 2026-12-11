@@ -2,6 +2,17 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.20.2 — 11 décembre 2026
+
+- **Barre latérale réorganisée en deux espaces** : un sélecteur « Achats | Facturation » (administrateurs)
+  sous le choix de la société ; la barre ne montre que les liens de l'espace ouvert (10 au plus).
+  Achats : Accueil, Mails, À répondre ; Pièces reçues (Factures, Avoirs, Bons de livraison, Fournisseurs) ;
+  Compta (Envois Dext / Yooz, Export Phénix, Bilan du mois). Facturation : Préparer le mois, Factures
+  émises, Appels TTM, Envois aux clients, Clients.
+- « À confirmer » n'est plus un lien à part : c'est le compteur de **Fournisseurs**, qui ouvre l'onglet
+  des fournisseurs à confirmer quand il y en a.
+- Une icône par lien, plus de numéros d'étape. `/facturation` s'ouvre sur « Préparer le mois ».
+
 ## 0.20.1 — 11 décembre 2026
 
 - Export Phénix : le CLAC'DOIGT LE TIGRE de PYRAGRIC (réf. P052189, « PRESENTOIR X 50 BOITES »)
