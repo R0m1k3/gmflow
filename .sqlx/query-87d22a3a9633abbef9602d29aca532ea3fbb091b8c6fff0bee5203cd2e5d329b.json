@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update appel_ttm set document_id = coalesce(document_id, $2),\n                         pdf_chemin = coalesce(pdf_chemin, $3), pdf_sha256 = coalesce(pdf_sha256, $4),\n                         modifie_le = now()\n                     where id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "87d22a3a9633abbef9602d29aca532ea3fbb091b8c6fff0bee5203cd2e5d329b"
+}

@@ -1,0 +1,74 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select id, matiere, prix_tonne, debut, fin from tarif_rachat order by lower(matiere), debut desc",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "tarif_rachat",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "matiere",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tarif_rachat",
+            "name": "matiere"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "prix_tonne",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "tarif_rachat",
+            "name": "prix_tonne"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "debut",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "tarif_rachat",
+            "name": "debut"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "fin",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "tarif_rachat",
+            "name": "fin"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "e0d7d78b853ae47263d7ef8448d2a143f76caa6cd7c76f0ecab1b5c3e3936f87"
+}

@@ -216,6 +216,73 @@ pub struct PdfFabrique {
 /// Fabrique le PDF d'une facture. Avec un numéro : PDF/A-3 Factur-X (XML CII joint, métadonnées XMP).
 /// Sans numéro : aperçu de brouillon avec filigrane, sans XML.
 pub fn fabriquer(f: &FactureAImprimer) -> Result<PdfFabrique> {
+    fabriquer_avec_annexe(f, None)
+}
+
+/// Pages d'une annexe PDF jointe à la facture au plus (l'appel à facture de TTM tient sur une page).
+const ANNEXE_PAGES_MAX: usize = 5;
+/// Résolution du rendu de l'annexe (points par pouce) : lisible à l'écran et à l'impression.
+const ANNEXE_DPI: &str = "150";
+/// Nom, dans le PDF/A-3, de l'original de l'annexe (pièce jointe en plus du XML Factur-X).
+const ANNEXE_NOM_JOINT: &str = "appel-a-facture.pdf";
+
+/// Rend les pages d'un PDF en PNG avec `pdftoppm` (poppler-utils, déjà dans l'image pour l'OCR ;
+/// `GMFLOW_PDFTOPPM` pour un autre chemin). Typst ne sait pas inclure un PDF dans un PDF/A (la norme
+/// l'interdit quand les polices de l'annexe ne sont pas embarquées, comme celles de WinDev) : l'annexe
+/// est donc dessinée comme une image.
+fn pages_annexe(annexe: &[u8]) -> Result<Vec<Vec<u8>>> {
+    let dossier = std::env::temp_dir().join(format!("gmflow-annexe-{}", uuid::Uuid::new_v4()));
+    std::fs::create_dir_all(&dossier)?;
+    let sortie = (|| -> Result<Vec<Vec<u8>>> {
+        let source = dossier.join("annexe.pdf");
+        std::fs::write(&source, annexe)?;
+        let outil = std::env::var("GMFLOW_PDFTOPPM").unwrap_or_else(|_| "pdftoppm".into());
+        let r = std::process::Command::new(&outil)
+            .args([
+                "-png",
+                "-r",
+                ANNEXE_DPI,
+                "-f",
+                "1",
+                "-l",
+                &ANNEXE_PAGES_MAX.to_string(),
+            ])
+            .arg(&source)
+            .arg(dossier.join("page"))
+            .output()
+            .with_context(|| {
+                format!("{outil} introuvable (poppler-utils) : l'appel ne peut pas être joint")
+            })?;
+        if !r.status.success() {
+            return Err(anyhow!(
+                "rendu de l'annexe PDF impossible : {}",
+                String::from_utf8_lossy(&r.stderr).trim()
+            ));
+        }
+        let mut noms: Vec<_> = std::fs::read_dir(&dossier)?
+            .flatten()
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|e| e == "png"))
+            .collect();
+        noms.sort();
+        let pages = noms
+            .iter()
+            .map(std::fs::read)
+            .collect::<std::io::Result<Vec<_>>>()?;
+        if pages.is_empty() {
+            return Err(anyhow!("annexe PDF sans page"));
+        }
+        Ok(pages)
+    })();
+    let _ = std::fs::remove_dir_all(&dossier);
+    sortie
+}
+
+/// Comme [`fabriquer`], avec en pages suivantes les pages d'un PDF joint (l'appel à facture de TTM
+/// pour un rachat : « Merci de joindre ce document à votre facture »). Les pages sont des images de
+/// l'original ; l'original lui-même est aussi joint au PDF/A-3 (relation `supplement`), à côté du XML
+/// Factur-X, qui reste la seule facture électronique du fichier.
+pub fn fabriquer_avec_annexe(f: &FactureAImprimer, annexe: Option<&[u8]>) -> Result<PdfFabrique> {
     let totaux = calcul::totaux(&f.lignes);
     let xml = f.numero.as_deref().map(|n| cii::produire(f, n, &totaux));
     let donnees = donnees(f, &totaux, xml.is_some());
@@ -225,7 +292,27 @@ pub fn fabriquer(f: &FactureAImprimer) -> Result<PdfFabrique> {
             "\n#pdf.attach(\"factur-x.xml\", relationship: \"alternative\", mime-type: \"text/xml\", description: \"Facture électronique Factur-X (EN 16931)\")\n",
         );
     }
+    let pages_png = match annexe {
+        Some(a) => pages_annexe(a).context("annexe PDF")?,
+        None => Vec::new(),
+    };
+    for i in 0..pages_png.len() {
+        source.push_str(&format!(
+            "\n#page(margin: 0pt, footer: none, background: none)[#image(\"annexe-{i}.png\", width: 100%, height: 100%, fit: \"contain\")]\n"
+        ));
+    }
+    if annexe.is_some() {
+        source.push_str(&format!(
+            "\n#pdf.attach(\"{ANNEXE_NOM_JOINT}\", relationship: \"supplement\", mime-type: \"application/pdf\", description: \"Appel à facture joint\")\n"
+        ));
+    }
     let mut fichiers = HashMap::new();
+    if let Some(a) = annexe {
+        fichiers.insert(ANNEXE_NOM_JOINT.to_string(), Bytes::new(a.to_vec()));
+    }
+    for (i, png) in pages_png.into_iter().enumerate() {
+        fichiers.insert(format!("annexe-{i}.png"), Bytes::new(png));
+    }
     fichiers.insert(
         "donnees.json".to_string(),
         Bytes::new(serde_json::to_vec(&donnees)?),

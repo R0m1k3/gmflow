@@ -98,6 +98,8 @@ async fn vocabulaire_comme_la_base() {
             "categorie",
             valeurs::<v::CategorieOperation>(),
         ),
+        ("envoi_facture", "canal", valeurs::<v::CanalEnvoiFacture>()),
+        ("envoi_facture", "etat", valeurs::<v::EtatEnvoiFacture>()),
         ("fournisseur_iban", "origine", valeurs::<v::OrigineIban>()),
         ("seance_claude", "etat", valeurs::<v::EtatSeance>()),
     ];

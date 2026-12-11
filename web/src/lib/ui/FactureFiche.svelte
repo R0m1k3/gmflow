@@ -10,6 +10,7 @@
   import type { CategorieOperation, ClientFacture, EntreeFacture, FicheFactureEmise, SocieteEmettrice } from '#lib/types.ts';
   import Bandeau from './Bandeau.svelte';
   import BarreAction from './BarreAction.svelte';
+  import FactureEnvoi from './FactureEnvoi.svelte';
   import Champ from './Champ.svelte';
   import Chargement from './Chargement.svelte';
   import Confirmation from './Confirmation.svelte';
@@ -260,6 +261,7 @@
     if (!f.lignes.length) f.lignes.push(ligneVide());
   }
 
+  let envoi = $state<ReturnType<typeof FactureEnvoi>>();
   let urlPdf = $derived(id === null ? '' : `/api/facturation/factures/${id}/pdf`);
   let actions = $derived(
     fiche
@@ -269,7 +271,9 @@
           emettre: ouvrirEmission,
           supprimer: () => (dlgSupprimer = true),
           creerAvoir: () => (dlgAvoir = true),
-          telecharger: urlPdf
+          telecharger: urlPdf,
+          envoyer: () => envoi?.ouvrirEnvoi(),
+          marquerPayee: () => envoi?.ouvrirPaiement()
         })
       : null
   );
@@ -404,6 +408,7 @@
           {/if}
 
           {#if fiche}
+            <FactureEnvoi bind:this={envoi} factureId={fiche.id} statut={fiche.statut} onchange={() => lire(id)} />
             <div class="replis">
               <Repli titre="Journal" resume="{fiche.journal.length} action{fiche.journal.length > 1 ? 's' : ''}">
                 <ul class="fa-journal">

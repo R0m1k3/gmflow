@@ -1,0 +1,244 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select f.societe_id, s.raison_sociale as societe, f.client_id, c.raison_sociale as client,\n                  c.societe_id as client_societe_id, f.type, f.nature, f.statut, f.numero,\n                  f.date_facture, f.date_echeance, f.periode_debut, f.total_ttc, f.payee_le,\n                  f.montant_paye, c.courriels, c.copie, c.modele_objet, c.modele_corps\n           from facture_emise f\n           join societe s on s.id = f.societe_id\n           join client_facture c on c.id = f.client_id\n           where f.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "societe_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "societe_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "societe",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "societe",
+            "name": "raison_sociale"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "client_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "client_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "client",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "client_facture",
+            "name": "raison_sociale"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "client_societe_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "client_facture",
+            "name": "societe_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "type"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "nature",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "nature"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "statut",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "statut"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "numero",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "numero"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "date_facture",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "date_facture"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "date_echeance",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "date_echeance"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "periode_debut",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "periode_debut"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "total_ttc",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "total_ttc"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "payee_le",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "payee_le"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "montant_paye",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "montant_paye"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "courriels",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "client_facture",
+            "name": "courriels"
+          }
+        }
+      },
+      {
+        "ordinal": 16,
+        "name": "copie",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "client_facture",
+            "name": "copie"
+          }
+        }
+      },
+      {
+        "ordinal": 17,
+        "name": "modele_objet",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "client_facture",
+            "name": "modele_objet"
+          }
+        }
+      },
+      {
+        "ordinal": 18,
+        "name": "modele_corps",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "client_facture",
+            "name": "modele_corps"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      false,
+      true,
+      true,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "d2a33c77f89beb21aa01e4510703d0c49ba210a0eafcad87adf5d8f50285c487"
+}

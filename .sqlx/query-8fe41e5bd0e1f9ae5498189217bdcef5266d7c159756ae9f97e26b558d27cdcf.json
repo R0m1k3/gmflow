@@ -1,0 +1,84 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select d.id, p.nom, d.etat, d.message, m.recu_le,\n                  (select a.id from appel_ttm a where a.document_id = d.id) as \"appel_id?\"\n           from document d join piece_jointe p on p.id = d.piece_jointe_id join mail m on m.id = d.mail_id\n           where m.expediteur = $1 order by d.id desc limit $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "document",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "nom",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "piece_jointe",
+            "name": "nom"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "etat",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "document",
+            "name": "etat"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "message",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "document",
+            "name": "message"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "recu_le",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "mail",
+            "name": "recu_le"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "appel_id?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      null
+    ]
+  },
+  "hash": "8fe41e5bd0e1f9ae5498189217bdcef5266d7c159756ae9f97e26b558d27cdcf"
+}

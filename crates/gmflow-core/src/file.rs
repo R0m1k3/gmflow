@@ -113,6 +113,12 @@ pub enum TacheEnvoi {
         brouillon_id: i64,
         auteur_id: Option<i64>,
     },
+    /// Facture émise : mail au client, dépôt Dext/Yooz ou essai (ligne `envoi_facture`). Poussée
+    /// par un clic confirmé ou une relance ; jamais rejouée.
+    EnvoyerFacture {
+        envoi_id: i64,
+        auteur_id: Option<i64>,
+    },
 }
 
 pub fn stockage_tri(pool: &PgPool) -> PostgresStorage<TacheTri> {

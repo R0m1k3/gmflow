@@ -1,0 +1,210 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select e.id, e.facture_id, f.numero as \"facture_numero?\", e.canal, e.etat,\n                  c.raison_sociale as client, s.raison_sociale as societe, e.destinataires, e.copie,\n                  e.objet, e.adresse_depot, e.outil_depot, e.message, u.identifiant as \"par?\",\n                  e.demande_le, e.termine_le\n           from envoi_facture e\n           left join facture_emise f on f.id = e.facture_id\n           join client_facture c on c.id = e.client_id\n           join societe s on s.id = e.societe_id\n           left join utilisateur u on u.id = e.auteur_id\n           where ($1::bigint is null or e.facture_id = $1)\n             and ($2::text is null or e.etat = $2)\n           order by e.id desc\n           limit $3",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "envoi_facture",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "facture_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "envoi_facture",
+            "name": "facture_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "facture_numero?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "numero"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "canal",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "envoi_facture",
+            "name": "canal"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "etat",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "envoi_facture",
+            "name": "etat"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "client",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "client_facture",
+            "name": "raison_sociale"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "societe",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "societe",
+            "name": "raison_sociale"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "destinataires",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "envoi_facture",
+            "name": "destinataires"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "copie",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "envoi_facture",
+            "name": "copie"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "objet",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "envoi_facture",
+            "name": "objet"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "adresse_depot",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "envoi_facture",
+            "name": "adresse_depot"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "outil_depot",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "envoi_facture",
+            "name": "outil_depot"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "message",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "envoi_facture",
+            "name": "message"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "par?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "utilisateur",
+            "name": "identifiant"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "demande_le",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "envoi_facture",
+            "name": "demande_le"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
+        "name": "termine_le",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "envoi_facture",
+            "name": "termine_le"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "b792cb80bfc3495bc5c604bd87eb3f687446a16aa2277ec4e99504e32b0b6b61"
+}

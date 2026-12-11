@@ -169,6 +169,20 @@ async fn preparer_le_mois_de_bout_en_bout() {
         .await;
     assert_eq!(r.json["nature"], "rtmp");
     assert_eq!(r.json["total_ttc"].as_f64(), Some(5742.44));
+
+    // L'envoi propose le dépôt en achat chez la société cliente (nature RTMP) dès qu'elle a une adresse de dépôt.
+    let url = format!("/api/facturation/factures/{id}/envoi");
+    let r = app.requete("GET", &url, None, c).await;
+    assert_eq!(r.code, StatusCode::OK, "{}", r.json);
+    assert_eq!(r.json["depot_achat_propose"], false);
+    sqlx::query("update societe set adresse_depot = 'achats@nancy.test', outil_depot = 'dext' where id = $1")
+        .bind(nancy)
+        .execute(pool)
+        .await
+        .unwrap();
+    let r = app.requete("GET", &url, None, c).await;
+    assert_eq!(r.json["depot_achat_propose"], true, "{}", r.json);
+    assert!(!r.json["depot_achat"].is_null());
     let r = app
         .requete("POST", "/api/facturation/rtmp/preparer", Some(corps), c)
         .await;

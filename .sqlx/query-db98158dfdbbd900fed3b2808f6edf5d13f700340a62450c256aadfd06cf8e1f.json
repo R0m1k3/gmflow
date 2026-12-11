@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "delete from appel_ttm_ligne where appel_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "db98158dfdbbd900fed3b2808f6edf5d13f700340a62450c256aadfd06cf8e1f"
+}

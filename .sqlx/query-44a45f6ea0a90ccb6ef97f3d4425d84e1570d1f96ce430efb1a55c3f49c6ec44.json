@@ -1,0 +1,37 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into appel_ttm (numero, societe_id, date_appel, compte, periode_debut, periode_fin,\n                                conditions, source, note, cree_par)\n         values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) returning id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "appel_ttm",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8",
+        "Date",
+        "Text",
+        "Date",
+        "Date",
+        "Text",
+        "Text",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "44a45f6ea0a90ccb6ef97f3d4425d84e1570d1f96ce430efb1a55c3f49c6ec44"
+}

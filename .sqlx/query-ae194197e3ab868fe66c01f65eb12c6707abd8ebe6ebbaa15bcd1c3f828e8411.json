@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select id from client_facture\n             where not archive and upper(regexp_replace(coalesce(tva, ''), '[^A-Za-z0-9]', '', 'g')) = $1\n             order by id limit 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "client_facture",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "ae194197e3ab868fe66c01f65eb12c6707abd8ebe6ebbaa15bcd1c3f828e8411"
+}

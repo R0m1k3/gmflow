@@ -45,7 +45,8 @@ const TYPES: Record<TypeDocument, string> = {
   bl: 'BL',
   relance: 'Relance',
   devis: 'Devis',
-  autre: 'Autre document'
+  autre: 'Autre document',
+  appel_facture: 'Appel à facture'
 };
 const TYPES_LONGS: Record<TypeDocument, string> = { ...TYPES, bl: 'Bon de livraison' };
 

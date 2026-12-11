@@ -64,6 +64,8 @@ pub fn routeur(etat: Etat) -> Router<Etat> {
         .route("/factures/{id}/avoir", post(creer_avoir))
         .route("/factures/{id}/pdf", get(pdf))
         .nest("/rtmp", super::facturation_rtmp::routeur())
+        // Envoi, dépôt Dext/Yooz, journal d'envoi, paiement (lot « envoi »).
+        .merge(super::facturation_envoi::routes())
         .route_layer(middleware::from_fn_with_state(etat, garde_admin))
 }
 
@@ -410,6 +412,16 @@ impl EntreeClient {
         self.code_client = vide_en_null(self.code_client);
         self.modele_objet = vide_en_null(self.modele_objet);
         self.modele_corps = vide_en_null(self.modele_corps);
+        for (nom, modele) in [
+            ("modele_objet", &self.modele_objet),
+            ("modele_corps", &self.modele_corps),
+        ] {
+            if let Some(m) = modele
+                && let Err(e) = gmflow_core::facturation::envoi::controler_modele(m)
+            {
+                return Err(champ(nom, &e));
+            }
+        }
         for (nom, liste) in [
             ("courriels", &mut self.courriels),
             ("copie", &mut self.copie),

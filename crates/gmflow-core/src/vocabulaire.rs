@@ -35,7 +35,7 @@ vocabulaire! {
     /// `brouillon_reponse.statut`.
     StatutBrouillon { Generation, Propose, Modifie, Envoi, Envoye, Abandonne }
     /// `document.type`.
-    TypeDocument { Facture, Avoir, Bl, Relance, Devis, Autre }
+    TypeDocument { Facture, Avoir, Bl, Relance, Devis, Autre, AppelFacture }
     /// Types de document qu'on valide (file « À valider », fil d'un fournisseur).
     TypePiece { Facture, Avoir, Bl }
     /// `document.etat` (lecture).
@@ -66,6 +66,10 @@ vocabulaire! {
     StatutFactureEmise { Brouillon, Emise, Envoyee, Payee, Annulee }
     /// `facture_emise.categorie` (catégorie d'opérations de la facture).
     CategorieOperation { Service, Livraison, Mixte }
+    /// `envoi_facture.canal`.
+    CanalEnvoiFacture { Client, DepotVente, DepotAchat, Essai }
+    /// `envoi_facture.etat`.
+    EtatEnvoiFacture { Attente, EnCours, Envoye, Erreur }
     /// `boite_mail.portail` (portail fournisseur au lieu d'un serveur IMAP).
     Portail { Easyrea }
     /// `fournisseur_iban.origine`.

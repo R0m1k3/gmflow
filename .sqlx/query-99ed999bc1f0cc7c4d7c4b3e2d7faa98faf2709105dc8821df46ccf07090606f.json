@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update appel_ttm set facture_id = $2, modifie_le = now()\n         where id = $1 and (facture_id is null or not exists\n            (select 1 from facture_emise f where f.id = appel_ttm.facture_id and f.statut <> 'annulee'))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "99ed999bc1f0cc7c4d7c4b3e2d7faa98faf2709105dc8821df46ccf07090606f"
+}

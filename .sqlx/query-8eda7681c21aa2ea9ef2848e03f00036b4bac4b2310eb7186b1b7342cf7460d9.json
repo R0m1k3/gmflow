@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select id from appel_ttm\n                     where numero_cle = upper(regexp_replace($1, '[^A-Za-z0-9]', '', 'g'))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "appel_ttm",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "8eda7681c21aa2ea9ef2848e03f00036b4bac4b2310eb7186b1b7342cf7460d9"
+}

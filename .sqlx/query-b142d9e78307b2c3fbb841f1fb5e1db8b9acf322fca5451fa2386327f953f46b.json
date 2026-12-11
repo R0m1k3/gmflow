@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select numero, pdf_chemin is not null as \"avec_pdf!\" from appel_ttm where facture_id = $1 order by id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "numero",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "appel_ttm",
+            "name": "numero"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "avec_pdf!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "b142d9e78307b2c3fbb841f1fb5e1db8b9acf322fca5451fa2386327f953f46b"
+}

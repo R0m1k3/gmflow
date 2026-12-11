@@ -197,6 +197,10 @@ async fn effacer(pool: &PgPool, auteur_id: Option<i64>) -> Result<Bilan, Refus> 
     )
     .execute(&mut *tx)
     .await?;
+    // Appels à facture TTM : ils restent (saisie, factures de rachat, PDF gardés), sans leur document lu.
+    sqlx::query!("update appel_ttm set document_id = null where document_id is not null")
+        .execute(&mut *tx)
+        .await?;
 
     // Tâches pas encore prises qui portent sur les données effacées. Celles en cours finissent
     // seules ; la séance Claude, les essais de boîte, le test d'expédition et les alertes restent.

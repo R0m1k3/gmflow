@@ -9,4 +9,5 @@ export type TypeDocument =
   | "bl"
   | "relance"
   | "devis"
-  | "autre";
+  | "autre"
+  | "appel_facture";

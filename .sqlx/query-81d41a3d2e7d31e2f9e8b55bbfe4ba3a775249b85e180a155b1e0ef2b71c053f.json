@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update appel_ttm set document_id = null where document_id is not null",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "81d41a3d2e7d31e2f9e8b55bbfe4ba3a775249b85e180a155b1e0ef2b71c053f"
+}

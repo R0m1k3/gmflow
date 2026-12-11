@@ -59,9 +59,12 @@ test('actions : brouillon émet, facture émise propose l’avoir, un avoir non'
   const ctx = { enCours: false, enregistrer() {}, emettre() {}, supprimer() {}, creerAvoir() {}, telecharger: '/x.pdf' };
   assert.equal(barreActions(fiche('brouillon'), ctx).principal.libelle, 'Émettre…');
   const e = barreActions(fiche('emise'), ctx);
-  assert.equal(e.principal.libelle, 'Télécharger le PDF');
-  assert.deepEqual(e.secondaires.map((a) => a.libelle), ['Créer un avoir…']);
-  assert.deepEqual(barreActions(fiche('emise', 'avoir'), ctx).secondaires, []);
+  assert.equal(e.principal.libelle, 'Envoyer…');
+  assert.deepEqual(e.secondaires.map((a) => a.libelle), ['Marquer payée…', 'Télécharger le PDF', 'Créer un avoir…']);
+  // Envoyée : « Renvoyer… » ; un avoir ne se paie pas et ne se double pas d'un avoir.
+  assert.equal(barreActions(fiche('envoyee'), ctx).principal.libelle, 'Renvoyer…');
+  assert.deepEqual(barreActions(fiche('payee'), ctx).secondaires.map((a) => a.libelle), ['Télécharger le PDF', 'Créer un avoir…']);
+  assert.deepEqual(barreActions(fiche('emise', 'avoir'), ctx).secondaires.map((a) => a.libelle), ['Télécharger le PDF']);
   assert.equal(nomFacture(fiche('brouillon')), 'Brouillon de facture');
 });
 

@@ -1,0 +1,105 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select b.id, b.societe_id, s.raison_sociale as societe, b.libelle, b.identifiant,\n                  b.active, b.dossier_envoyes,\n                  (coalesce(b.smtp_serveur, '') <> '' and b.smtp_port is not null\n                   and b.smtp_securite is not null) as \"smtp_ok!\"\n           from boite_mail b join societe s on s.id = b.societe_id\n           order by s.raison_sociale, b.id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "boite_mail",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "societe_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "boite_mail",
+            "name": "societe_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "societe",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "societe",
+            "name": "raison_sociale"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "libelle",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "boite_mail",
+            "name": "libelle"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "identifiant",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "boite_mail",
+            "name": "identifiant"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "active",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "boite_mail",
+            "name": "active"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "dossier_envoyes",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "boite_mail",
+            "name": "dossier_envoyes"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "smtp_ok!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      null
+    ]
+  },
+  "hash": "19b9568682aa010f937895cfb6602c92773e683ffe79d4b304a3d9ba4ed9dcf5"
+}

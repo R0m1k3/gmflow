@@ -1,0 +1,191 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select a.id, a.numero, a.societe_id, s.raison_sociale as \"societe?\", s.emettrice as \"emettrice?\",\n                  a.date_appel, a.source, a.statut, a.total_ht, a.total_tva, a.facture_id,\n                  fe.numero as \"facture_numero?\", fe.statut as \"facture_statut?\", a.facture_externe,\n                  (a.pdf_chemin is not null) as \"avec_pdf!\"\n           from appel_ttm a\n           left join societe s on s.id = a.societe_id\n           left join facture_emise fe on fe.id = a.facture_id and fe.statut <> 'annulee'\n           where a.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "appel_ttm",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "numero",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "appel_ttm",
+            "name": "numero"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "societe_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "appel_ttm",
+            "name": "societe_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "societe?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "societe",
+            "name": "raison_sociale"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "emettrice?",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "societe",
+            "name": "emettrice"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "date_appel",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "appel_ttm",
+            "name": "date_appel"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "source",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "appel_ttm",
+            "name": "source"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "statut",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "appel_ttm",
+            "name": "statut"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "total_ht",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "appel_ttm",
+            "name": "total_ht"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "total_tva",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "appel_ttm",
+            "name": "total_tva"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "facture_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "appel_ttm",
+            "name": "facture_id"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "facture_numero?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "numero"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "facture_statut?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "statut"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "facture_externe",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "appel_ttm",
+            "name": "facture_externe"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "avec_pdf!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "0d4cb5bcd0fb014fe2cdbf746070fb62cc51eb51c708491280e5c67e383ccfc5"
+}

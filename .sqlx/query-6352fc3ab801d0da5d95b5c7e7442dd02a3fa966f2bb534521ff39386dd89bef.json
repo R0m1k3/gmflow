@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select nature = 'rachat' as \"r!\" from facture_emise where id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "r!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "6352fc3ab801d0da5d95b5c7e7442dd02a3fa966f2bb534521ff39386dd89bef"
+}
