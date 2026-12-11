@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select id from facture_emise\n         where client_id = $1 and societe_id = $2 and statut in ('emise', 'envoyee', 'payee')\n         order by id desc limit 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "6f12d2542dc5e7c426d1fe9d78a12e6357cc22c26d53d83e502adf909a64f68c"
+}

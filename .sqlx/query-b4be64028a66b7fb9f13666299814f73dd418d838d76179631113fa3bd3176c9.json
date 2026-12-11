@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update envoi_facture set etat = 'erreur', termine_le = now(),\n             message = 'envoi interrompu : état inconnu, vérifiez le dossier des envoyés ou le mail du client avant de relancer'\n         where etat = 'en_cours' and pris_le < now() - make_interval(mins => $1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b4be64028a66b7fb9f13666299814f73dd418d838d76179631113fa3bd3176c9"
+}

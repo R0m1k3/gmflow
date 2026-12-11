@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select raison_sociale, modele_objet, modele_corps from client_facture where id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "raison_sociale",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "client_facture",
+            "name": "raison_sociale"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "modele_objet",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "client_facture",
+            "name": "modele_objet"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "modele_corps",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "client_facture",
+            "name": "modele_corps"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "b8b80dd5ac82483fade9b49542ec4650458981c69bee82e41876c65b9e9c1023"
+}

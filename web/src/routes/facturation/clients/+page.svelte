@@ -4,11 +4,13 @@
   import { page } from '$app/state';
   import { tick } from 'svelte';
   import { api, message } from '#lib/api.ts';
+  import { VARIABLES } from '#lib/facturationEnvoi.ts';
   import { session } from '#lib/session.svelte.ts';
   import type { ClientFacture, EntreeClientFacture, SocieteEmettrice } from '#lib/types.ts';
   import Bandeau from '#lib/ui/Bandeau.svelte';
   import Champ from '#lib/ui/Champ.svelte';
   import Chargement from '#lib/ui/Chargement.svelte';
+  import ClientEnvoi from '#lib/ui/ClientEnvoi.svelte';
   import Etiquette from '#lib/ui/Etiquette.svelte';
   import Icone from '#lib/ui/Icone.svelte';
   import RefusAdmin from '#lib/ui/RefusAdmin.svelte';
@@ -25,8 +27,10 @@
     copie: string;
     societe_id: string;
     archive: boolean;
+    modele_objet: string;
+    modele_corps: string;
     /** Champs que cet écran ne montre pas (lots suivants) : renvoyés tels quels. */
-    reste: Pick<EntreeClientFacture, 'modele_objet' | 'modele_corps' | 'fournisseur_id'>;
+    reste: Pick<EntreeClientFacture, 'fournisseur_id'>;
   };
   const vide = (): Form => ({
     id: null,
@@ -39,6 +43,8 @@
     copie: '',
     societe_id: '',
     archive: false,
+    modele_objet: '',
+    modele_corps: '',
     reste: {}
   });
 
@@ -89,7 +95,9 @@
       copie: c.copie.join('\n'),
       societe_id: c.societe_id ? String(c.societe_id) : '',
       archive: c.archive,
-      reste: { modele_objet: c.modele_objet, modele_corps: c.modele_corps, fournisseur_id: c.fournisseur_id }
+      modele_objet: c.modele_objet ?? '',
+      modele_corps: c.modele_corps ?? '',
+      reste: { fournisseur_id: c.fournisseur_id }
     };
     void focaliser();
   }
@@ -108,6 +116,8 @@
       copie: lignes(f.copie),
       societe_id: f.societe_id ? Number(f.societe_id) : null,
       archive: f.archive,
+      modele_objet: f.modele_objet.trim() || null,
+      modele_corps: f.modele_corps.trim() || null,
       ...f.reste
     };
     try {
@@ -155,6 +165,12 @@
               <Champ libelle="Société de GMFlow" type="select" bind:valeur={f.societe_id} options={[{ valeur: '', libelle: 'Aucune (client extérieur)' }, ...societes.filter((s) => !s.archivee).map((s) => ({ valeur: String(s.id), libelle: s.raison_sociale }))]} />
               <Champ libelle="Adresses d’envoi" type="textarea" bind:valeur={f.courriels} aide="Une adresse par ligne : où partira la facture." />
               <Champ libelle="Copie" type="textarea" bind:valeur={f.copie} aide="Une adresse par ligne." />
+              <div class="plein"><Champ libelle="Objet du mail" bind:valeur={f.modele_objet} placeholder="Facture {'{numero}'} - {'{societe}'}" aide="Vide : le modèle par défaut." /></div>
+              <div class="plein"><Champ libelle="Texte du mail" type="textarea" bind:valeur={f.modele_corps} aide="Vide : le modèle par défaut." /></div>
+              <div class="plein variables-mail">
+                <span class="petit t2">Variables :</span>
+                {#each VARIABLES as v (v.nom)}<code title={v.sens}>{'{' + v.nom + '}'}</code>{/each}
+              </div>
               {#if f.id}
                 <label class="case plein"><input type="checkbox" bind:checked={f.archive} /><span>Archivé<span class="aide">Il n’est plus proposé pour une nouvelle facture ; ses factures restent.</span></span></label>
               {/if}
@@ -164,6 +180,10 @@
               <button type="button" class="btn fantome" onclick={() => (f = null)}>Annuler</button>
             </div>
           </form>
+          {#if f.id}
+            {@const enreg = clients.find((c) => c.id === f?.id)}
+            {#if enreg}<ClientEnvoi client={enreg} />{/if}
+          {/if}
         {/if}
         {#if !clients.length && !f}
           <Vide compact icone="batiment" titre="Aucun client" texte="Ajoutez le premier pour pouvoir facturer.">
@@ -193,6 +213,18 @@
 {/if}
 
 <style>
+  .variables-mail {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--e2);
+  }
+  .variables-mail code {
+    padding: 2px 6px;
+    border-radius: var(--r1);
+    background: var(--sunk);
+    font-size: 14px;
+  }
   .liste-clients {
     display: flex;
     flex-direction: column;
