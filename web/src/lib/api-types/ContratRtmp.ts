@@ -8,20 +8,8 @@ export type ContratRtmp = {
   client: string;
   designation: string;
   reference: string;
-  /**
-   * `ca_ttc` (net des retours) ou `ca_ttc_brut`.
-   */
-  base: string;
   taux: number;
   taux_tva: number;
-  /**
-   * Site Phénix saisi sur le contrat.
-   */
-  code_site: string | null;
-  /**
-   * Site utilisé : celui du contrat, sinon celui de la société cliente.
-   */
-  site_effectif: string | null;
   echeance_jours: number;
   actif: boolean;
 };

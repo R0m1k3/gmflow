@@ -5,10 +5,8 @@ export type EntreeContratRtmp = {
   client_id: number;
   designation?: string | null;
   reference?: string | null;
-  base?: string | null;
   taux: number;
   taux_tva: number;
-  code_site?: string | null;
   echeance_jours?: number | null;
   actif?: boolean | null;
 };

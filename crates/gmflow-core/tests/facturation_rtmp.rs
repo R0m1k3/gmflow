@@ -1,52 +1,12 @@
-//! RTMP : calcul de novembre, CA d'Apiflow (simulé), contrats, préparation du mois, rappel.
+//! RTMP : calcul de novembre, contrats, préparation du mois (CA saisi), rappel.
 
-use std::sync::Mutex;
-
-use gmflow_core::articles_magasin::Source;
 use gmflow_core::facturation::base::{self, ErreurFacturation};
 use gmflow_core::facturation::numero;
 use gmflow_core::facturation::rtmp::{self, Demande, EntreeContrat};
 use gmflow_core::montant::{Decimal, dec};
 use gmflow_core::test_utils::{BaseTest, dossier_fichiers};
-use serde_json::{Value, json};
 use sqlx::PgPool;
 use time::macros::date;
-
-/// Apiflow simulé : renvoie la réponse prévue et garde les demandes reçues.
-struct Faux {
-    reponse: Result<Value, String>,
-    demandes: Mutex<Vec<Vec<(String, String)>>>,
-}
-
-impl Faux {
-    fn nouveau(reponse: Result<Value, String>) -> Self {
-        Faux {
-            reponse,
-            demandes: Mutex::new(Vec::new()),
-        }
-    }
-}
-
-impl Source for Faux {
-    async fn obtenir(&self, chemin: &str, params: &[(&str, &str)]) -> Result<Value, String> {
-        assert_eq!(chemin, "/performance/ca");
-        self.demandes.lock().unwrap().push(
-            params
-                .iter()
-                .map(|(k, v)| (k.to_string(), v.to_string()))
-                .collect(),
-        );
-        self.reponse.clone()
-    }
-}
-
-/// Réponse d'Apiflow : valeurs en texte, comme le vrai serveur.
-fn reponse(site: &str, periode: &str, net: &str, brut: &str) -> Value {
-    json!({ "groupBy": "mois", "site": site, "ca": [{
-        "periode": periode, "site": site, "nb_ventes": "61922",
-        "ca_ht": "1.00", "ca_ttc": net, "ca_ht_brut": "1.00", "ca_ttc_brut": brut,
-        "retours_ht": "0", "retours_ttc": "0", "marge": "0", "taux_marge": "0" }] })
-}
 
 #[test]
 fn calcul_de_novembre() {
@@ -77,52 +37,6 @@ fn mois_et_libelles() {
     );
     assert_eq!(rtmp::lire_mois("2026-11").unwrap(), date!(2026 - 11 - 01));
     assert!(rtmp::lire_mois("novembre").is_err());
-}
-
-#[tokio::test]
-async fn ca_d_apiflow_net_brut_et_erreurs() {
-    let m = date!(2026 - 11 - 01);
-    let faux = Faux::nouveau(Ok(reponse("579", "2026-11", "396101.4400", "401481.3100")));
-    assert_eq!(
-        rtmp::ca_apiflow(&faux, "579", m, "ca_ttc").await.unwrap(),
-        dec!(396101.44)
-    );
-    assert_eq!(
-        rtmp::ca_apiflow(&faux, "579", m, "ca_ttc_brut")
-            .await
-            .unwrap(),
-        dec!(401481.31)
-    );
-    // La demande part avec le mois entier et le site.
-    let d = faux.demandes.lock().unwrap()[0].clone();
-    assert!(d.contains(&("site".into(), "579".into())));
-    assert!(d.contains(&("groupBy".into(), "mois".into())));
-    assert!(d.contains(&("dateDebut".into(), "2026-11-01".into())));
-    assert!(d.contains(&("dateFin".into(), "2026-11-30".into())));
-    // Un autre site, un autre mois ou rien : une erreur, jamais zéro.
-    let e = rtmp::ca_apiflow(&faux, "292", m, "ca_ttc")
-        .await
-        .unwrap_err();
-    assert!(e.contains("292"), "{e}");
-    let e = rtmp::ca_apiflow(&faux, "579", date!(2026 - 10 - 01), "ca_ttc")
-        .await
-        .unwrap_err();
-    assert!(e.contains("octobre 2026"), "{e}");
-    let panne = Faux::nouveau(Err("le serveur ne répond pas".into()));
-    assert_eq!(
-        rtmp::ca_apiflow(&panne, "579", m, "ca_ttc")
-            .await
-            .unwrap_err(),
-        "le serveur ne répond pas"
-    );
-    let bizarre = Faux::nouveau(Ok(
-        json!({ "ca": [{ "periode": "2026-11", "site": "579", "ca_ttc": "abc" }] }),
-    ));
-    assert!(
-        rtmp::ca_apiflow(&bizarre, "579", m, "ca_ttc")
-            .await
-            .is_err()
-    );
 }
 
 // ---------- Base ----------
@@ -206,10 +120,8 @@ fn contrat(societe_id: i64, client_id: i64) -> EntreeContrat {
         client_id,
         designation: None,
         reference: None,
-        base: None,
         taux: dec!(1.2),
         taux_tva: dec!(20),
-        code_site: None,
         echeance_jours: None,
         actif: None,
     }
@@ -240,11 +152,8 @@ async fn contrats_controles() {
         (c.taux, c.taux_tva, c.echeance_jours),
         (dec!(1.2), dec!(20), 0)
     );
-    assert_eq!(c.base, "ca_ttc");
-    // Le site vient de la société cliente tant que le contrat n'en règle pas un.
-    assert_eq!(c.site_effectif.as_deref(), Some("579"));
     assert!(c.designation.starts_with("RTMP - "));
-    // Doublon actif, société non émettrice, taux et base hors limites : refusés.
+    // Doublon actif, société non émettrice, taux hors limites : refusés.
     for e in [
         contrat(m.ms, m.client_nancy),
         contrat(m.nancy, m.client_frouard),
@@ -261,14 +170,6 @@ async fn contrats_controles() {
             ..contrat(m.ms, m.client_frouard)
         },
         EntreeContrat {
-            base: Some("autre".into()),
-            ..contrat(m.ms, m.client_frouard)
-        },
-        EntreeContrat {
-            code_site: Some("57 9;".into()),
-            ..contrat(m.ms, m.client_frouard)
-        },
-        EntreeContrat {
             echeance_jours: Some(400),
             ..contrat(m.ms, m.client_frouard)
         },
@@ -276,16 +177,13 @@ async fn contrats_controles() {
         let r = rtmp::creer_contrat(p, m.user, e).await;
         assert!(matches!(r, Err(ErreurFacturation::Donnees(_))), "{r:?}");
     }
-    // Modification : site du contrat, base brute.
+    // Modification : taux et échéance.
     let mut e = contrat(m.ms, m.client_nancy);
-    e.code_site = Some("999".into());
-    e.base = Some("ca_ttc_brut".into());
+    e.taux = dec!(1.5);
+    e.echeance_jours = Some(30);
     rtmp::modifier_contrat(p, m.user, a, e).await.unwrap();
     let c = rtmp::contrat(p, a).await.unwrap();
-    assert_eq!(
-        (c.site_effectif.as_deref(), c.base.as_str()),
-        (Some("999"), "ca_ttc_brut")
-    );
+    assert_eq!((c.taux, c.echeance_jours), (dec!(1.5), 30));
     assert!(matches!(
         rtmp::modifier_contrat(p, m.user, 9999, contrat(m.ms, m.client_nancy)).await,
         Err(ErreurFacturation::Absente)
@@ -301,57 +199,36 @@ async fn preparer_le_mois_cree_deux_brouillons_une_seule_fois() {
     let mois = date!(2026 - 11 - 01);
     let jour = date!(2026 - 12 - 10);
 
-    // Écran du mois : Apiflow simulé (un site, l'autre sans CA : message, pas de zéro).
-    let faux = Faux::nouveau(Ok(reponse("579", "2026-11", "398781.0000", "401481.3100")));
-    let etat = rtmp::etat_du_mois(p, Some(&faux), mois).await.unwrap();
+    // Écran du mois : un contrat actif par ligne, rien de pré-rempli, rien de déjà facturé.
+    let etat = rtmp::etat_du_mois(p, mois).await.unwrap();
     assert_eq!(etat.mois, "2026-11");
     assert_eq!(etat.libelle, "novembre 2026");
     assert_eq!(etat.lignes.len(), 2);
-    let l = &etat.lignes[0];
-    assert_eq!(l.contrat.client, "FROUARD DISTRIBUTION");
-    assert!(l.ca.valeur.is_none() && l.ca.erreur.as_deref().unwrap().contains("292"));
-    let l = &etat.lignes[1];
-    assert_eq!(l.ca.valeur, Some(dec!(398781.00)));
-    let c = l.calcul.as_ref().unwrap();
-    assert_eq!(
-        (c.ht, c.tva, c.ttc),
-        (dec!(4785.37), dec!(957.07), dec!(5742.44))
-    );
-    // Sans serveur du magasin : message, saisie possible.
-    let sans = rtmp::etat_du_mois::<Faux>(p, None, mois).await.unwrap();
-    assert!(
-        sans.lignes
-            .iter()
-            .all(|l| l.ca.valeur.is_none() && l.ca.erreur.is_some())
-    );
+    assert_eq!(etat.lignes[0].contrat.client, "FROUARD DISTRIBUTION");
+    assert!(etat.lignes.iter().all(|l| l.deja.is_none()));
 
     // CA nul, négatif ou contrat inconnu : tout refusé, rien créé.
     for demandes in [
         vec![Demande {
             contrat_id: a,
             ca_ttc: dec!(0),
-            ca_apiflow: None,
         }],
         vec![Demande {
             contrat_id: a,
             ca_ttc: dec!(-5),
-            ca_apiflow: None,
         }],
         vec![Demande {
             contrat_id: 9999,
             ca_ttc: dec!(10),
-            ca_apiflow: None,
         }],
         vec![
             Demande {
                 contrat_id: a,
                 ca_ttc: dec!(10),
-                ca_apiflow: None,
             },
             Demande {
                 contrat_id: a,
                 ca_ttc: dec!(10),
-                ca_apiflow: None,
             },
         ],
         vec![],
@@ -368,7 +245,7 @@ async fn preparer_le_mois_cree_deux_brouillons_une_seule_fois() {
         .unwrap();
     assert_eq!(n, 0);
 
-    // Un clic : deux brouillons, l'un au CA d'Apiflow, l'autre corrigé à la main.
+    // Un clic : deux brouillons, chacun avec le CA saisi.
     let ids = rtmp::preparer(
         p,
         m.user,
@@ -378,12 +255,10 @@ async fn preparer_le_mois_cree_deux_brouillons_une_seule_fois() {
             Demande {
                 contrat_id: a,
                 ca_ttc: dec!(398781.00),
-                ca_apiflow: Some(dec!(398781.00)),
             },
             Demande {
                 contrat_id: b,
                 ca_ttc: dec!(402000.50),
-                ca_apiflow: Some(dec!(401000.00)),
             },
         ],
     )
@@ -417,22 +292,12 @@ async fn preparer_le_mois_cree_deux_brouillons_une_seule_fois() {
     ] {
         assert!(detail.contains(attendu), "{attendu} absent de {detail}");
     }
-    let s = rtmp::source_ca(p, ids[0]).await.unwrap().unwrap();
-    assert_eq!(
-        (s.ca_source.as_str(), s.ca_ttc, s.site.as_deref()),
-        ("apiflow", dec!(398781.00), Some("579"))
-    );
-    let s = rtmp::source_ca(p, ids[1]).await.unwrap().unwrap();
-    assert_eq!(
-        (s.ca_source.as_str(), s.ca_apiflow),
-        ("saisi", Some(dec!(401000.00)))
-    );
     // 402 000,50 × 1,2 % = 4 824,006 -> 4 824,01 HT.
     let f2 = base::fiche(p, ids[1]).await.unwrap();
     assert_eq!(f2.total_ht, dec!(4824.01));
 
     // Déjà facturé : le contrôle de l'écran et le refus de la création.
-    let etat = rtmp::etat_du_mois(p, Some(&faux), mois).await.unwrap();
+    let etat = rtmp::etat_du_mois(p, mois).await.unwrap();
     assert!(
         etat.lignes
             .iter()
@@ -446,7 +311,6 @@ async fn preparer_le_mois_cree_deux_brouillons_une_seule_fois() {
         vec![Demande {
             contrat_id: a,
             ca_ttc: dec!(1000),
-            ca_apiflow: None,
         }],
     )
     .await;
@@ -464,7 +328,6 @@ async fn preparer_le_mois_cree_deux_brouillons_une_seule_fois() {
             vec![Demande {
                 contrat_id: a,
                 ca_ttc: dec!(1000),
-                ca_apiflow: None
             }]
         )
         .await
@@ -485,7 +348,6 @@ async fn preparer_le_mois_cree_deux_brouillons_une_seule_fois() {
         vec![Demande {
             contrat_id: a,
             ca_ttc: dec!(1000),
-            ca_apiflow: None,
         }],
     )
     .await;
@@ -505,7 +367,6 @@ async fn preparer_le_mois_cree_deux_brouillons_une_seule_fois() {
         vec![Demande {
             contrat_id: b,
             ca_ttc: dec!(1000),
-            ca_apiflow: None,
         }],
     )
     .await;
@@ -530,7 +391,6 @@ async fn deux_preparations_simultanees_ne_font_qu_une_facture() {
                 vec![Demande {
                     contrat_id: a,
                     ca_ttc: Decimal::from(1000),
-                    ca_apiflow: None,
                 }],
             )
             .await
@@ -578,7 +438,6 @@ async fn rappel_du_premier_du_mois() {
         vec![Demande {
             contrat_id: a,
             ca_ttc: dec!(1000),
-            ca_apiflow: None,
         }],
     )
     .await
@@ -619,7 +478,6 @@ async fn rappel_du_premier_du_mois() {
         vec![Demande {
             contrat_id: b,
             ca_ttc: dec!(1000),
-            ca_apiflow: None,
         }],
     )
     .await

@@ -1,21 +1,16 @@
 //! RTMP (`/api/facturation/rtmp/...`) : contrats, CA d'Apiflow, « Préparer le mois ».
 //!
 //! Monté dans le routeur de `facturation` : la garde `garde_admin` de ce routeur s'applique à
-//! toutes ces routes, et chaque gestionnaire prend aussi `AccesAdmin`. Le CA est lu dans Apiflow
-//! à la demande de l'administrateur (une requête GET par contrat, sans redirection) ; Apiflow qui
-//! ne répond pas laisse la saisie à la main.
+//! toutes ces routes, et chaque gestionnaire prend aussi `AccesAdmin`. Le CA du mois est saisi à la
+//! main : aucune route ne le lit ailleurs.
 
 use axum::extract::{Path, Query, State};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 
-use gmflow_core::articles_magasin::Http;
-use gmflow_core::facturation::rtmp::{
-    self, Calcul, Contrat, Demande, EntreeContrat, Mois, Rappel, SourceCa,
-};
+use gmflow_core::facturation::rtmp::{self, Calcul, Contrat, Demande, EntreeContrat, Mois, Rappel};
 use gmflow_core::montant::Decimal;
-use gmflow_core::serveur_api;
 
 use crate::acces::AccesAdmin;
 use crate::erreur::{ErreurApi, Resultat};
@@ -29,7 +24,6 @@ pub fn routeur() -> Router<Etat> {
         .route("/apercu", post(apercu))
         .route("/preparer", post(preparer))
         .route("/rappel", get(rappel))
-        .route("/source/{facture_id}", get(source))
 }
 
 pub async fn contrats(_a: AccesAdmin, State(etat): State<Etat>) -> Resultat<Json<Vec<Contrat>>> {
@@ -69,20 +63,14 @@ async fn mois_demande(etat: &Etat, m: Option<&str>) -> Resultat<time::Date> {
     }
 }
 
-/// L'écran du mois : un contrat actif par ligne, CA proposé par Apiflow, « déjà facturé ».
+/// L'écran du mois : un contrat actif par ligne, avec « déjà facturé ».
 pub async fn mois(
     _a: AccesAdmin,
     State(etat): State<Etat>,
     Query(q): Query<ParMois>,
 ) -> Resultat<Json<Mois>> {
     let m = mois_demande(&etat, q.mois.as_deref()).await?;
-    let serveur = serveur_api::lire(&etat.pool, &etat.chiffreur)
-        .await
-        .map_err(ErreurApi::Interne)?;
-    let source = serveur.map(|(s, jeton)| Http::new(&s.adresse, jeton));
-    Ok(Json(
-        rtmp::etat_du_mois(&etat.pool, source.as_ref(), m).await?,
-    ))
+    Ok(Json(rtmp::etat_du_mois(&etat.pool, m).await?))
 }
 
 #[derive(Deserialize)]
@@ -138,13 +126,4 @@ pub async fn preparer(
 pub async fn rappel(_a: AccesAdmin, State(etat): State<Etat>) -> Resultat<Json<Option<Rappel>>> {
     let aujourdhui = rtmp::aujourdhui(&etat.pool).await?;
     Ok(Json(rtmp::rappel_visible(&etat.pool, aujourdhui).await?))
-}
-
-/// D'où vient le CA d'une facture RTMP (`null` pour une autre facture).
-pub async fn source(
-    _a: AccesAdmin,
-    State(etat): State<Etat>,
-    Path(facture_id): Path<i64>,
-) -> Resultat<Json<Option<SourceCa>>> {
-    Ok(Json(rtmp::source_ca(&etat.pool, facture_id).await?))
 }

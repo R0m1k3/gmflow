@@ -1,6 +1,6 @@
 <script lang="ts">
   // Onglet « Contrats RTMP » d'une société émettrice (Réglages > Facturation) : client facturé, taux
-  // (1,2 % du CA TTC du mois), TVA, site Phénix du CA, échéance. Un contrat désactivé n'est plus
+  // (1,2 % du CA TTC du mois), TVA, échéance. Un contrat désactivé n'est plus
   // proposé dans « Préparer le mois ».
   import { api, message } from '#lib/api.ts';
   import type { ClientFacture, ContratRtmp, EntreeContratRtmp, SocieteEmettrice } from '#lib/types.ts';
@@ -23,8 +23,6 @@
     client_id: string;
     taux: string;
     taux_tva: string;
-    code_site: string;
-    base: string;
     echeance_jours: string;
     designation: string;
     reference: string;
@@ -62,8 +60,6 @@
           client_id: String(c.client_id),
           taux: virgule(c.taux),
           taux_tva: virgule(c.taux_tva),
-          code_site: c.code_site ?? '',
-          base: c.base,
           echeance_jours: String(c.echeance_jours),
           designation: c.designation,
           reference: c.reference,
@@ -75,8 +71,6 @@
           client_id: '',
           taux: '1,2',
           taux_tva: '20',
-          code_site: '',
-          base: 'ca_ttc',
           echeance_jours: '0',
           designation: 'RTMP - Rémunération au titre du mandat de présidence',
           reference: 'Protocole d’accord du 09 février 2024',
@@ -97,8 +91,6 @@
       client_id: Number(form.client_id),
       taux,
       taux_tva: tva,
-      code_site: form.code_site.trim() || null,
-      base: form.base,
       echeance_jours: Math.trunc(Number(form.echeance_jours) || 0),
       designation: form.designation.trim() || null,
       reference: form.reference.trim() || null,
@@ -126,7 +118,6 @@
         client_id: c.client_id,
         taux: c.taux,
         taux_tva: c.taux_tva,
-        code_site: c.code_site,
         echeance_jours: c.echeance_jours,
         actif: !c.actif
       } satisfies EntreeContratRtmp);
@@ -140,7 +131,7 @@
 <div class="cr">
   <p class="t2">
     Chaque mois, {societe.raison_sociale} facture son client d’un pourcentage du CA TTC du mois (protocole du 9 février 2024 :
-    1,2 %, TVA 20 %). Le CA est lu dans Apiflow avec le site Phénix du client ; la préparation du mois est dans
+    1,2 %, TVA 20 %). Le CA du mois est saisi à la main ; la préparation du mois est dans
     <a href="/facturation/preparer">Facturation &gt; Préparer le mois</a>.
   </p>
   {#if erreur}<Bandeau ton="erreur">{erreur}</Bandeau>{/if}
@@ -154,9 +145,8 @@
           <div class="g">
             <span class="t">{c.client}</span>
             <span class="s">
-              <span class="num">{virgule(c.taux)} %</span> du CA TTC, TVA <span class="num">{virgule(c.taux_tva)} %</span>, site
-              <span class="num">{c.site_effectif ?? 'à régler'}</span>{c.code_site ? '' : c.site_effectif ? ' (celui du client)' : ''},
-              {c.echeance_jours === 0 ? 'à réception' : `${c.echeance_jours} jours`}{c.base === 'ca_ttc_brut' ? ', CA brut des retours' : ''}
+              <span class="num">{virgule(c.taux)} %</span> du CA TTC, TVA <span class="num">{virgule(c.taux_tva)} %</span>,
+              {c.echeance_jours === 0 ? 'à réception' : `${c.echeance_jours} jours`}
             </span>
           </div>
           <div class="d">
@@ -188,22 +178,6 @@
         />
         <Champ libelle="Taux (% du CA TTC)" bind:valeur={form.taux} inputmode="decimal" mono requis />
         <Champ libelle="TVA (%)" bind:valeur={form.taux_tva} inputmode="decimal" mono requis />
-        <Champ
-          libelle="Site Phénix"
-          bind:valeur={form.code_site}
-          mono
-          placeholder="celui du client"
-          aide="Code du site pour le CA d’Apiflow (par exemple 292). Vide : le site réglé sur la société cliente."
-        />
-        <Champ
-          libelle="CA pris"
-          type="select"
-          bind:valeur={form.base}
-          options={[
-            { valeur: 'ca_ttc', libelle: 'Net des retours' },
-            { valeur: 'ca_ttc_brut', libelle: 'Brut des retours' }
-          ]}
-        />
         <Champ libelle="Échéance (jours, 0 = à réception)" bind:valeur={form.echeance_jours} inputmode="numeric" mono />
         <div class="plein"><Champ libelle="Désignation de la ligne" bind:valeur={form.designation} /></div>
         <div class="plein"><Champ libelle="Référence du contrat" bind:valeur={form.reference} /></div>

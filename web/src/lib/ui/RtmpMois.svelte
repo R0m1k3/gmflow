@@ -1,7 +1,7 @@
 <script lang="ts">
-  // « Préparer le mois » (RTMP) : une ligne par contrat actif, le CA TTC du mois repris d'Apiflow
-  // (modifiable, source affichée), le calcul, puis un clic crée tous les brouillons. Un contrat déjà
-  // facturé ce mois-là est signalé et ne se recrée pas.
+  // « Préparer le mois » (RTMP) : une ligne par contrat actif, le CA TTC du mois saisi à la main (champ
+  // vide, obligatoire, jamais 0 par défaut), le calcul en direct, puis un clic crée tous les brouillons.
+  // Un contrat déjà facturé ce mois-là est signalé et ne se recrée pas.
   import { api, message } from '#lib/api.ts';
   import type { CalculRtmp, LigneMoisRtmp, MoisRtmp, RappelRtmp } from '#lib/types.ts';
   import Bandeau from '#lib/ui/Bandeau.svelte';
@@ -10,7 +10,7 @@
   import Icone from '#lib/ui/Icone.svelte';
   import Montant from '#lib/ui/Montant.svelte';
   import Vide from '#lib/ui/Vide.svelte';
-  import { decaler, lireCa, texteCa } from './rtmpOutils.ts';
+  import { decaler, lireCa } from './rtmpOutils.ts';
 
   let { urlFacture = (id: number) => `/facturation/factures?id=${id}` }: { urlFacture?: (id: number) => string } = $props();
 
@@ -19,7 +19,7 @@
   let erreur = $state('');
   let enCours = $state(false);
   let creees = $state<number[]>([]);
-  // Saisie par contrat : texte du CA, et ce qu'Apiflow proposait (pour noter la source).
+  // Saisie par contrat : texte du CA, et son calcul (fait par le serveur, comme celui des brouillons).
   let saisies = $state<Record<number, string>>({});
   let calculs = $state<Record<number, CalculRtmp | null>>({});
   const minuteries: Record<number, ReturnType<typeof setTimeout>> = {};
@@ -33,8 +33,8 @@
       saisies = {};
       calculs = {};
       for (const l of v.lignes) {
-        saisies[l.contrat.id] = l.ca.valeur === null ? '' : texteCa(l.ca.valeur);
-        calculs[l.contrat.id] = l.calcul;
+        saisies[l.contrat.id] = '';
+        calculs[l.contrat.id] = null;
       }
       vue = v;
     } catch (e) {
@@ -85,8 +85,7 @@
         mois: vue.mois,
         contrats: aFaire.map((l) => ({
           contrat_id: l.contrat.id,
-          ca_ttc: lireCa(saisies[l.contrat.id]),
-          ca_apiflow: l.ca.valeur
+          ca_ttc: lireCa(saisies[l.contrat.id])
         }))
       });
       creees = r.factures;
@@ -96,13 +95,6 @@
     } finally {
       enCours = false;
     }
-  }
-
-  function source(l: LigneMoisRtmp): string {
-    const saisie = lireCa(saisies[l.contrat.id] ?? '');
-    if (l.ca.valeur !== null && saisie === l.ca.valeur) return `Apiflow, site ${l.ca.site}`;
-    if (l.ca.valeur !== null) return 'saisi (Apiflow donnait un autre CA)';
-    return 'saisi';
   }
 </script>
 
@@ -123,8 +115,8 @@
     {/if}
   </div>
   <p class="lead">
-    RTMP, rémunération du mandat de présidence : le CA TTC du mois est repris d’Apiflow (le logiciel du magasin). Vérifiez-le,
-    corrigez-le si besoin, puis GMFlow crée un brouillon par société. Rien n’est émis ni envoyé.
+    RTMP, rémunération du mandat de présidence : saisissez le CA TTC du mois de chaque société (CA Phénix, cartes cadeaux,
+    Illicado et le reste). GMFlow calcule, puis crée un brouillon par société. Rien n’est émis ni envoyé.
   </p>
 
   {#if erreur}<Bandeau ton="erreur">{erreur}</Bandeau>{/if}
@@ -172,7 +164,7 @@
                     autocomplete="off"
                     value={saisies[id]}
                     oninput={(e) => saisir(l, e.currentTarget.value)}
-                    aria-describedby={`src-${id}`}
+                    placeholder="à saisir"
                   />
                   <span class="unite">€</span>
                 </span>
@@ -188,13 +180,6 @@
                   <span class="k">Saisir le CA pour voir le calcul</span>
                 {/if}
               </div>
-            </div>
-            <div class="source" id={`src-${id}`}>
-              {#if l.ca.erreur}
-                <span class="flag w">Apiflow : {l.ca.erreur}</span>
-              {:else}
-                Source : {source(l)}
-              {/if}
             </div>
           {/if}
         </section>
@@ -294,11 +279,6 @@
   .k.fort {
     color: var(--text);
     font-weight: 600;
-  }
-  .source {
-    margin-top: var(--e2);
-    font-size: 14px;
-    color: var(--text2);
   }
   .pied {
     display: flex;
