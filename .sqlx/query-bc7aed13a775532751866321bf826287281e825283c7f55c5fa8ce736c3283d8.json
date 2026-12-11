@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select numero, pdf_chemin, pdf_sha256 from appel_ttm where facture_id = $1 order by id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "numero",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "appel_ttm",
+            "name": "numero"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "pdf_chemin",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "appel_ttm",
+            "name": "pdf_chemin"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "pdf_sha256",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "appel_ttm",
+            "name": "pdf_sha256"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "bc7aed13a775532751866321bf826287281e825283c7f55c5fa8ce736c3283d8"
+}

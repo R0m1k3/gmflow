@@ -51,6 +51,7 @@ fn mail_avec_copie_et_pdf_joint() {
         "Facture FA2612-0054\nInjection: oui",
         "Bonjour",
         Some(("FA2612-0054.pdf", b"%PDF-1.7 test".to_vec())),
+        &[],
     )
     .unwrap();
     let brut = String::from_utf8_lossy(&c.brut).into_owned();
@@ -64,7 +65,7 @@ fn mail_avec_copie_et_pdf_joint() {
     // Un saut de ligne dans l'objet ne crée pas d'en-tête.
     assert!(!brut.contains("\r\nInjection:"));
     assert!(c.message_id.starts_with('<') && c.message_id.contains("@frouard.test"));
-    assert!(envoi::construire("a@b.test", None, &[], &[], "x", "y", None).is_err());
+    assert!(envoi::construire("a@b.test", None, &[], &[], "x", "y", None, &[]).is_err());
 }
 
 struct Monde {
@@ -461,4 +462,30 @@ async fn relance_interruption_et_paiement() {
             .is_err()
     );
     m.base.fermer().await;
+}
+
+#[test]
+fn mail_de_rachat_avec_l_appel_en_piece_jointe() {
+    let c = envoi::construire(
+        "factures@frouard.test",
+        None,
+        &["compta@ttm.test".into()],
+        &[],
+        "Facture FA2612-0054",
+        "Bonjour",
+        Some(("FA2612-0054.pdf", b"%PDF-1.7 facture".to_vec())),
+        &[(
+            "Appel TTM 07-26110119.pdf".into(),
+            b"%PDF-1.7 appel".to_vec(),
+        )],
+    )
+    .unwrap();
+    let brut = String::from_utf8_lossy(&c.brut).into_owned();
+    assert_eq!(
+        brut.matches("Content-Disposition: attachment").count(),
+        2,
+        "{brut}"
+    );
+    assert!(brut.contains("FA2612-0054.pdf"));
+    assert!(brut.contains("Appel TTM 07-26110119.pdf"));
 }

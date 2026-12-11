@@ -294,3 +294,156 @@ async fn depot_dext_et_essai() {
     test_utils::supprimer_dossier("a@test.local", &c.envoyes).await;
     c.b.fermer().await;
 }
+
+/// Facture de rachat tirée d'un appel TTM : le mail au client et l'essai joignent le PDF d'origine
+/// de l'appel en pièce séparée (« Appel TTM n°.pdf »), le dépôt Dext/Yooz la facture seule.
+#[tokio::test]
+async fn mail_de_rachat_joint_le_pdf_de_l_appel() {
+    let c = cas().await;
+    let racine = c.b.ctx.config.fichiers.clone();
+    std::fs::create_dir_all(racine.join("appels-ttm")).unwrap();
+    let pdf = b"%PDF-1.7 appel d'origine".to_vec();
+    std::fs::write(racine.join("appels-ttm/test.pdf"), &pdf).unwrap();
+    sqlx::query(
+        "insert into appel_ttm (numero, societe_id, source, statut, facture_id, pdf_chemin, pdf_sha256)
+         select '07-26110119', societe_id, 'mail', 'ouvert', id, 'appels-ttm/test.pdf', encode(sha256($2::bytea), 'hex')
+         from facture_emise where id = $1",
+    )
+    .bind(c.facture)
+    .bind(&pdf)
+    .execute(c.b.pool())
+    .await
+    .unwrap();
+    let apercu = envoi::apercu(c.b.pool(), c.facture).await.unwrap();
+    assert_eq!(apercu.pieces_jointes, ["Appel TTM 07-26110119.pdf"]);
+    assert!(apercu.avertissements.is_empty());
+
+    let w = WorkersTest::demarrer(c.b.ctx.clone());
+    let ids = c
+        .demander(Canaux {
+            client: true,
+            depot_vente: true,
+            ..Canaux::default()
+        })
+        .await;
+    for id in ids {
+        c.attendre_etat(id, "envoye").await;
+    }
+    let recus = c.smtp.recus();
+    assert_eq!(recus.len(), 2);
+    let client = recus
+        .iter()
+        .find(|m| m.contains("compta@ttm.test"))
+        .unwrap();
+    assert_eq!(
+        client.matches("Content-Disposition: attachment").count(),
+        2,
+        "{client}"
+    );
+    assert!(client.contains("FA2612-0054.pdf") && client.contains("Appel TTM 07-26110119.pdf"));
+    let depot = recus
+        .iter()
+        .find(|m| m.contains("ventes@dext.test"))
+        .unwrap();
+    assert_eq!(
+        depot.matches("Content-Disposition: attachment").count(),
+        1,
+        "{depot}"
+    );
+    assert!(!depot.contains("Appel TTM"));
+    // Le journal de la facture garde les noms des pièces parties.
+    let pieces: serde_json::Value = sqlx::query_scalar(
+        "select detail->'pieces' from facture_emise_journal
+         where facture_id = $1 and action = 'facture_envoyee'",
+    )
+    .bind(c.facture)
+    .fetch_one(c.b.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        pieces,
+        serde_json::json!(["FA2612-0054.pdf", "Appel TTM 07-26110119.pdf"])
+    );
+
+    // Essai : mêmes pièces jointes que le vrai message.
+    let (client_id, societe_id): (i64, i64) =
+        sqlx::query_as("select client_id, societe_id from facture_emise where id = $1")
+            .bind(c.facture)
+            .fetch_one(c.b.pool())
+            .await
+            .unwrap();
+    let essai = envoi::demander_essai(
+        c.b.pool(),
+        c.user,
+        client_id,
+        societe_id,
+        Some(c.facture),
+        "admin@frouard.test",
+    )
+    .await
+    .unwrap();
+    file::pousser_envoi(
+        c.b.pool(),
+        TacheEnvoi::EnvoyerFacture {
+            envoi_id: essai,
+            auteur_id: Some(c.user),
+        },
+    )
+    .await
+    .unwrap();
+    c.attendre_etat(essai, "envoye").await;
+    let recus = c.smtp.recus();
+    let essai_mail = recus.iter().find(|m| m.contains("[ESSAI]")).unwrap();
+    assert!(
+        essai_mail.contains("Appel TTM 07-26110119.pdf"),
+        "{essai_mail}"
+    );
+
+    // Relance d'un envoi en erreur : repart avec l'appel.
+    c.smtp
+        .refuser
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    let id2 = c
+        .demander(Canaux {
+            client: true,
+            ..Canaux::default()
+        })
+        .await[0];
+    c.attendre_etat(id2, "erreur").await;
+    c.smtp
+        .refuser
+        .store(false, std::sync::atomic::Ordering::SeqCst);
+    envoi::relancer(c.b.pool(), c.user, id2).await.unwrap();
+    file::pousser_envoi(
+        c.b.pool(),
+        TacheEnvoi::EnvoyerFacture {
+            envoi_id: id2,
+            auteur_id: Some(c.user),
+        },
+    )
+    .await
+    .unwrap();
+    c.attendre_etat(id2, "envoye").await;
+    let recus = c.smtp.recus();
+    assert!(recus.last().unwrap().contains("Appel TTM 07-26110119.pdf"));
+    w.arreter();
+    test_utils::supprimer_dossier("a@test.local", &c.envoyes).await;
+    c.b.fermer().await;
+}
+
+/// Rachat saisi à la main (appel sans PDF) : pas de pièce jointe en plus, et l'aperçu le signale.
+#[tokio::test]
+async fn rachat_sans_pdf_d_appel_le_signale() {
+    let c = cas().await;
+    let apercu = envoi::apercu(c.b.pool(), c.facture).await.unwrap();
+    assert!(apercu.pieces_jointes.is_empty());
+    assert_eq!(
+        apercu.avertissements.len(),
+        1,
+        "{:?}",
+        apercu.avertissements
+    );
+    assert!(apercu.avertissements[0].contains("sans appel"));
+    test_utils::supprimer_dossier("a@test.local", &c.envoyes).await;
+    c.b.fermer().await;
+}

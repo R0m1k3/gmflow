@@ -26,6 +26,14 @@ export type ApercuEnvoiFacture = {
    */
   blocages: Array<string>;
   /**
+   * Pièces jointes en plus du PDF de la facture (appels TTM), par nom de fichier.
+   */
+  pieces_jointes: Array<string>;
+  /**
+   * À savoir avant d'envoyer (appel sans PDF, rachat sans appel) : ne bloque pas.
+   */
+  avertissements: Array<string>;
+  /**
    * Adresse proposée pour l'essai (première adresse d'alerte des administrateurs).
    */
   essai_a: string | null;

@@ -168,7 +168,7 @@
 
 <Confirmation bind:ouvert={relanceOuvert} titre="Relancer cet envoi ?" libelle="Relancer" onconfirmer={relancer}>
   {#if relance}
-    <p>{libelleCanal(relance.canal)}, {relance.facture_numero ?? 'essai'} : le même message repart.</p>
+    <p>{libelleCanal(relance.canal)}, {relance.facture_numero ?? 'essai'} : le même message repart, avec les mêmes pièces jointes (facture + appel pour un rachat TTM).</p>
     {#if relance.message?.includes('état inconnu')}
       <Bandeau ton="attention">L’envoi précédent a été interrompu : vérifiez qu’il n’est pas déjà arrivé avant de relancer.</Bandeau>
     {/if}
@@ -183,7 +183,10 @@
   desactive={!canaux.client && !canaux.depotVente && !canaux.depotAchat}
   onconfirmer={envoyerGroupe}
 >
-  <p>Chaque facture part avec le message du modèle de son client.</p>
+  <p>
+    Chaque facture part avec le message du modèle de son client. Une facture de rachat TTM part avec le PDF de son appel en
+    pièce jointe séparée (Pièces jointes : facture + appel) ; au dépôt Dext/Yooz, la facture seule (l’appel est sa page 2).
+  </p>
   <div class="canaux">
     <label class="case"><input type="checkbox" bind:checked={canaux.client} /> <span>Mail au client</span></label>
     <label class="case"><input type="checkbox" bind:checked={canaux.depotVente} /> <span>Dépôt Dext/Yooz de l’émetteur (vente)</span></label>

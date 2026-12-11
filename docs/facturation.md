@@ -74,6 +74,12 @@ de rachat. Tout est réservé aux administrateurs (`/api/facturation/ttm/*`, pag
   d'origine est joint (relation `supplement`) ; le Factur-X reste valide.
 - **Rattrapage** : dépôt de PDF (`POST /depot`, lecture suivie par `GET /depots`), saisie à la main,
   ou « déjà facturé hors GMFlow » (n° externe facultatif) : l'appel compte dans le solde sans facture.
+- **Envoi** : le mail au client (et l'essai, la relance, l'envoi groupé : même chemin du worker,
+  `envoi_facture::pieces_en_plus`) joint les PDF d'origine des appels liés (`ttm::pieces_jointes_de_facture`,
+  empreinte revérifiée, nom `Appel TTM <n°>.pdf`) après le PDF de la facture. `GET .../envoi` donne
+  `pieces_jointes` et `avertissements` (rachat sans appel lié, appel saisi à la main sans PDF) pour la
+  confirmation ; le journal `facture_envoyee` garde `pieces`. Pas de pièce en plus pour le dépôt
+  Dext/Yooz (l'appel est déjà page 2 du PDF : un seul fichier à classer) ni pour un avoir.
 - **Solde** (`GET /solde?annee=`) : par société et par mois, collecte (factures et avoirs reçus de TTM)
   moins rachat (factures et avoirs émis, appels déjà facturés).
 - **Tarifs** (`tarif_rachat`) : prix à la tonne par matière et par période.

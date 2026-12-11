@@ -17,6 +17,8 @@ use crate::{Contexte, envoi as alertes};
 /// Un envoi parti : son Message-ID et, pour un mail, de quoi le copier dans les envoyés.
 struct Parti {
     message_id: String,
+    /// Noms des pièces jointes du mail (facture, puis appels TTM) : au journal.
+    pieces: Vec<String>,
     copie: Option<CopieEnvoyes>,
 }
 
@@ -118,7 +120,7 @@ pub async fn envoyer(ctx: &Contexte, envoi_id: i64, auteur_id: Option<i64>) -> a
             auteur_id,
             json!({
                 "envoi_id": e.id, "canal": e.canal, "message_id": parti.message_id,
-                "a": e.destinataires, "depot": e.adresse_depot
+                "a": e.destinataires, "depot": e.adresse_depot, "pieces": parti.pieces
             }),
         )
         .await
@@ -130,7 +132,7 @@ pub async fn envoyer(ctx: &Contexte, envoi_id: i64, auteur_id: Option<i64>) -> a
             "facture_essai_envoye",
             "client_facture",
             None,
-            json!({"envoi_id": e.id, "a": e.destinataires}),
+            json!({"envoi_id": e.id, "a": e.destinataires, "pieces": parti.pieces}),
         )
         .await?;
     }
@@ -181,6 +183,28 @@ async fn pdf(ctx: &Contexte, e: &ALEnvoyer) -> anyhow::Result<Option<(String, Ve
     }
 }
 
+/// Les appels TTM d'une facture de rachat, joints au mail au client et à l'essai (jamais au dépôt
+/// Dext/Yooz : l'appel est déjà en page 2 du PDF de la facture). Rien pour un avoir.
+async fn pieces_en_plus(ctx: &Contexte, e: &ALEnvoyer) -> anyhow::Result<Vec<(String, Vec<u8>)>> {
+    let Some(f) = e.facture_id else {
+        return Ok(Vec::new());
+    };
+    if e.genre.as_deref() == Some("avoir") {
+        return Ok(Vec::new());
+    }
+    match gmflow_core::facturation::ttm::pieces_jointes_de_facture(
+        &ctx.pool,
+        &ctx.config.fichiers,
+        f,
+    )
+    .await
+    {
+        Ok(v) => Ok(v),
+        Err(ErreurFacturation::Interne(err)) => Err(err),
+        Err(err) => Err(err.into()),
+    }
+}
+
 /// Mail au client (ou d'essai) depuis la boîte réglée sur la société émettrice.
 async fn mail(ctx: &Contexte, e: &ALEnvoyer) -> anyhow::Result<Parti> {
     let pool = &ctx.pool;
@@ -205,6 +229,7 @@ async fn mail(ctx: &Contexte, e: &ALEnvoyer) -> anyhow::Result<Parti> {
     };
     let mdp = ctx.chiffreur.dechiffrer_texte(&b.mot_de_passe_chiffre)?;
     let piece = pdf(ctx, e).await?;
+    let en_plus = pieces_en_plus(ctx, e).await?;
     let c = envoi::construire(
         &b.identifiant,
         Some(&e.societe),
@@ -213,7 +238,13 @@ async fn mail(ctx: &Contexte, e: &ALEnvoyer) -> anyhow::Result<Parti> {
         e.objet.as_deref().unwrap_or_default(),
         e.corps.as_deref().unwrap_or_default(),
         piece.as_ref().map(|(n, c)| (n.as_str(), c.clone())),
+        &en_plus,
     )?;
+    let pieces: Vec<String> = piece
+        .iter()
+        .map(|(n, _)| n.clone())
+        .chain(en_plus.iter().map(|(n, _)| n.clone()))
+        .collect();
     let config = Expedition {
         serveur,
         port: u16::try_from(port).unwrap_or(465),
@@ -227,6 +258,7 @@ async fn mail(ctx: &Contexte, e: &ALEnvoyer) -> anyhow::Result<Parti> {
         .map_err(|err| anyhow::anyhow!("envoi SMTP : {err}"))?;
     Ok(Parti {
         message_id: c.message_id,
+        pieces,
         copie: b
             .dossier_envoyes
             .filter(|d| !d.is_empty())
@@ -293,6 +325,7 @@ async fn depot(ctx: &Contexte, e: &ALEnvoyer) -> anyhow::Result<Parti> {
     .map_err(|err| anyhow::anyhow!("envoi SMTP : {err}"))?;
     Ok(Parti {
         message_id,
+        pieces: vec![nom],
         copie: None,
     })
 }

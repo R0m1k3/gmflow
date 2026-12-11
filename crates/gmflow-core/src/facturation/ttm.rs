@@ -1295,6 +1295,86 @@ pub async fn annexe_de_facture(
     Ok(Some(contenu))
 }
 
+/// Nom lisible de l'appel joint à un mail : « Appel TTM 07-26110119.pdf ».
+pub fn nom_piece_appel(numero: &str) -> String {
+    let propre: String = numero
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '.'))
+        .collect();
+    format!("Appel TTM {propre}.pdf")
+}
+
+/// Pièces jointes en plus du PDF d'une facture : le PDF d'origine des appels TTM dont elle est
+/// tirée (relu avec son empreinte). Vide pour un avoir, une facture sans appel, ou un appel saisi
+/// à la main (sans PDF). Utilisé par l'envoi au client, l'envoi groupé, la relance et l'essai.
+pub async fn pieces_jointes_de_facture(
+    pool: &PgPool,
+    racine: &Path,
+    facture_id: i64,
+) -> Result<Vec<(String, Vec<u8>)>, ErreurFacturation> {
+    let appels = sqlx::query!(
+        "select numero, pdf_chemin, pdf_sha256 from appel_ttm where facture_id = $1 order by id",
+        facture_id
+    )
+    .fetch_all(pool)
+    .await?;
+    let mut v = Vec::new();
+    for a in appels {
+        let (Some(chemin), Some(sha)) = (a.pdf_chemin, a.pdf_sha256) else {
+            continue;
+        };
+        let contenu =
+            std::fs::read(racine.join(&chemin)).with_context(|| format!("lecture de {chemin}"))?;
+        if hex::encode(Sha256::digest(&contenu)) != sha {
+            return Err(ErreurFacturation::Interne(anyhow::anyhow!(
+                "le PDF de l'appel {} ne correspond plus à son empreinte",
+                a.numero
+            )));
+        }
+        v.push((nom_piece_appel(&a.numero), contenu));
+    }
+    Ok(v)
+}
+
+/// Ce que l'aperçu d'envoi annonce : les noms des appels qui seront joints, et un avertissement
+/// quand une facture de rachat n'a pas de PDF d'appel à joindre.
+pub async fn pieces_annoncees(
+    pool: &PgPool,
+    facture_id: i64,
+) -> sqlx::Result<(Vec<String>, Vec<String>)> {
+    let appels = sqlx::query!(
+        "select numero, pdf_chemin is not null as \"avec_pdf!\" from appel_ttm where facture_id = $1 order by id",
+        facture_id
+    )
+    .fetch_all(pool)
+    .await?;
+    let rachat = sqlx::query_scalar!(
+        "select nature = 'rachat' as \"r!\" from facture_emise where id = $1",
+        facture_id
+    )
+    .fetch_optional(pool)
+    .await?
+    .unwrap_or(false);
+    let mut noms = Vec::new();
+    let mut avert = Vec::new();
+    for a in appels {
+        if a.avec_pdf {
+            noms.push(nom_piece_appel(&a.numero));
+        } else {
+            avert.push(format!(
+                "l'appel TTM {} n'a pas de PDF : seul le PDF de la facture sera joint",
+                a.numero
+            ));
+        }
+    }
+    if rachat && noms.is_empty() && avert.is_empty() {
+        avert.push(
+            "facture de rachat sans appel TTM lié : seul le PDF de la facture sera joint".into(),
+        );
+    }
+    Ok((noms, avert))
+}
+
 // --- PDF déposé à la main -------------------------------------------------------------------
 
 #[derive(Debug, Clone, PartialEq, Eq)]
