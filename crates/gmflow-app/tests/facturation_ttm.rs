@@ -185,6 +185,42 @@ async fn parcours_complet() {
         )
         .await;
     assert!(r.octets.starts_with(b"%PDF-"));
+    // Appel avec son PDF (cas d'un appel déposé) : l'aperçu du brouillon dessine l'appel en
+    // dernière page avec `pdftoppm`, qui doit donc être dans l'image de l'application.
+    {
+        use sha2::{Digest, Sha256};
+        let pdf_appel = r.octets.clone();
+        std::fs::write(app.fichiers.0.join("appel-joint.pdf"), &pdf_appel).unwrap();
+        sqlx::query(
+            "update appel_ttm set pdf_chemin = 'appel-joint.pdf', pdf_sha256 = $2 where id = $1",
+        )
+        .bind(id)
+        .bind(hex::encode(Sha256::digest(&pdf_appel)))
+        .execute(app.pool())
+        .await
+        .unwrap();
+        let r = app
+            .requete(
+                "GET",
+                &format!("/api/facturation/factures/{fid}/pdf"),
+                None,
+                c,
+            )
+            .await;
+        assert_eq!(
+            r.code,
+            StatusCode::OK,
+            "{}",
+            String::from_utf8_lossy(&r.octets)
+        );
+        assert!(r.octets.starts_with(b"%PDF-"));
+        assert!(r.octets.len() > pdf_appel.len(), "l'appel n'est pas joint");
+        sqlx::query("update appel_ttm set pdf_chemin = null, pdf_sha256 = null where id = $1")
+            .bind(id)
+            .execute(app.pool())
+            .await
+            .unwrap();
+    }
     // Pas de PDF d'appel pour un appel saisi.
     let r = app
         .requete(
