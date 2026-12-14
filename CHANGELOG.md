@@ -2,6 +2,12 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.20.4 — 14 décembre 2026
+
+- Appels TTM : « Ouvrir la facture » mène à la fiche de la facture de rachat (Factures émises),
+  où elle s'émet puis s'envoie. Avant, le bouton ne faisait rien. Une phrase rappelle ces étapes
+  tant que la facture est en brouillon.
+
 ## 0.20.3 — 11 décembre 2026
 
 - Lots : quand le gencod de la pièce mène à une ancienne fiche sans composants, GMFlow cherche
