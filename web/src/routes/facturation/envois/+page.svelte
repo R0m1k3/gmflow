@@ -3,7 +3,8 @@
   // essai) et leur résultat, les échecs d'abord, avec « Relancer » ; puis l'envoi groupé des
   // factures émises pas encore parties (rattrapage : « Envoyer les 12 factures sélectionnées »).
   // Rien ne part sans la confirmation du dialogue. Réservé aux administrateurs.
-  import { api, message, sonder } from '#lib/api.ts';
+  import { api, message, requete, sonder } from '#lib/api.ts';
+  import { societe } from '#lib/societe.svelte.ts';
   import { libelleCanal, libelleEtatEnvoi, tonEtatEnvoi } from '#lib/facturationEnvoi.ts';
   import { dateSimple, quand } from '#lib/format.ts';
   import type { EnvoiFactureLigne, ReponseGroupeFacture, ResumeFactureEmise } from '#lib/types.ts';
@@ -22,15 +23,21 @@
   let choisies = $state<Record<number, boolean>>({});
 
   async function charger() {
+    // Facturation séparée par société : envois et factures de la société choisie en haut.
+    const s = societe.id;
     const [e, f] = await Promise.all([
-      api.get<EnvoiFactureLigne[]>('/api/facturation/envois?limite=200'),
-      api.get<ResumeFactureEmise[]>('/api/facturation/factures?statut=emise')
+      api.get<EnvoiFactureLigne[]>(`/api/facturation/envois${requete({ limite: 200, societe_id: s })}`),
+      api.get<ResumeFactureEmise[]>(`/api/facturation/factures${requete({ statut: 'emise', societe_id: s })}`)
     ]);
+    if (s !== societe.id) return;
     envois = e;
     aEnvoyer = f.filter((x) => x.type === 'facture' || x.type === 'avoir');
     if (filtre === 'erreur' && !e.some((x) => x.etat === 'erreur')) filtre = 'tous';
   }
   $effect(() => {
+    void societe.id;
+    // Une facture cochée d'une autre société ne doit jamais partir dans un envoi groupé.
+    choisies = {};
     charger().catch((e) => (erreur = message(e)));
     // Les envois en cours se terminent côté worker : on relit tant qu'il en reste.
     return sonder(async () => {

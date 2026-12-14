@@ -127,6 +127,15 @@ automatique. Routes sous `/api/facturation` (administrateurs seulement, comme le
 
 ## Écrans (web/src)
 
+**Une société à la fois (0.20.6).** Tout le module suit la société choisie en haut de l'écran, au sens
+de la société **émettrice** : Factures émises (`?societe_id=`), Envois aux clients (journal
+`/envois?societe_id=` et factures à envoyer), Appels TTM (liste, PDF déposés `/ttm/depots?societe_id=`
+— un dépôt pas encore lu reste visible partout —, solde), Préparer le mois (contrats RTMP dont la
+société est l'émetteur : la RTMP se prépare sous MS CONSULTANTS). Changer de société ferme la facture
+ou l'appel ouvert ; un appel d'une autre société n'est jamais affiché ; les cases cochées pour un envoi
+groupé sont vidées. Une nouvelle facture prend la société choisie comme émetteur. Clients et tarifs TTM
+restent communs. « Toutes » (aucune société choisie) montre tout.
+
 Réservés aux admins (menu et pages masqués, refus clair sur lien direct).
 
 - `/facturation/factures` : liste (`?filtre=`), facture ouverte (`?id=`), nouveau brouillon

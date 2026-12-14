@@ -2,6 +2,15 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.20.6 — 14 décembre 2026
+
+- **Facturation séparée par société** : tout le module suit la société choisie en haut de l'écran
+  (société qui facture). Factures émises, Envois aux clients, Appels TTM (liste, PDF déposés, solde) et
+  Préparer le mois ne montrent que ses factures, appels et envois. Changer de société ferme la facture
+  ou l'appel ouvert et vide les factures cochées pour un envoi groupé ; un appel d'une autre société
+  ne s'affiche plus. Une nouvelle facture prend la société choisie comme émetteur. La RTMP, émise par
+  MS CONSULTANTS, se prépare sous MS CONSULTANTS. Clients et tarifs TTM restent communs.
+
 ## 0.20.5 — 14 décembre 2026
 
 - Facture de rachat TTM : l'aperçu du brouillon et l'émission ne tombent plus en « erreur interne ».

@@ -32,7 +32,7 @@ export const appelsTtm = {
   statut: (id: number, e: EntreeStatutAppelTtm) => api.post<FicheAppelTtm>(`${BASE}/appels/${id}/statut`, e),
   facturer: (id: number) => api.post<FactureRachatCreee>(`${BASE}/appels/${id}/facture`),
   urlPdf: (id: number) => `${BASE}/appels/${id}/pdf`,
-  depots: () => api.get<DepotAppelTtm[]>(`${BASE}/depots`),
+  depots: (societe_id: number | null = null) => api.get<DepotAppelTtm[]>(`${BASE}/depots${requete({ societe_id })}`),
   tarifs: () => api.get<TarifRachat[]>(`${BASE}/tarifs`),
   enregistrerTarif: (t: EntreeTarifRachat) => api.post<TarifRachat[]>(`${BASE}/tarifs`, t),
   supprimerTarif: (id: number) => api.del<TarifRachat[]>(`${BASE}/tarifs/${id}`),

@@ -3,6 +3,7 @@
   // vide, obligatoire, jamais 0 par défaut), le calcul en direct, puis un clic crée tous les brouillons.
   // Un contrat déjà facturé ce mois-là est signalé et ne se recrée pas.
   import { api, message } from '#lib/api.ts';
+  import { societe } from '#lib/societe.svelte.ts';
   import type { CalculRtmp, LigneMoisRtmp, MoisRtmp, RappelRtmp } from '#lib/types.ts';
   import Bandeau from '#lib/ui/Bandeau.svelte';
   import Chargement from '#lib/ui/Chargement.svelte';
@@ -73,7 +74,10 @@
     }, 250);
   }
 
-  let aFaire = $derived(vue?.lignes.filter((l) => !l.deja) ?? []);
+  // Facturation séparée par société : les contrats dont la société choisie en haut est l'émetteur
+  // (la RTMP est émise par la holding ; toutes les sociétés si aucune n'est choisie).
+  let lignes = $derived((vue?.lignes ?? []).filter((l) => societe.id === null || l.contrat.societe_id === societe.id));
+  let aFaire = $derived(lignes.filter((l) => !l.deja));
   let valide = $derived(aFaire.length > 0 && aFaire.every((l) => (lireCa(saisies[l.contrat.id] ?? '') ?? 0) > 0));
 
   async function creer() {
@@ -120,7 +124,7 @@
   </p>
 
   {#if erreur}<Bandeau ton="erreur">{erreur}</Bandeau>{/if}
-  {#if rappel && vue && rappel.mois === vue.mois && creees.length === 0}
+  {#if rappel && vue && rappel.mois === vue.mois && creees.length === 0 && aFaire.length > 0}
     <Bandeau ton="attention" titre={`La RTMP de ${rappel.libelle} est à préparer.`}>
       Reste à facturer : {rappel.clients.join(', ')}.
     </Bandeau>
@@ -133,13 +137,16 @@
 
   {#if !vue}
     {#if !erreur}<Chargement />{/if}
-  {:else if vue.lignes.length === 0}
-    <Vide titre="Aucun contrat RTMP actif" texte="Ajoutez un contrat par société cliente pour préparer le mois.">
+  {:else if lignes.length === 0}
+    <Vide
+      titre={societe.courante ? `Aucun contrat RTMP émis par ${societe.courante.raison_sociale}` : 'Aucun contrat RTMP actif'}
+      texte={societe.courante ? 'La RTMP se prépare depuis la société qui la facture (choix en haut).' : 'Ajoutez un contrat par société cliente pour préparer le mois.'}
+    >
       <a class="btn" href="/reglages/facturation">Contrats RTMP</a>
     </Vide>
   {:else}
     <div class="liste">
-      {#each vue.lignes as l (l.contrat.id)}
+      {#each lignes as l (l.contrat.id)}
         {@const id = l.contrat.id}
         <section class="contrat" aria-label={l.contrat.client}>
           <div class="tete">

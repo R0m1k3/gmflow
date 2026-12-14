@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select e.id, e.facture_id, f.numero as \"facture_numero?\", e.canal, e.etat,\n                  c.raison_sociale as client, s.raison_sociale as societe, e.destinataires, e.copie,\n                  e.objet, e.adresse_depot, e.outil_depot, e.message, u.identifiant as \"par?\",\n                  e.demande_le, e.termine_le\n           from envoi_facture e\n           left join facture_emise f on f.id = e.facture_id\n           join client_facture c on c.id = e.client_id\n           join societe s on s.id = e.societe_id\n           left join utilisateur u on u.id = e.auteur_id\n           where ($1::bigint is null or e.facture_id = $1)\n             and ($2::text is null or e.etat = $2)\n           order by e.id desc\n           limit $3",
+  "query": "select e.id, e.facture_id, f.numero as \"facture_numero?\", e.canal, e.etat,\n                  c.raison_sociale as client, s.raison_sociale as societe, e.destinataires, e.copie,\n                  e.objet, e.adresse_depot, e.outil_depot, e.message, u.identifiant as \"par?\",\n                  e.demande_le, e.termine_le\n           from envoi_facture e\n           left join facture_emise f on f.id = e.facture_id\n           join client_facture c on c.id = e.client_id\n           join societe s on s.id = e.societe_id\n           left join utilisateur u on u.id = e.auteur_id\n           where ($1::bigint is null or e.facture_id = $1)\n             and ($2::text is null or e.etat = $2)\n             and ($4::bigint is null or e.societe_id = $4)\n           order by e.id desc\n           limit $3",
   "describe": {
     "columns": [
       {
@@ -184,6 +184,7 @@
       "Left": [
         "Int8",
         "Text",
+        "Int8",
         "Int8"
       ]
     },
@@ -206,5 +207,5 @@
       true
     ]
   },
-  "hash": "b792cb80bfc3495bc5c604bd87eb3f687446a16aa2277ec4e99504e32b0b6b61"
+  "hash": "35c2cd9825c606ad125d9ea13015bfaf7dd37adcc59bba51b3ec11bb358cb09c"
 }

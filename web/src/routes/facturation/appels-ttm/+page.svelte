@@ -3,6 +3,7 @@
   // carton et du plastique), la facture de rachat à en tirer, le solde collecte / rachat et les tarifs.
   // Liste à gauche (dépôt de PDF, filtres, recherche), appel ouvert à droite par `?fiche=ID`.
   import { goto } from '$app/navigation';
+  import { untrack } from 'svelte';
   import { page } from '$app/state';
   import { raccourcis } from '#lib/clavier.ts';
   import { jourListeDe as dateCourte } from '#lib/format.ts';
@@ -100,6 +101,13 @@
       return;
     }
     void chargerFiche(idOuvert);
+  });
+
+  // Facturation séparée par société : un appel d'une autre société que celle choisie en haut se
+  // ferme (changement de société, lien ou adresse gardés d'avant).
+  $effect(() => {
+    const s = societe.id;
+    if (s !== null && ouverte?.societe_id != null && ouverte.societe_id !== s) untrack(() => ouvrir(null));
   });
 
   /** L'appel a changé (facture créée, statut, correction) : la fiche et la liste suivent. */

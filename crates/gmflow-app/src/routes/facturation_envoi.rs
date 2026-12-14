@@ -385,6 +385,8 @@ pub async fn envoi_groupe(
 pub struct FiltreEnvois {
     facture_id: Option<i64>,
     etat: Option<String>,
+    /// Société émettrice (choix du haut de l'écran) ; absent = toutes.
+    societe_id: Option<i64>,
     limite: Option<i64>,
 }
 
@@ -404,6 +406,7 @@ pub async fn liste_envois(
             &etat.pool,
             f.facture_id,
             f.etat.as_deref(),
+            f.societe_id,
             f.limite.unwrap_or(200).clamp(1, 500),
         )
         .await?,

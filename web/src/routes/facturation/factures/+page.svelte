@@ -2,8 +2,10 @@
   // Factures émises (Facturation, réservé aux admins) : liste à gauche, facture ouverte (frise, fiche,
   // PDF) à droite. `?id=` = facture ouverte, `?nouvelle=1` = formulaire vide, `?filtre=` = statut.
   import { goto } from '$app/navigation';
+  import { untrack } from 'svelte';
   import { page } from '$app/state';
-  import { api, message } from '#lib/api.ts';
+  import { api, message, requete } from '#lib/api.ts';
+  import { societe } from '#lib/societe.svelte.ts';
   import { libelleNature, libelleStatut, tonStatut } from '#lib/facturation.ts';
   import { dateFr } from '#lib/ui/DocOutils.ts';
   import { session } from '#lib/session.svelte.ts';
@@ -37,7 +39,7 @@
   async function lire() {
     try {
       const [f, s, c] = await Promise.all([
-        api.get<ResumeFactureEmise[]>('/api/facturation/factures'),
+        api.get<ResumeFactureEmise[]>(`/api/facturation/factures${requete({ societe_id: societe.id })}`),
         api.get<SocieteEmettrice[]>('/api/facturation/societes'),
         api.get<ClientFacture[]>('/api/facturation/clients')
       ]);
@@ -50,7 +52,9 @@
     }
     charge = true;
   }
+  // Facturation séparée par société : la liste suit la société choisie en haut.
   $effect(() => {
+    void societe.id;
     if (admin) void lire();
   });
 
@@ -85,6 +89,14 @@
   const lienNouvelle = () => `${CHEMIN}?nouvelle=1`;
   const ouvrir = (id: number) => void goto(lien(id), { replaceState: false });
   const fermer = () => void goto(lien(null));
+  // Autre société choisie : la facture ouverte (ou en création) était celle de l'ancienne société.
+  let societeVue = societe.id;
+  $effect(() => {
+    const s = societe.id;
+    if (s === societeVue) return;
+    societeVue = s;
+    if (untrack(() => idOuvert !== null || nouvelle)) fermer();
+  });
 </script>
 
 <svelte:head><title>Factures émises · GMFlow</title></svelte:head>
