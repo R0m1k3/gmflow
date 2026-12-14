@@ -1,5 +1,5 @@
 <script lang="ts">
-  // Cheminement d'un appel TTM : reçu, contrôlé, facture créée, facture émise (même rail que DocFrise,
+  // Cheminement d'un appel TTM : reçu et contrôlé, facturé, envoyé à TTM (même rail que DocFrise,
   // avec ses propres étapes).
   import { etapesAppel } from './ttm.ts';
   import type { FicheAppelTtm } from '#lib/types.ts';
@@ -36,7 +36,8 @@
     position: relative;
     flex: 1;
     display: flex;
-    gap: 10px;
+    flex-direction: column;
+    gap: 6px;
     min-width: 0;
     padding-right: 12px;
   }
@@ -44,8 +45,8 @@
     content: '';
     position: absolute;
     top: 15px;
-    left: 40px;
-    right: 6px;
+    left: 38px;
+    right: 8px;
     height: 2px;
     background: var(--line);
   }
@@ -95,6 +96,10 @@
   @media (max-width: 760px) {
     .frise-appel ol {
       flex-direction: column;
+      gap: 10px;
+    }
+    .etape {
+      flex-direction: row;
       gap: 10px;
     }
     .etape:not(:last-child)::after {

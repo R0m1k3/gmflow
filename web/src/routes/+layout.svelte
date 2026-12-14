@@ -198,8 +198,7 @@
       liens: [
         { href: '/facturation/preparer', texte: 'Préparer le mois', court: 'Mois', icone: 'calendrier', tel: false },
         { href: '/facturation/factures', texte: 'Factures émises', court: 'Émises', icone: 'facture-emise', tel: false },
-        { href: '/facturation/appels-ttm', texte: 'Appels TTM', court: 'TTM', icone: 'recu', tel: false },
-        { href: '/facturation/envois', texte: 'Envois aux clients', court: 'Envois', icone: 'envoyer', tel: false }
+        { href: '/facturation/appels-ttm', texte: 'Appels TTM', court: 'TTM', icone: 'recu', tel: false }
       ]
     },
     {

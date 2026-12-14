@@ -107,6 +107,7 @@
 </script>
 
 <div class="page">
+  <p class="retour-fa"><a href="/facturation/factures">‹ Factures émises</a></p>
   <div class="page-h">
     <h1>Journal d’envoi</h1>
     <p class="lead">Mails aux clients et dépôts Dext/Yooz des factures émises. Rien ne part sans confirmation.</p>
@@ -203,6 +204,10 @@
 </Confirmation>
 
 <style>
+  .retour-fa {
+    margin: 0 0 var(--e2);
+    font-size: 15px;
+  }
   .case-ligne {
     cursor: pointer;
   }

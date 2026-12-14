@@ -10,6 +10,7 @@
   import type { CategorieOperation, ClientFacture, EntreeFacture, FicheFactureEmise, SocieteEmettrice } from '#lib/types.ts';
   import Bandeau from './Bandeau.svelte';
   import BarreAction from './BarreAction.svelte';
+  import EmettreEnvoyer from './EmettreEnvoyer.svelte';
   import FactureEnvoi from './FactureEnvoi.svelte';
   import { societe as societeChoisie } from '#lib/societe.svelte.ts';
   import Champ from './Champ.svelte';
@@ -268,6 +269,24 @@
   }
 
   let envoi = $state<ReturnType<typeof FactureEnvoi>>();
+  let enchainement = $state<ReturnType<typeof EmettreEnvoyer>>();
+  /** « Émettre et envoyer… » : le brouillon est d'abord enregistré, puis la confirmation unique s'ouvre. */
+  async function ouvrirEnchainement() {
+    if (!fiche) return;
+    enCours = true;
+    try {
+      const x = await enregistrer();
+      if (x) await enchainement?.ouvrir(x.id);
+    } finally {
+      enCours = false;
+    }
+  }
+  async function enchaine(texte: string, envoiDemande: boolean) {
+    await lire(id);
+    if (envoiDemande) info = texte;
+    else erreur = texte;
+    onchange();
+  }
   let urlPdf = $derived(id === null ? '' : `/api/facturation/factures/${id}/pdf`);
   let actions = $derived(
     fiche
@@ -275,6 +294,7 @@
           enCours,
           enregistrer: () => void actionEnregistrer(),
           emettre: ouvrirEmission,
+          emettreEnvoyer: () => void ouvrirEnchainement(),
           supprimer: () => (dlgSupprimer = true),
           creerAvoir: () => (dlgAvoir = true),
           telecharger: urlPdf,
@@ -465,6 +485,7 @@
   </div>
 {/snippet}
 
+<EmettreEnvoyer bind:this={enchainement} onfait={(r) => enchaine(r.texte, r.envoiDemande)} />
 <Confirmation bind:ouvert={dlgEmettre} titre="Émettre cette facture ?" libelle="Émettre" onconfirmer={actionEmettre}>
   <p>
     Elle recevra le numéro <b class="num">{numeroPrevu}</b> ({societe?.raison_sociale}). Le PDF Factur-X est alors figé : plus aucune modification, une erreur se corrige par un avoir.

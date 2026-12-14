@@ -1,10 +1,15 @@
 <script lang="ts">
-  // Fiche d'un appel TTM : cheminement, contrôles, lignes, actions (Créer la facture, déjà facturé,
-  // écarter) à gauche ; le PDF de l'appel à droite (ou dessous sur un écran étroit).
+  // Fiche d'un appel TTM : cheminement, contrôles, lignes à gauche ; le PDF de l'appel à droite (ou
+  // dessous sur un écran étroit). Un seul bouton principal, « Facturer et envoyer… » : il crée le
+  // brouillon de la facture de rachat puis ouvre la confirmation qui l'émet et l'envoie à TTM
+  // (EmettreEnvoyer). Les autres gestes (brouillon seul, corriger, déjà facturé, écarter) sont
+  // repliés sous « Autres gestes ».
   import { message } from '#lib/api.ts';
   import { dateSimple } from '#lib/format.ts';
   import type { FicheAppelTtm } from '#lib/types.ts';
   import Bandeau from '../Bandeau.svelte';
+  import EmettreEnvoyer from '../EmettreEnvoyer.svelte';
+  import Repli from '../Repli.svelte';
   import Etiquette from '../Etiquette.svelte';
   import Montant from '../Montant.svelte';
   import AppelFormulaire from './AppelFormulaire.svelte';
@@ -18,6 +23,10 @@
   let edition = $state(false);
   let externe = $state('');
   let demandeExterne = $state(false);
+  let info = $state('');
+  let infoTon = $state<'ok' | 'attention'>('ok');
+  let autres = $state(false);
+  let chaine = $state<ReturnType<typeof EmettreEnvoyer>>();
 
   let etat = $derived(ETATS[fiche.etat] ?? { libelle: fiche.etat, ton: 'neutre' as const });
   let bloquantes = $derived(fiche.alertes.filter((a) => a.gravite === 'bloquant'));
@@ -42,6 +51,23 @@
       const r = await appelsTtm.facturer(fiche.id);
       onchange(r.appel);
     });
+  /** Crée le brouillon s'il n'existe pas encore, puis demande la confirmation qui émet et envoie. */
+  const facturerEtEnvoyer = () =>
+    agir(async () => {
+      info = '';
+      let factureId = fiche.facture_id;
+      if (!factureId) {
+        const r = await appelsTtm.facturer(fiche.id);
+        factureId = r.facture_id;
+        onchange(r.appel);
+      }
+      await chaine?.ouvrir(factureId);
+    });
+  async function enchaine(texte: string, envoiDemande: boolean) {
+    info = texte;
+    infoTon = envoiDemande ? 'ok' : 'attention';
+    onchange(await appelsTtm.fiche(fiche.id));
+  }
   const changer = (statut: string, facture_externe: string | null = null) =>
     agir(async () => {
       onchange(await appelsTtm.statut(fiche.id, { statut, facture_externe }));
@@ -73,6 +99,7 @@
       <AppelFrise {fiche} />
 
       {#if erreur}<Bandeau ton="erreur">{erreur}</Bandeau>{/if}
+      {#if info}<Bandeau ton={infoTon} role="status">{info}</Bandeau>{/if}
       {#each bloquantes as a (a.code + a.message)}
         <Bandeau ton="erreur" titre="À corriger avant de facturer">{a.message}</Bandeau>
       {/each}
@@ -122,11 +149,7 @@
           {#if fiche.facture_statut}({fiche.facture_statut}){/if} :
           <a href="/api/facturation/factures/{fiche.facture_id}/pdf" target="_blank" rel="noopener">voir le PDF</a>
         </p>
-        {#if fiche.facture_statut === 'brouillon'}
-          <p class="muted">Pour l'envoyer à TTM : « Ouvrir la facture », Émettre, puis Envoyer.</p>
-        {/if}
       {/if}
-
       {#if demandeExterne}
         <div class="externe">
           <label>
@@ -142,24 +165,33 @@
 
       <div class="actions">
         {#if peutFacturer}
-          <button type="button" class="btn principal" disabled={enCours} onclick={facturer}>Créer la facture</button>
+          <button type="button" class="btn principal" disabled={enCours} onclick={facturerEtEnvoyer}>Facturer et envoyer…</button>
+        {:else if fiche.facture_id && fiche.facture_statut === 'brouillon'}
+          <button type="button" class="btn principal" disabled={enCours} onclick={facturerEtEnvoyer}>Émettre et envoyer…</button>
         {/if}
-        {#if !verrou && fiche.etat !== 'ecarte'}
-          <button type="button" class="btn" disabled={enCours} onclick={() => (edition = true)}>Corriger</button>
-          <button type="button" class="btn" disabled={enCours} onclick={() => (demandeExterne = true)}>Déjà facturé hors GMFlow</button>
-          <button type="button" class="btn" disabled={enCours} onclick={() => changer('ecarte')}>Écarter</button>
+        {#if fiche.facture_id}
+          <!-- La fiche de la facture, pas son PDF : `goto` vers /api ne mène nulle part (route hors de l'appli). -->
+          <a class="btn" href="/facturation/factures?id={fiche.facture_id}">Ouvrir la facture</a>
         {/if}
         {#if fiche.etat === 'ecarte' || fiche.etat === 'deja_facture'}
           <button type="button" class="btn" disabled={enCours} onclick={() => changer('ouvert')}>Rouvrir</button>
         {/if}
-        {#if fiche.facture_id}
-          <!-- La fiche de la facture (Émettre, puis Envoyer), pas son PDF : `goto` vers /api ne
-               mène nulle part (route hors de l'appli). -->
-          <a class="btn" href="/facturation/factures?id={fiche.facture_id}">Ouvrir la facture</a>
-        {/if}
       </div>
+      {#if !verrou && fiche.etat !== 'ecarte'}
+        <div class="replis">
+          <Repli titre="Autres gestes" resume="brouillon seul, corriger, déjà facturé, écarter" bind:ouvert={autres}>
+            <div class="actions">
+              {#if peutFacturer}
+                <button type="button" class="btn" disabled={enCours} onclick={facturer}>Créer le brouillon sans l’envoyer</button>
+              {/if}
+              <button type="button" class="btn" disabled={enCours} onclick={() => (edition = true)}>Corriger</button>
+              <button type="button" class="btn" disabled={enCours} onclick={() => (demandeExterne = true)}>Déjà facturé hors GMFlow</button>
+              <button type="button" class="btn" disabled={enCours} onclick={() => changer('ecarte')}>Écarter</button>
+            </div>
+          </Repli>
+        </div>
+      {/if}
     </div>
-
     <div class="apercu">
       {#if fiche.avec_pdf}
         <iframe title="PDF de l'appel {fiche.numero}" src={appelsTtm.urlPdf(fiche.id)}></iframe>
@@ -169,6 +201,7 @@
     </div>
   </div>
 {/if}
+<EmettreEnvoyer bind:this={chaine} onfait={(r) => enchaine(r.texte, r.envoiDemande)} />
 
 <style>
   .fiche-appel {

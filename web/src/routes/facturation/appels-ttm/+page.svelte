@@ -1,7 +1,8 @@
 <script lang="ts">
   // Facturation > Appels TTM (administrateurs) : les appels à facture de TTM Environnement (rachat du
-  // carton et du plastique), la facture de rachat à en tirer, le solde collecte / rachat et les tarifs.
-  // Liste à gauche (dépôt de PDF, filtres, recherche), appel ouvert à droite par `?fiche=ID`.
+  // carton et du plastique) et la facture de rachat à en tirer. Liste à gauche (dépôt de PDF, filtres,
+  // recherche), appel ouvert à droite par `?fiche=ID`. Les tarifs et le solde collecte / rachat sont
+  // dans Réglages > Facturation (les anciennes adresses `?vue=solde` et `?vue=tarifs` y mènent).
   import { goto } from '$app/navigation';
   import { untrack } from 'svelte';
   import { page } from '$app/state';
@@ -14,8 +15,6 @@
   import AppelDepot from '#lib/ui/ttm/AppelDepot.svelte';
   import AppelFiche from '#lib/ui/ttm/AppelFiche.svelte';
   import AppelFormulaire from '#lib/ui/ttm/AppelFormulaire.svelte';
-  import SoldeTtm from '#lib/ui/ttm/SoldeTtm.svelte';
-  import TarifsTtm from '#lib/ui/ttm/TarifsTtm.svelte';
   import { appelsTtm, ETATS, FILTRES } from '#lib/ui/ttm/ttm.ts';
   import Chargement from '#lib/ui/Chargement.svelte';
   import ErreurAction from '#lib/ui/ErreurAction.svelte';
@@ -26,11 +25,11 @@
   import Vide from '#lib/ui/Vide.svelte';
   import Volets from '#lib/ui/Volets.svelte';
 
-  type Vue = 'appels' | 'solde' | 'tarifs';
+  const REGLAGES_TTM = '/reglages/facturation#rachat-ttm';
   let admin = $derived(session.moi?.role === 'admin');
-  let vue = $derived.by<Vue>(() => {
+  $effect(() => {
     const v = page.url.searchParams.get('vue');
-    return v === 'solde' || v === 'tarifs' ? v : 'appels';
+    if (v === 'solde' || v === 'tarifs') void goto(`/reglages/facturation?ttm=${v}#rachat-ttm`, { replaceState: true });
   });
   let filtre = $derived(page.url.searchParams.get('filtre') ?? 'a_facturer');
   let mois = $derived(page.url.searchParams.get('mois'));
@@ -78,7 +77,7 @@
     }
   }
   $effect(() => {
-    if (!admin || vue !== 'appels') return;
+    if (!admin) return;
     void filtre;
     void mois;
     void qActif;
@@ -136,27 +135,9 @@
 
 <svelte:head><title>Appels TTM · GMFlow</title></svelte:head>
 
-{#snippet onglets()}
-  <div class="seg seg-liste" role="group" aria-label="Vue">
-    <button type="button" aria-pressed={vue === 'appels'} onclick={() => aller({ vue: null, fiche: null })}>Appels</button>
-    <button type="button" aria-pressed={vue === 'solde'} onclick={() => aller({ vue: 'solde', fiche: null })}>Solde</button>
-    <button type="button" aria-pressed={vue === 'tarifs'} onclick={() => aller({ vue: 'tarifs', fiche: null })}>Tarifs</button>
-  </div>
-{/snippet}
-
 {#if !admin}
   <div class="page">
     <Vide titre="Réservé aux administrateurs" texte="Les appels TTM et le rachat se gèrent depuis un compte administrateur." icone="info" />
-  </div>
-{:else if vue !== 'appels'}
-  <div class="page ttm">
-    <div class="page-h"><h1>Rachat TTM</h1></div>
-    <div class="onglets-page">{@render onglets()}</div>
-    {#if vue === 'solde'}
-      <SoldeTtm onappels={(m) => aller({ vue: null, mois: m, filtre: 'a_facturer', fiche: null })} />
-    {:else}
-      <TarifsTtm />
-    {/if}
   </div>
 {:else}
   <Volets ouvert={idOuvert !== null || nouveau} libelleListe="Appels TTM" largeur={380}>
@@ -166,7 +147,6 @@
         {#if admin && societe.courante}<span class="muted petit societe-nom">{nomCourtSociete(societe.courante.raison_sociale)}</span>{/if}
         <button type="button" class="btn nouveau" aria-pressed={nouveau} onclick={() => ouvrir('nouveau')}>Ajouter</button>
       </div>
-      {@render onglets()}
       <div class="liste-s">
         <AppelDepot onlu={() => charger()} onouvre={(id) => ouvrir(id)} />
         <label class="recherche">
@@ -220,6 +200,7 @@
             </a>
           {/each}
         </div>
+        <p class="pied-liste"><a href={REGLAGES_TTM}>Tarifs et solde TTM</a></p>
       </div>
     {/snippet}
     {#snippet detail()}
@@ -254,23 +235,12 @@
       </div>
     {/snippet}
     {#snippet vide()}
-      <Vide titre="Choisissez un appel" texte="Il s'ouvre ici avec son PDF, ses contrôles et le bouton « Créer la facture »." icone="info" />
+      <Vide titre="Choisissez un appel" texte="Il s'ouvre ici avec son PDF, ses contrôles et le bouton « Facturer et envoyer »." icone="info" />
     {/snippet}
   </Volets>
 {/if}
 
 <style>
-  .ttm {
-    max-width: 1120px;
-  }
-  .page-h h1 {
-    font-size: 26px;
-    font-weight: 500;
-  }
-  .onglets-page {
-    margin: var(--e3) 0 var(--e6);
-    max-width: 420px;
-  }
   .liste-h {
     align-items: center;
   }
@@ -328,6 +298,10 @@
     margin-top: 0;
     gap: 4px;
     flex-wrap: wrap;
+  }
+  .pied-liste {
+    padding: var(--e4) var(--e4) var(--e5);
+    font-size: 15px;
   }
   .mois-filtre {
     margin: 0 var(--e3) var(--e2);

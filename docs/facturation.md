@@ -127,6 +127,19 @@ automatique. Routes sous `/api/facturation` (administrateurs seulement, comme le
 
 ## Écrans (web/src)
 
+**Raccourcis (0.21.0).** « Émettre et envoyer… » (`web/src/lib/ui/EmettreEnvoyer.svelte`, logique et
+tests dans `web/src/lib/enchainement.ts`) enchaîne l'émission et l'envoi d'un brouillon en une seule
+confirmation : le dialogue lit la fiche, l'aperçu d'envoi et le prochain numéro, dit ce qui partira
+(mail si rien ne le bloque, dépôts réglés, jamais un canal déjà parti), puis appelle `/emettre` et
+`/envoi` avec le message du modèle du client. Aucune route nouvelle. Si l'envoi échoue après
+l'émission, la facture reste émise et le message renvoie à sa fiche. Le bouton est sur la fiche d'un
+appel TTM (« Facturer et envoyer… » crée d'abord le brouillon), sur un brouillon de facture
+(`ctx.emettreEnvoyer` de `barreActions`) et sur chaque brouillon de « Préparer le mois ». Appels TTM :
+trois étapes (`etapesAppel`), deux filtres, « Autres gestes » replié ; Tarifs et Solde sont dans
+Réglages > Facturation > Rachat TTM (`?ttm=solde`, les anciennes adresses `?vue=` y redirigent). La
+page `/facturation/envois` (envoi groupé, journal) n'est plus dans le menu : on y vient du filtre
+« À envoyer » et du pied de liste des Factures émises.
+
 **Une société à la fois (0.20.6).** Tout le module suit la société choisie en haut de l'écran, au sens
 de la société **émettrice** : Factures émises (`?societe_id=`), Envois aux clients (journal
 `/envois?societe_id=` et factures à envoyer), Appels TTM (liste, PDF déposés `/ttm/depots?societe_id=`

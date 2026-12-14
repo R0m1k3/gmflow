@@ -1,6 +1,8 @@
 <script lang="ts">
   // Factures émises (Facturation, réservé aux admins) : liste à gauche, facture ouverte (frise, fiche,
   // PDF) à droite. `?id=` = facture ouverte, `?nouvelle=1` = formulaire vide, `?filtre=` = statut.
+  // « À envoyer » = émises pas encore parties : de là, l'envoi groupé et le journal d'envoi (la page
+  // /facturation/envois, qui n'est plus dans le menu).
   import { goto } from '$app/navigation';
   import { untrack } from 'svelte';
   import { page } from '$app/state';
@@ -24,7 +26,7 @@
   const FILTRES = [
     { v: 'toutes', l: 'Toutes' },
     { v: 'brouillon', l: 'Brouillons' },
-    { v: 'emise', l: 'Émises' },
+    { v: 'emise', l: 'À envoyer' },
     { v: 'envoyee', l: 'Envoyées' },
     { v: 'payee', l: 'Payées' }
   ];
@@ -112,11 +114,14 @@
       </div>
       <div class="seg seg-liste fa-seg" role="group" aria-label="Filtre">
         {#each FILTRES as x (x.v)}
-          <a href={lien(null, x.v)} aria-current={filtre === x.v ? 'true' : undefined} data-sveltekit-replacestate>{x.l}{#if x.v === 'brouillon' && compte('brouillon')}{' '}<span class="num">{compte('brouillon')}</span>{/if}</a>
+          <a href={lien(null, x.v)} aria-current={filtre === x.v ? 'true' : undefined} data-sveltekit-replacestate>{x.l}{#if (x.v === 'brouillon' || x.v === 'emise') && compte(x.v)}{' '}<span class="num">{compte(x.v)}</span>{/if}</a>
         {/each}
       </div>
       <div class="liste-s">
         {#if erreur}<ErreurAction erreur={erreur} titre="Liste non chargée." onreessayer={() => void lire()} />{/if}
+        {#if filtre === 'emise' && compte('emise') > 1}
+          <p class="fa-groupe"><a class="btn sm" href="/facturation/envois#a-envoyer">Envoyer plusieurs factures d’un coup</a></p>
+        {/if}
         {#if !charge}
           <Chargement texte="Chargement" />
         {:else if !visibles.length}
@@ -138,6 +143,7 @@
             {/each}
           {/each}
         {/if}
+        <p class="fa-pied"><a href="/facturation/envois#envois">Journal d’envoi</a></p>
       </div>
     {/snippet}
     {#snippet detail()}
@@ -153,6 +159,13 @@
 
 <style>
   /* cinq filtres dans une liste étroite : ils passent à la ligne plutôt que de défiler */
+  .fa-groupe {
+    padding: var(--e3) var(--e4) 0;
+  }
+  .fa-pied {
+    padding: var(--e4) var(--e4) var(--e5);
+    font-size: 15px;
+  }
   .fa-seg {
     flex-wrap: wrap;
     overflow: visible;
