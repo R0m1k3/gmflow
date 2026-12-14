@@ -1,7 +1,6 @@
 <script lang="ts">
   // Fiche d'un appel TTM : cheminement, contrôles, lignes, actions (Créer la facture, déjà facturé,
   // écarter) à gauche ; le PDF de l'appel à droite (ou dessous sur un écran étroit).
-  import { goto } from '$app/navigation';
   import { message } from '#lib/api.ts';
   import { dateSimple } from '#lib/format.ts';
   import type { FicheAppelTtm } from '#lib/types.ts';
@@ -123,6 +122,9 @@
           {#if fiche.facture_statut}({fiche.facture_statut}){/if} :
           <a href="/api/facturation/factures/{fiche.facture_id}/pdf" target="_blank" rel="noopener">voir le PDF</a>
         </p>
+        {#if fiche.facture_statut === 'brouillon'}
+          <p class="muted">Pour l'envoyer à TTM : « Ouvrir la facture », Émettre, puis Envoyer.</p>
+        {/if}
       {/if}
 
       {#if demandeExterne}
@@ -151,9 +153,9 @@
           <button type="button" class="btn" disabled={enCours} onclick={() => changer('ouvert')}>Rouvrir</button>
         {/if}
         {#if fiche.facture_id}
-          <button type="button" class="btn" onclick={() => goto(`/api/facturation/factures/${fiche.facture_id}/pdf`)}>
-            Ouvrir la facture
-          </button>
+          <!-- La fiche de la facture (Émettre, puis Envoyer), pas son PDF : `goto` vers /api ne
+               mène nulle part (route hors de l'appli). -->
+          <a class="btn" href="/facturation/factures?id={fiche.facture_id}">Ouvrir la facture</a>
         {/if}
       </div>
     </div>
