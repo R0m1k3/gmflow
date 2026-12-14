@@ -168,11 +168,15 @@ export interface ContexteActions {
 }
 export type FabriqueActions = (f: FicheFactureEmise, ctx: ContexteActions) => Action[];
 
+/** Brouillon : « Émettre et envoyer… » d'abord quand la fiche sait enchaîner (`ctx.emettreEnvoyer`). */
 const actionsBrouillon: FabriqueActions = (f, c) =>
   f.statut !== 'brouillon'
     ? []
     : [
-        { libelle: 'Émettre…', onclick: c.emettre, enCours: c.enCours },
+        ...(typeof c.emettreEnvoyer === 'function'
+          ? [{ libelle: 'Émettre et envoyer…', onclick: c.emettreEnvoyer as () => void, enCours: c.enCours }]
+          : []),
+        { libelle: 'Émettre…', onclick: c.emettre, enCours: c.enCours && typeof c.emettreEnvoyer !== 'function', desactive: c.enCours },
         { libelle: 'Enregistrer', onclick: c.enregistrer, desactive: c.enCours },
         { libelle: 'Supprimer', onclick: c.supprimer, danger: true, desactive: c.enCours }
       ];

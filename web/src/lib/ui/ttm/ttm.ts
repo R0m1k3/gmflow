@@ -72,14 +72,13 @@ export const ETATS: Record<string, { libelle: string; ton: Ton }> = {
 
 export const SOURCES: Record<string, string> = { mail: 'Reçu par mail', pdf: 'PDF déposé', formulaire: 'Saisi à la main' };
 
+/** Deux filtres : ce qui reste à faire, et tout (facturés et écartés compris, l'étiquette les distingue). */
 export const FILTRES = [
   { cle: 'a_facturer', libelle: 'À facturer' },
-  { cle: 'tous', libelle: 'Tous' },
-  { cle: 'facturee', libelle: 'Facturés' },
-  { cle: 'ecarte', libelle: 'Écartés' }
+  { cle: 'tous', libelle: 'Tous' }
 ] as const;
 
-export type CleEtapeAppel = 'recu' | 'controle' | 'facture' | 'emise';
+export type CleEtapeAppel = 'recu' | 'facture' | 'envoi';
 export interface EtapeAppel {
   cle: CleEtapeAppel;
   titre: string;
@@ -87,38 +86,41 @@ export interface EtapeAppel {
   detail: string;
 }
 
-/** Les quatre étapes d'un appel : reçu, contrôlé, facture créée, facture émise. */
+/** Les trois étapes d'un appel : reçu et contrôlé, facturé, envoyé à TTM. */
 export function etapesAppel(f: FicheAppelTtm): EtapeAppel[] {
   const bloquantes = f.alertes.filter((a) => a.gravite === 'bloquant').length;
   const avert = f.alertes.length - bloquantes;
-  const ecarte = f.etat === 'ecarte';
   const hors = f.etat === 'deja_facture';
   const emise = f.facture_statut === 'emise' || f.facture_statut === 'envoyee' || f.facture_statut === 'payee';
+  const envoyee = f.facture_statut === 'envoyee' || f.facture_statut === 'payee';
   return [
-    { cle: 'recu', titre: 'Appel reçu', etat: 'ok', detail: SOURCES[f.source] ?? f.source },
     {
-      cle: 'controle',
-      titre: 'Contrôlé',
-      etat: bloquantes ? 'alerte' : ecarte ? 'creux' : 'ok',
+      cle: 'recu',
+      titre: 'Reçu et contrôlé',
+      etat: bloquantes ? 'alerte' : 'ok',
       detail: bloquantes
         ? `${bloquantes} point${bloquantes > 1 ? 's' : ''} à corriger`
         : avert
           ? `${avert} à relire`
-          : 'Rien à signaler'
+          : (SOURCES[f.source] ?? f.source)
     },
     {
       cle: 'facture',
-      titre: 'Facture créée',
-      etat: f.facture_id || hors ? 'ok' : 'creux',
+      titre: 'Facturé',
+      etat: emise || hors ? 'ok' : 'creux',
       detail: hors
         ? `Hors GMFlow${f.facture_externe ? ` (${f.facture_externe})` : ''}`
-        : (f.facture_numero ?? 'Pas encore')
+        : emise
+          ? (f.facture_numero ?? 'Émise')
+          : f.facture_id
+            ? 'Brouillon'
+            : 'Pas encore'
     },
     {
-      cle: 'emise',
-      titre: 'Facture émise',
-      etat: emise || hors ? 'ok' : 'creux',
-      detail: hors ? 'Faite avant GMFlow' : emise ? 'Émise' : 'Pas encore'
+      cle: 'envoi',
+      titre: 'Envoyé à TTM',
+      etat: envoyee || hors ? 'ok' : 'creux',
+      detail: hors ? 'Fait avant GMFlow' : envoyee ? 'Envoyée' : 'Pas encore'
     }
   ];
 }

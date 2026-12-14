@@ -3,6 +3,8 @@
   // Lots suivants : ajouter un onglet = un composant dans `facturation/` (props `societe`, `onchange`)
   // et une ligne dans ONGLETS (envoi des factures, appels TTM, contrats RTMP).
   import type { Component } from 'svelte';
+  import { goto } from '$app/navigation';
+  import { page } from '$app/state';
   import { api, message } from '#lib/api.ts';
   import { entreeDe } from '#lib/facturation.ts';
   import type { SocieteEmettrice } from '#lib/types.ts';
@@ -10,6 +12,8 @@
   import Chargement from '#lib/ui/Chargement.svelte';
   import Etiquette from '#lib/ui/Etiquette.svelte';
   import Vide from '#lib/ui/Vide.svelte';
+  import SoldeTtm from '#lib/ui/ttm/SoldeTtm.svelte';
+  import TarifsTtm from '#lib/ui/ttm/TarifsTtm.svelte';
   import Contrats from './facturation/ContratsRtmp.svelte';
   import Coordonnees from './facturation/Coordonnees.svelte';
   import Numerotation from './facturation/Numerotation.svelte';
@@ -20,6 +24,9 @@
     { cle: 'numerotation', titre: 'Numérotation', composant: Numerotation },
     { cle: 'contrats', titre: 'Contrats RTMP', composant: Contrats }
   ];
+
+  // Rachat TTM : tarifs et solde (venus de la page Appels TTM) ; `?ttm=solde` ouvre le solde.
+  let vueTtm = $state<'tarifs' | 'solde'>(page.url.searchParams.get('ttm') === 'solde' ? 'solde' : 'tarifs');
 
   let societes = $state<SocieteEmettrice[]>([]);
   let charge = $state(false);
@@ -92,6 +99,20 @@
       {/if}
     </article>
   {/each}
+</section>
+
+<section class="sujet" id="rachat-ttm">
+  <div class="sujet-h"><h2>Rachat TTM</h2></div>
+  <p class="lead">Les tarifs de rachat du carton et du plastique, et le solde collecte / rachat de chaque mois.</p>
+  <div class="seg fs-onglets" role="tablist" aria-label="Rachat TTM">
+    <button type="button" role="tab" aria-selected={vueTtm === 'tarifs'} aria-current={vueTtm === 'tarifs' ? 'true' : undefined} onclick={() => (vueTtm = 'tarifs')}>Tarifs</button>
+    <button type="button" role="tab" aria-selected={vueTtm === 'solde'} aria-current={vueTtm === 'solde' ? 'true' : undefined} onclick={() => (vueTtm = 'solde')}>Solde</button>
+  </div>
+  {#if vueTtm === 'solde'}
+    <SoldeTtm onappels={(m) => void goto(`/facturation/appels-ttm?mois=${m}`)} />
+  {:else}
+    <TarifsTtm />
+  {/if}
 </section>
 
 <style>

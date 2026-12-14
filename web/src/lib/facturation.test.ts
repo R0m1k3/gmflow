@@ -58,6 +58,9 @@ test('frise : brouillon, émise, annulée', () => {
 test('actions : brouillon émet, facture émise propose l’avoir, un avoir non', () => {
   const ctx = { enCours: false, enregistrer() {}, emettre() {}, supprimer() {}, creerAvoir() {}, telecharger: '/x.pdf' };
   assert.equal(barreActions(fiche('brouillon'), ctx).principal.libelle, 'Émettre…');
+  const b = barreActions(fiche('brouillon'), { ...ctx, emettreEnvoyer: () => {} });
+  assert.equal(b.principal.libelle, 'Émettre et envoyer…');
+  assert.deepEqual(b.secondaires.map((a) => a.libelle), ['Émettre…', 'Enregistrer', 'Supprimer']);
   const e = barreActions(fiche('emise'), ctx);
   assert.equal(e.principal.libelle, 'Envoyer…');
   assert.deepEqual(e.secondaires.map((a) => a.libelle), ['Marquer payée…', 'Télécharger le PDF', 'Créer un avoir…']);

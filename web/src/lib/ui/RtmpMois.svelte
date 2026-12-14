@@ -1,12 +1,14 @@
 <script lang="ts">
   // « Préparer le mois » (RTMP) : une ligne par contrat actif, le CA TTC du mois saisi à la main (champ
   // vide, obligatoire, jamais 0 par défaut), le calcul en direct, puis un clic crée tous les brouillons.
-  // Un contrat déjà facturé ce mois-là est signalé et ne se recrée pas.
+  // Un contrat déjà facturé ce mois-là est signalé et ne se recrée pas ; tant que sa facture est un
+  // brouillon, « Émettre et envoyer… » l'émet et l'envoie d'ici, en une confirmation.
   import { api, message } from '#lib/api.ts';
   import { societe } from '#lib/societe.svelte.ts';
   import type { CalculRtmp, LigneMoisRtmp, MoisRtmp, RappelRtmp } from '#lib/types.ts';
   import Bandeau from '#lib/ui/Bandeau.svelte';
   import Chargement from '#lib/ui/Chargement.svelte';
+  import EmettreEnvoyer from '#lib/ui/EmettreEnvoyer.svelte';
   import Etiquette from '#lib/ui/Etiquette.svelte';
   import Icone from '#lib/ui/Icone.svelte';
   import Montant from '#lib/ui/Montant.svelte';
@@ -20,6 +22,16 @@
   let erreur = $state('');
   let enCours = $state(false);
   let creees = $state<number[]>([]);
+  let chaine = $state<ReturnType<typeof EmettreEnvoyer>>();
+  let fait = $state('');
+  let faitTon = $state<'ok' | 'attention'>('ok');
+  async function enchaine(texte: string, envoiDemande: boolean) {
+    const garde = creees;
+    if (vue) await charger(vue.mois);
+    creees = garde;
+    fait = texte;
+    faitTon = envoiDemande ? 'ok' : 'attention';
+  }
   // Saisie par contrat : texte du CA, et son calcul (fait par le serveur, comme celui des brouillons).
   let saisies = $state<Record<number, string>>({});
   let calculs = $state<Record<number, CalculRtmp | null>>({});
@@ -28,6 +40,7 @@
   async function charger(mois?: string) {
     erreur = '';
     creees = [];
+    fait = '';
     vue = null;
     try {
       const v = await api.get<MoisRtmp>(`/api/facturation/rtmp/mois${mois ? `?mois=${mois}` : ''}`);
@@ -120,7 +133,8 @@
   </div>
   <p class="lead">
     RTMP, rémunération du mandat de présidence : saisissez le CA TTC du mois de chaque société (CA Phénix, cartes cadeaux,
-    Illicado et le reste). GMFlow calcule, puis crée un brouillon par société. Rien n’est émis ni envoyé.
+    Illicado et le reste). GMFlow calcule et crée un brouillon par société ; « Émettre et envoyer… » l’émet et l’envoie
+    ensuite, après votre confirmation.
   </p>
 
   {#if erreur}<Bandeau ton="erreur">{erreur}</Bandeau>{/if}
@@ -129,7 +143,8 @@
       Reste à facturer : {rappel.clients.join(', ')}.
     </Bandeau>
   {/if}
-  {#if creees.length > 0}
+  {#if fait}<Bandeau ton={faitTon} role="status">{fait}</Bandeau>{/if}
+  {#if creees.length > 0 && !fait}
     <Bandeau ton="ok" role="status" titre={creees.length > 1 ? `${creees.length} brouillons créés.` : 'Brouillon créé.'}>
       {#each creees as id, i (id)}{i > 0 ? ', ' : ''}<a href={urlFacture(id)}>ouvrir le brouillon {i + 1}</a>{/each}.
     </Bandeau>
@@ -157,9 +172,15 @@
               <Etiquette ton="ok">
                 <Icone nom="coche" />{l.deja.numero ? `Facturé ${l.deja.numero}` : 'Brouillon créé'}
               </Etiquette>
-              <a class="lien-a" href={urlFacture(l.deja.facture_id)}>Ouvrir</a>
+              {#if l.deja.numero}<a class="lien-a" href={urlFacture(l.deja.facture_id)}>Ouvrir</a>{/if}
             {/if}
           </div>
+          {#if l.deja && !l.deja.numero}
+            <div class="corps suite">
+              <button type="button" class="btn principal" onclick={() => chaine?.ouvrir(l.deja!.facture_id)}>Émettre et envoyer…</button>
+              <a class="lien-a" href={urlFacture(l.deja.facture_id)}>Ouvrir le brouillon</a>
+            </div>
+          {/if}
           {#if !l.deja}
             <div class="corps">
               <label class="ca">
@@ -194,13 +215,17 @@
     </div>
 
     <div class="pied">
-      <button type="button" class="btn principal" class:en-cours={enCours} disabled={!valide || enCours} onclick={creer}>
-        {aFaire.length > 1 ? `Créer les ${aFaire.length} brouillons` : 'Créer le brouillon'}
-      </button>
+      {#if aFaire.length > 0}
+        <button type="button" class="btn principal" class:en-cours={enCours} disabled={!valide || enCours} onclick={creer}>
+          {aFaire.length > 1 ? `Créer les ${aFaire.length} brouillons` : 'Créer le brouillon'}
+        </button>
+      {/if}
       <a class="lien-a" href="/reglages/facturation">Contrats RTMP</a>
-      {#if aFaire.length === 0}<span class="note">Tout est déjà facturé pour ce mois.</span>{/if}
+      {#if aFaire.length === 0}<span class="note">{lignes.some((l) => l.deja && !l.deja.numero) ? 'Les brouillons du mois sont créés.' : 'Tout est déjà facturé pour ce mois.'}</span>{/if}
     </div>
   {/if}
+  <!-- Hors du bloc conditionnel : la liste se recharge pendant que le dialogue se ferme. -->
+  <EmettreEnvoyer bind:this={chaine} onfait={(r) => enchaine(r.texte, r.envoiDemande)} />
 </div>
 
 <style>
@@ -245,6 +270,10 @@
     gap: var(--e6);
     flex-wrap: wrap;
     margin-top: var(--e3);
+  }
+  .corps.suite {
+    align-items: center;
+    gap: var(--e5);
   }
   .ca {
     display: flex;

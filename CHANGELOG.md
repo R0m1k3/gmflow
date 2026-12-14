@@ -2,6 +2,20 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.21.0 — 14 décembre 2026
+
+- **Facturation plus courte** : un seul bouton enchaîne ce qui demandait deux pages et sept clics.
+  Sur un appel TTM, « Facturer et envoyer… » crée la facture de rachat, puis une confirmation unique
+  dit ce qui va se passer (numéro définitif, mail à TTM avec l'appel joint, dépôt Dext/Yooz), émet et
+  envoie. Le même bouton « Émettre et envoyer… » existe sur un brouillon de facture et sur chaque
+  brouillon de « Préparer le mois » (RTMP). Rien ne part sans cette confirmation ; pour modifier le
+  mail ou les dépôts, on ouvre la facture comme avant (Émettre, puis Envoyer).
+- **Appels TTM allégés** : trois étapes au lieu de quatre (Reçu et contrôlé, Facturé, Envoyé à TTM),
+  deux filtres (À facturer, Tous), les gestes rares repliés sous « Autres gestes ». Tarifs et Solde
+  passent dans Réglages > Facturation > Rachat TTM (lien en bas de la liste des appels).
+- **Menu Facturation** : quatre entrées au lieu de cinq. « Envois aux clients » devient le filtre
+  « À envoyer » des Factures émises, d'où l'on atteint l'envoi groupé et le journal d'envoi.
+
 ## 0.20.6 — 14 décembre 2026
 
 - **Facturation séparée par société** : tout le module suit la société choisie en haut de l'écran
