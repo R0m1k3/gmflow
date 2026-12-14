@@ -354,5 +354,40 @@ async fn parcours_complet() {
         .await;
     assert_eq!(r.json.as_array().unwrap().len(), 1);
     assert_eq!(r.json[0]["etat"], "a_lire");
+
+    // Facturation séparée par société : dépôts et factures de la société choisie seulement.
+    let autre = app.societe("SAS NANCY DIFFUSION").await;
+    let depots = |s: i64| format!("/api/facturation/ttm/depots?societe_id={s}");
+    // Pas encore lu : sa société n'est pas connue, il reste visible partout.
+    let r = app.requete("GET", &depots(autre), None, c).await;
+    assert_eq!(r.json.as_array().unwrap().len(), 1);
+    sqlx::query("update appel_ttm set document_id = $2 where id = $1")
+        .bind(id)
+        .bind(corps["document_id"].as_i64().unwrap())
+        .execute(app.pool())
+        .await
+        .unwrap();
+    let r = app.requete("GET", &depots(autre), None, c).await;
+    assert_eq!(r.json.as_array().unwrap().len(), 0, "{}", r.json);
+    let r = app.requete("GET", &depots(soc), None, c).await;
+    assert_eq!(r.json.as_array().unwrap().len(), 1);
+    let r = app
+        .requete(
+            "GET",
+            &format!("/api/facturation/factures?societe_id={autre}"),
+            None,
+            c,
+        )
+        .await;
+    assert_eq!(r.json.as_array().unwrap().len(), 0, "{}", r.json);
+    let r = app
+        .requete(
+            "GET",
+            &format!("/api/facturation/factures?societe_id={soc}"),
+            None,
+            c,
+        )
+        .await;
+    assert!(!r.json.as_array().unwrap().is_empty());
     app.fermer().await;
 }

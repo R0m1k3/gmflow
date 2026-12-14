@@ -2,6 +2,7 @@
   // Dépôt de PDF d'appels TTM (un ou plusieurs, glissés ou choisis) et suivi de leur lecture :
   // une ligne par fichier, « en cours de lecture » puis « rangé » ou « à ajouter à la main ».
   import { message, sonder } from '#lib/api.ts';
+  import { societe } from '#lib/societe.svelte.ts';
   import type { DepotAppelTtm } from '#lib/types.ts';
   import Bandeau from '../Bandeau.svelte';
   import { appelsTtm, deposerPdf } from './ttm.ts';
@@ -16,7 +17,7 @@
   let vus = new Set<number>();
 
   async function charger() {
-    suivi = await appelsTtm.depots();
+    suivi = await appelsTtm.depots(societe.id);
     const nouveaux = suivi.filter((d) => d.appel_id !== null && !vus.has(d.document_id));
     for (const d of suivi) if (d.etat === 'lu' || d.etat === 'ignore' || d.etat === 'erreur') vus.add(d.document_id);
     if (nouveaux.length) onlu();
@@ -40,6 +41,8 @@
   }
 
   $effect(() => {
+    // Les dépôts suivent la société choisie en haut (ceux pas encore lus restent visibles partout).
+    void societe.id;
     void charger().catch(() => {});
     return sonder(async () => {
       await charger();

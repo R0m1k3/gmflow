@@ -313,6 +313,26 @@ async fn parcours_envoi_groupe_relance_et_paiement() {
         .await;
     assert_eq!(r.json.as_array().unwrap().len(), 1);
     assert_eq!(r.json[0]["message"], "envoi SMTP : refus");
+    // Journal filtré par société émettrice (choix du haut de l'écran).
+    let autre = app.societe("SAS NANCY DIFFUSION").await;
+    let r = app
+        .requete(
+            "GET",
+            &format!("/api/facturation/envois?etat=erreur&societe_id={autre}"),
+            None,
+            c,
+        )
+        .await;
+    assert_eq!(r.json.as_array().unwrap().len(), 0, "{}", r.json);
+    let r = app
+        .requete(
+            "GET",
+            &format!("/api/facturation/envois?etat=erreur&societe_id={soc}"),
+            None,
+            c,
+        )
+        .await;
+    assert_eq!(r.json.as_array().unwrap().len(), 1);
     let r = app.requete("POST", &relancer, Some(json!({})), c).await;
     assert_eq!(r.code, StatusCode::BAD_REQUEST);
     let r = app

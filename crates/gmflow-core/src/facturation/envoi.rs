@@ -604,7 +604,7 @@ pub async fn apercu(pool: &PgPool, facture_id: i64) -> Result<Apercu, ErreurEnvo
         payee_le: e.payee_le,
         montant_paye: e.montant_paye,
         total_ttc: e.total_ttc,
-        envois: envois(pool, Some(facture_id), None, 200).await?,
+        envois: envois(pool, Some(facture_id), None, None, 200).await?,
     })
 }
 
@@ -613,6 +613,7 @@ pub async fn envois(
     pool: &PgPool,
     facture_id: Option<i64>,
     etat: Option<&str>,
+    societe_id: Option<i64>,
     limite: i64,
 ) -> sqlx::Result<Vec<EnvoiLigne>> {
     let lignes = sqlx::query!(
@@ -627,11 +628,13 @@ pub async fn envois(
            left join utilisateur u on u.id = e.auteur_id
            where ($1::bigint is null or e.facture_id = $1)
              and ($2::text is null or e.etat = $2)
+             and ($4::bigint is null or e.societe_id = $4)
            order by e.id desc
            limit $3"#,
         facture_id,
         etat,
-        limite
+        limite,
+        societe_id
     )
     .fetch_all(pool)
     .await?;

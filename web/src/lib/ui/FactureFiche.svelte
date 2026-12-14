@@ -11,6 +11,7 @@
   import Bandeau from './Bandeau.svelte';
   import BarreAction from './BarreAction.svelte';
   import FactureEnvoi from './FactureEnvoi.svelte';
+  import { societe as societeChoisie } from '#lib/societe.svelte.ts';
   import Champ from './Champ.svelte';
   import Chargement from './Chargement.svelte';
   import Confirmation from './Confirmation.svelte';
@@ -125,7 +126,7 @@
     if (cible === null) {
       fiche = null;
       f = formVide();
-      const premiere = emettrices[0];
+      const premiere = emettriceParDefaut();
       if (premiere) f.societe_id = String(premiere.id);
       charge = true;
       return;
@@ -148,9 +149,14 @@
     const cible = id;
     untrack(() => void lire(cible));
   });
+  /** Émetteur d'une nouvelle facture : la société choisie en haut si elle émet, sinon la première. */
+  function emettriceParDefaut() {
+    return emettrices.find((s) => s.id === societeChoisie.id) ?? emettrices[0];
+  }
   // Nouvelle facture : la société par défaut dès que la liste arrive.
   $effect(() => {
-    if (id === null && !f.societe_id && emettrices[0]) f.societe_id = String(emettrices[0].id);
+    const d = emettriceParDefaut();
+    if (id === null && !f.societe_id && d) f.societe_id = String(d.id);
   });
 
   let edition = $derived(id === null || !!fiche?.modifiable);

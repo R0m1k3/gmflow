@@ -1587,17 +1587,25 @@ pub struct DepotSuivi {
 }
 
 /// Les derniers PDF déposés à la main et ce que la lecture en a fait.
+/// `societe_id` : seulement les dépôts dont l'appel lu est de cette société, plus ceux pas encore
+/// lus (leur société n'est pas connue).
 pub async fn depots_recents(
     pool: &PgPool,
+    societe_id: Option<i64>,
     limite: i64,
 ) -> Result<Vec<DepotSuivi>, ErreurFacturation> {
     Ok(sqlx::query!(
         r#"select d.id, p.nom, d.etat, d.message, m.recu_le,
                   (select a.id from appel_ttm a where a.document_id = d.id) as "appel_id?"
            from document d join piece_jointe p on p.id = d.piece_jointe_id join mail m on m.id = d.mail_id
-           where m.expediteur = $1 order by d.id desc limit $2"#,
+           where m.expediteur = $1
+             and ($3::bigint is null
+                  or not exists (select 1 from appel_ttm a where a.document_id = d.id)
+                  or exists (select 1 from appel_ttm a where a.document_id = d.id and a.societe_id = $3))
+           order by d.id desc limit $2"#,
         EXPEDITEUR_MANUEL,
-        limite
+        limite,
+        societe_id
     )
     .fetch_all(pool)
     .await?

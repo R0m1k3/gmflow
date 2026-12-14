@@ -2,6 +2,7 @@
   // Solde mensuel collecte / rachat avec TTM, par société : ce que TTM nous facture (collecte)
   // moins ce que nous lui facturons (rachat). Positif : TTM nous doit.
   import { nomCourtSociete } from '#lib/libelles.ts';
+  import { societe } from '#lib/societe.svelte.ts';
   import type { SoldeTtmMois } from '#lib/types.ts';
   import Chargement from '../Chargement.svelte';
   import ErreurAction from '../ErreurAction.svelte';
@@ -40,7 +41,9 @@
     const t = fmtMois.format(new Date(`${m}-01T12:00:00Z`));
     return t.charAt(0).toUpperCase() + t.slice(1);
   };
-  let total = $derived(lignes.reduce((s, l) => s + l.solde_ht, 0));
+  /** Seulement la société choisie en haut (toutes si aucune). */
+  let visibles = $derived(societe.id === null ? lignes : lignes.filter((l) => l.societe_id === societe.id));
+  let total = $derived(visibles.reduce((s, l) => s + l.solde_ht, 0));
 </script>
 
 <div class="solde">
@@ -59,7 +62,7 @@
     <ErreurAction {erreur} titre="Solde non chargé." onreessayer={charger} />
   {:else if !charge}
     <Chargement />
-  {:else if !lignes.length}
+  {:else if !visibles.length}
     <Vide titre="Rien sur {annee}" texte="Aucune facture de TTM reçue ni aucun appel facturé cette année-là." compact />
   {:else}
     <div class="defile">
@@ -71,7 +74,7 @@
           </tr>
         </thead>
         <tbody>
-          {#each lignes as l (l.mois + l.societe_id)}
+          {#each visibles as l (l.mois + l.societe_id)}
             <tr>
               <td>{libelleMois(l.mois)}</td>
               <td>{nomCourtSociete(l.societe)}</td>

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select d.id, p.nom, d.etat, d.message, m.recu_le,\n                  (select a.id from appel_ttm a where a.document_id = d.id) as \"appel_id?\"\n           from document d join piece_jointe p on p.id = d.piece_jointe_id join mail m on m.id = d.mail_id\n           where m.expediteur = $1 order by d.id desc limit $2",
+  "query": "select d.id, p.nom, d.etat, d.message, m.recu_le,\n                  (select a.id from appel_ttm a where a.document_id = d.id) as \"appel_id?\"\n           from document d join piece_jointe p on p.id = d.piece_jointe_id join mail m on m.id = d.mail_id\n           where m.expediteur = $1\n             and ($3::bigint is null\n                  or not exists (select 1 from appel_ttm a where a.document_id = d.id)\n                  or exists (select 1 from appel_ttm a where a.document_id = d.id and a.societe_id = $3))\n           order by d.id desc limit $2",
   "describe": {
     "columns": [
       {
@@ -68,6 +68,7 @@
     "parameters": {
       "Left": [
         "Text",
+        "Int8",
         "Int8"
       ]
     },
@@ -80,5 +81,5 @@
       null
     ]
   },
-  "hash": "8fe41e5bd0e1f9ae5498189217bdcef5266d7c159756ae9f97e26b558d27cdcf"
+  "hash": "3ed6696b019eb79e6d0ab3a3a4f1315792a229b12790f05ef7db169f41e0c01e"
 }

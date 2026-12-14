@@ -210,8 +210,19 @@ pub async fn deposer(
     Ok(Json(DepotRecu { document_id, deja }))
 }
 
-pub async fn depots(_a: AccesAdmin, State(etat): State<Etat>) -> Resultat<Json<Vec<DepotSuivi>>> {
-    Ok(Json(ttm::depots_recents(&etat.pool, 40).await?))
+#[derive(Deserialize)]
+pub struct FiltreDepots {
+    societe_id: Option<i64>,
+}
+
+pub async fn depots(
+    _a: AccesAdmin,
+    State(etat): State<Etat>,
+    Query(f): Query<FiltreDepots>,
+) -> Resultat<Json<Vec<DepotSuivi>>> {
+    Ok(Json(
+        ttm::depots_recents(&etat.pool, f.societe_id, 40).await?,
+    ))
 }
 
 pub async fn tarifs(_a: AccesAdmin, State(etat): State<Etat>) -> Resultat<Json<Vec<TarifFiche>>> {
