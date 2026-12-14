@@ -2,6 +2,11 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.20.5 — 14 décembre 2026
+
+- Facture de rachat TTM : l'aperçu du brouillon et l'émission ne tombent plus en « erreur interne ».
+  L'image de l'application n'avait pas `pdftoppm`, qui dessine l'appel TTM joint en dernière page.
+
 ## 0.20.4 — 14 décembre 2026
 
 - Appels TTM : « Ouvrir la facture » mène à la fiche de la facture de rachat (Factures émises),

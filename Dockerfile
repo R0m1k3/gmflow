@@ -31,8 +31,10 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     && cp target/x86_64-unknown-linux-musl/release/gmflow-app target/x86_64-unknown-linux-musl/release/gmflow-worker /out/
 
 FROM debian:stable-slim AS app
+# pdftoppm (poppler-utils) : l'appel TTM joint à une facture de rachat est rendu en images
+# (facturation/pdf.rs, `pages_annexe`), à l'aperçu du brouillon comme à l'émission.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates \
+    && apt-get install -y --no-install-recommends ca-certificates poppler-utils \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --uid 1000 --create-home gmflow \
     && mkdir -p /data/fichiers && chown gmflow:gmflow /data/fichiers
