@@ -89,6 +89,11 @@ pub async fn boucle(ctx: crate::Contexte) {
         if let Err(e) = crate::purge::si_due(&pool, &fichiers).await {
             tracing::error!(erreur = ?e, "purge impossible");
         }
+        match crate::controle_trame::reprendre(&pool).await {
+            Ok(0) => {}
+            Ok(n) => tracing::info!(pieces = n, "contrôles de trame repris"),
+            Err(e) => tracing::warn!(erreur = ?e, "reprise des contrôles de trame impossible"),
+        }
         match crate::fournisseur::reprendre_en_attente(&ctx).await {
             Ok(0) => {}
             Ok(n) => tracing::info!(

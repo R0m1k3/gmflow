@@ -401,7 +401,9 @@ pub async fn export_trame(
     etat: State<Etat>,
     id: Path<i64>,
 ) -> Resultat<Response> {
-    super::export_phenix::trame(acces, etat, id).await
+    // Lecture de diagnostic : la trame est rendue telle quelle, écart grave ou non.
+    let confirme = super::export_phenix::ConfirmeTrame { confirme: true };
+    super::export_phenix::trame(acces, etat, id, axum::extract::Query(confirme)).await
 }
 
 /// `GET /api/diagnostic/fournisseurs` : les fiches actives, leurs noms, domaines, codes du

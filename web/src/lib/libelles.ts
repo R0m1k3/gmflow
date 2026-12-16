@@ -312,6 +312,7 @@ const TACHES: Record<string, string> = {
   ocr_scan: 'Lecture des scans',
   nouvel_essai: 'Nouvel essai après échec',
   identification_fournisseur: 'Reconnaissance des fournisseurs',
+  controle_trame: 'Contrôle des trames Phénix',
   tri_mail: 'Tri des mails',
   brouillon_reponse: 'Réponses proposées',
   test_jeton: 'Test de la connexion'

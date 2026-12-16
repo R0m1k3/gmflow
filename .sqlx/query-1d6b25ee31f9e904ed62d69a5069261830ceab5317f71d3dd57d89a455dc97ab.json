@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update controle_trame\n         set empreinte = $2, resultat = $3, modele = $4, cout_usd = $5::float8::numeric,\n             tokens_entree = $6, tokens_sortie = $7, verifie_le = now(),\n             commence_le = null, erreur = null\n         where document_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Jsonb",
+        "Text",
+        "Float8",
+        "Int4",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1d6b25ee31f9e904ed62d69a5069261830ceab5317f71d3dd57d89a455dc97ab"
+}

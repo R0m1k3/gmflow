@@ -2,6 +2,22 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.23.0 — 16 décembre 2026
+
+- **Les trames sont contrôlées avant de partir.** Une trame fausse n'est plus « prête, sans alerte » :
+  GMFlow compare d'abord, sans rien dépenser, le total de la trame (quantité × prix d'achat de chaque
+  rangée) au total HT de la pièce, ligne par ligne (quantité × prix = montant) et rangée par rangée
+  (un article imprimé = une rangée). Sur le cas MAPADIS (36 € au lieu de 557,70 €), la fiche affiche
+  « Total de la trame 36,16 € ≠ HT de la pièce 557,70 € ». Un BL sans prix n'a pas de total à
+  comparer : la fiche le dit au lieu de passer sous silence.
+- **Claude relit chaque trame contre le PDF**, tout seul, une fois la recherche au magasin faite, et de
+  nouveau dès que la trame change (article décidé, lot, nouvelle lecture). La fiche dit « Vérifiée par
+  Claude : N lignes conformes », ou liste les écarts avec la valeur de la trame en face de celle de la
+  pièce. Bouton « Vérifier de nouveau ». Cette relecture compte dans la limite d'appels du jour ;
+  réglable dans Réglages > Avancé (« Contrôle des trames Phénix », sonnet par défaut).
+- **Un écart grave demande une confirmation** : le téléchargement de la trame propose « Télécharger
+  quand même ». Les écarts légers (moins de 1,5 % du HT, souvent un frais du fournisseur) restent
+  à regarder, sans bloquer.
 ## 0.22.0 — 16 décembre 2026
 
 - **Lots : une décision vaut pour l'article**. « Créer » ou « Ne pas créer » sur un lot est retenu

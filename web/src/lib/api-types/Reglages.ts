@@ -6,6 +6,7 @@ export type Reglages = {
   ocr_scan: Reglage;
   nouvel_essai: Reglage;
   identification_fournisseur: Reglage;
+  controle_trame: Reglage;
   tri_mail: Reglage;
   brouillon_reponse: Reglage;
   /**

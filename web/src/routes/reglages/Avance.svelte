@@ -23,7 +23,7 @@
   let vue = $state<ReglagesVue | null>(null);
   let reglages = $state<Reglages | null>(null);
   let enCours = $state(false);
-  const LECTURE = ['extraction_texte', 'ocr_scan', 'nouvel_essai', 'identification_fournisseur'] as const;
+  const LECTURE = ['extraction_texte', 'ocr_scan', 'nouvel_essai', 'identification_fournisseur', 'controle_trame'] as const;
   const MAILS = ['tri_mail', 'brouillon_reponse'] as const;
 
   async function chargerReglages() {

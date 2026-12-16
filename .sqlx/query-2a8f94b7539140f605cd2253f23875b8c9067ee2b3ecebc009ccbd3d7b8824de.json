@@ -1,0 +1,71 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select p.nom, coalesce(s.rang, p.rang) as \"rang!\", p.page_debut, p.page_fin,\n                  m.chemin_eml\n           from document d join piece_jointe p on p.id = d.piece_jointe_id\n           left join piece_jointe s on s.id = p.source_id\n           join mail m on m.id = d.mail_id\n           where d.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "nom",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "piece_jointe",
+            "name": "nom"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "rang!",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "page_debut",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "piece_jointe",
+            "name": "page_debut"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "page_fin",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "piece_jointe",
+            "name": "page_fin"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "chemin_eml",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "mail",
+            "name": "chemin_eml"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "2a8f94b7539140f605cd2253f23875b8c9067ee2b3ecebc009ccbd3d7b8824de"
+}

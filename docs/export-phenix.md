@@ -83,6 +83,34 @@ modèles du magasin :
   plusieurs factures suit celle qui a le plus de BL. La matrice reste celle de la pièce ouverte.
   Un seul BL lié : rien ne change.
 
+## Contrôle de la trame (`gmflow_core::controle_trame`, 0.23.0)
+
+Avant son téléchargement, la trame est contrôlée deux fois ; le résultat est dans l'état de l'API
+(`GET /api/documents/:id/export-phenix`, champ `controle`) et affiché dans le bloc Export Phénix.
+
+**1. Arithmétique (gratuite, à chaque affichage).**
+- Total : Σ Qté × PrixAchat (+ éco-participations) de la trame comparé au HT de la pièce, avec les
+  mêmes variantes que `controles::lignes_font_le_ht` (remise de pied, annexes, port), ou à la somme
+  des montants de ligne lus (le HT lu peut porter une convention du fournisseur : JJA +1 %). Écart
+  au plus proche des deux : au-delà de 1,5 % du HT = grave ; en deçà = à regarder.
+- Ligne : quantité × prix (× remise) = montant imprimé (quantité, colis ou unités acceptés) ; rangée :
+  Qté × PrixAchat = Σ des montants du même article. Un article imprimé = une rangée (moins de rangées
+  que d'articles distincts = grave).
+- Pas de total comparé (note affichée) : BL sans prix d'achat, total HT non lu, pièce lue en partie.
+
+**2. Relecture par Claude (automatique).** Tâche `controle_trame` de la file `claude` : la trame (CSV)
+et le texte de la pièce (PDF joint si le texte manque), réponse `--json-schema` (lignes conformes,
+écarts avec valeur de la trame / valeur imprimée / preuve, articles manquants, rangées en trop,
+total). Déclenchée à la fin de la recherche au magasin et quand l'empreinte de la trame change
+(table `controle_trame`, migration 0045, une ligne par pièce, ou par facture pour une trame commune) ;
+reprise toutes les 5 minutes si elle échoue (5 tentatives). Réglage `parametre.claude_reglages`
+tâche `controle_trame` (sonnet / low par défaut) ; comptée dans la limite d'appels du jour ; chaque
+appel est dans le journal `appel_claude` avec son coût. Lot à décider : pas de contrôle.
+
+**Confirmation.** `GET …/export-phenix/trame` répond 409 s'il y a un écart grave (arithmétique ou
+Claude) sauf avec `?confirme=true` (« Télécharger quand même »). `POST …/export-phenix/controle` force
+une nouvelle relecture. L'accès de diagnostic télécharge toujours la trame.
+
 ## Recherche au magasin
 
 Après la lecture d'un BL ou d'une facture (et sur « Chercher de nouveau »), le worker cherche **chaque** ligne sur le

@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update controle_trame set demande_le = now()\n           where document_id in (\n               select document_id from controle_trame\n               where demande_empreinte is not null\n                 and empreinte is distinct from demande_empreinte\n                 and tentatives < $1\n                 and (commence_le is null or commence_le < now() - interval '10 minutes')\n                 and demande_le < now() - interval '10 minutes'\n               order by demande_le limit 20)\n           returning document_id, demande_empreinte as \"demande!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "document_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "controle_trame",
+            "name": "document_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "demande!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "controle_trame",
+            "name": "demande_empreinte"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "2e2e027b42b0452a294ee351ebbad9a28df3f44fe6c6fb938248c2aea3dc7502"
+}

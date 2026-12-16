@@ -1,0 +1,102 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select empreinte, demande_empreinte, resultat, modele, cout_usd::float8 as cout_usd,\n                  verifie_le, erreur,\n                  (commence_le is not null and commence_le > now() - interval '10 minutes')\n                      as \"en_cours!\"\n           from controle_trame where document_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "empreinte",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "controle_trame",
+            "name": "empreinte"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "demande_empreinte",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "controle_trame",
+            "name": "demande_empreinte"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "resultat",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "controle_trame",
+            "name": "resultat"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "modele",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "controle_trame",
+            "name": "modele"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "cout_usd",
+        "type_info": "Float8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "verifie_le",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "controle_trame",
+            "name": "verifie_le"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "erreur",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "controle_trame",
+            "name": "erreur"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "en_cours!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      true,
+      null,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "acde389b849d52c39f0cda44bdd71ec9d675b7d9a3e1723e14877fb805c4014b"
+}

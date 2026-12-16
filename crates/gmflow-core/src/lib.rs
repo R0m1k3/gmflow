@@ -6,6 +6,7 @@ pub mod articles_magasin;
 pub mod attente;
 pub mod claude;
 pub mod config;
+pub mod controle_trame;
 pub mod controles;
 pub mod crypto;
 pub mod db;
@@ -43,6 +44,7 @@ pub mod stockage;
 #[cfg(feature = "test-utils")]
 pub mod test_utils;
 pub mod traitements;
+pub mod trame_piece;
 pub mod tri;
 pub mod version;
 #[cfg(feature = "ts")]

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into controle_trame (document_id, demande_empreinte, demande_le)\n         values ($1, $2, now())\n         on conflict (document_id) do update\n         set demande_empreinte = $2, demande_le = now(), tentatives = 0, erreur = null\n         where $3 or (controle_trame.empreinte is distinct from $2\n                      and controle_trame.demande_empreinte is distinct from $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ec8ec993ff342b5dd43e21866ef14f19e92f8023a5882b3c4633e0e812896057"
+}
