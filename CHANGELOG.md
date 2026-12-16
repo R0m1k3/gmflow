@@ -2,6 +2,21 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.24.0 — 16 décembre 2026
+
+- **Trame : le BL et sa facture réunis.** Quand un BL est lié à une facture lue (même un seul BL),
+  la trame, téléchargée depuis le BL comme depuis la facture, reprend les deux pièces en un seul
+  fichier : gencod, colisage et désignation du BL ; prix d'achat, remise, éco-participation et
+  quantité de la facture, avec les règles carton, présentoir et colis appliquées sur la ligne de la
+  facture. Cas MyCandyShop : le BL imprime « Qté 1 » sans prix, la facture « 1 × 19,32 € » pour un
+  carton de 12 ; la trame donne désormais 12 × 1,61 € avec le gencod du BL. Les articles sont
+  appariés par gencod, sinon référence, sinon désignation. Un article présent sur une seule pièce
+  est repris quand même, avec l'alerte « absent de la facture » ou « absent du BL » ; une quantité
+  du BL qui ne colle pas avec la facture est signalée. La matrice reste celle de la pièce ouverte.
+- **BL sans aucun prix, facture pas encore arrivée** : le bloc Export Phénix dit « Prix absents du
+  BL : la trame sera complète quand la facture arrivera » (une seule alerte au lieu d'une par
+  ligne), et le téléchargement de la trame demande une confirmation.
+
 ## 0.23.0 — 16 décembre 2026
 
 - **Les trames sont contrôlées avant de partir.** Une trame fausse n'est plus « prête, sans alerte » :

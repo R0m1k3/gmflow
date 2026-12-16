@@ -425,6 +425,21 @@ async fn trame_commune_des_bl_d_une_facture() {
         ids.push(id);
     }
     let (fa, bl1, bl2) = (ids[0], ids[1], ids[2]);
+    // La facture reprend les deux articles des BL (mêmes références, mêmes prix).
+    sqlx::query("update ligne_document set reference = 'AB121', designation = 'SEAU' where document_id = $1")
+        .bind(fa)
+        .execute(app.pool())
+        .await
+        .unwrap();
+    sqlx::query(
+        "insert into ligne_document (document_id, rang, reference, designation, quantite,
+             prix_unitaire_ht)
+         values ($1, 1, 'AB122', 'PELLE', 4, 5.2)",
+    )
+    .bind(fa)
+    .execute(app.pool())
+    .await
+    .unwrap();
     let chemin = |id: i64| format!("/api/documents/{id}/export-phenix");
     let lier = |bl: i64| {
         sqlx::query(
@@ -435,11 +450,19 @@ async fn trame_commune_des_bl_d_une_facture() {
         .execute(app.pool())
     };
 
-    // Un seul BL lié : chacun sa trame.
+    // Un seul BL lié, facture lue : la trame réunit le BL et la facture (le PELLE de la facture
+    // n'est sur aucun BL : repris, avec son alerte).
     lier(bl1).await.unwrap();
-    let r = app.requete("GET", &chemin(bl1), None, Some(&admin)).await;
-    assert_eq!(r.json["trame_commune"], serde_json::Value::Null);
-    assert_eq!(r.json["trame"]["rangees"], 1);
+    for id in [bl1, fa] {
+        let r = app.requete("GET", &chemin(id), None, Some(&admin)).await;
+        assert_eq!(
+            r.json["trame_commune"]["facture_reunie"], true,
+            "{:?}",
+            r.json
+        );
+        assert_eq!(r.json["trame"]["rangees"], 2);
+        assert_eq!(r.json["prix_absents"], false);
+    }
 
     // Deux BL : une seule trame, BL après BL, depuis chaque BL et depuis la facture.
     lier(bl2).await.unwrap();
@@ -448,7 +471,8 @@ async fn trame_commune_des_bl_d_une_facture() {
         assert_eq!(r.code, StatusCode::OK, "{:?}", r.json);
         assert_eq!(r.json["trame_prete"], true);
         assert_eq!(r.json["trame"]["rangees"], 2, "{:?}", r.json);
-        assert_eq!(r.json["matrice"]["rangees"], 1);
+        // La matrice reste celle de la pièce ouverte.
+        assert_eq!(r.json["matrice"]["rangees"], if id == fa { 2 } else { 1 });
         assert_eq!(r.json["trame_commune"]["facture_numero"], "FA 9");
         assert_eq!(r.json["trame_commune"]["bl"][0]["numero"], "BL/1");
         assert_eq!(r.json["trame_commune"]["bl"][1]["numero"], "BL/2");
@@ -511,15 +535,146 @@ async fn trame_commune_des_bl_d_une_facture() {
         .await;
     assert_eq!(r.code, StatusCode::OK);
 
-    // Lien défait : retour à une trame par BL.
+    // Lien défait : le BL n'a plus que sa facture.
     sqlx::query("update rapprochement set rejete = true where bl_id = $1")
         .bind(bl2)
         .execute(app.pool())
         .await
         .unwrap();
     let r = app.requete("GET", &chemin(bl1), None, Some(&admin)).await;
-    assert_eq!(r.json["trame_commune"], serde_json::Value::Null);
+    assert_eq!(r.json["trame_commune"]["bl"].as_array().unwrap().len(), 1);
     assert_eq!(r.json["trame_prete"], true);
+    // Facture sans ligne lue et un seul BL : chacun sa trame, comme avant.
+    sqlx::query("delete from ligne_document where document_id = $1")
+        .bind(fa)
+        .execute(app.pool())
+        .await
+        .unwrap();
+    let r = app.requete("GET", &chemin(bl1), None, Some(&admin)).await;
+    assert_eq!(r.json["trame_commune"], serde_json::Value::Null);
+    assert_eq!(r.json["trame"]["rangees"], 1);
+    app.fermer().await;
+}
+
+/// MyCandyShop : le BL n'imprime ni prix ni carton en unités, la facture oui. Sans facture, l'état
+/// dit que les prix manquent ; avec elle, la trame des deux pièces est la même, en unités.
+#[tokio::test]
+async fn trame_du_bl_sans_prix_completee_par_la_facture() {
+    let app = Appli::new().await;
+    let sa = app.societe("Frouard").await;
+    let ba = app.boite(sa, "Compta Frouard").await;
+    let f: i64 = sqlx::query_scalar(
+        "insert into fournisseur (nom, nom_normalise, statut, code_gestion)
+         values ('MyCandyShop', 'mycandyshop', 'valide', 'M001') returning id",
+    )
+    .fetch_one(app.pool())
+    .await
+    .unwrap();
+    app.utilisateur("admin", MDP, "admin", None).await;
+    let admin = app.connecter("admin", MDP).await;
+    let mut ids = Vec::new();
+    for (i, (t, n)) in [("bl", "LI048372"), ("facture", "G048629")]
+        .iter()
+        .enumerate()
+    {
+        let eml = gmflow_core::fixtures::eml(
+            &format!("c-{i}@test"),
+            "Pièce",
+            &[(
+                "p.pdf",
+                "application/pdf",
+                format!("%PDF-1.4 c{i}").as_bytes(),
+            )],
+            false,
+        );
+        let mail = app.mail_vu(&eml, &[ba]).await;
+        let piece = app.piece_de(mail).await;
+        let id: i64 = sqlx::query_scalar(
+            "insert into document (piece_jointe_id, mail_id, sha256, etat, voie, type, societe_id,
+                 fournisseur_id, numero, lignes_lues, lu_le, date_document)
+             select id, mail_id, sha256, 'lu', 'pdf_texte', $2, $3, $4, $5, true, now(),
+                    date '2026-12-14'
+             from piece_jointe where id = $1 returning id",
+        )
+        .bind(piece)
+        .bind(*t)
+        .bind(sa)
+        .bind(f)
+        .bind(*n)
+        .fetch_one(app.pool())
+        .await
+        .unwrap();
+        ids.push(id);
+    }
+    let (bl, fa) = (ids[0], ids[1]);
+    sqlx::query(
+        "insert into ligne_document (document_id, rang, reference, designation, quantite, pcb, gencod)
+         values ($1, 0, 'RT-BOI667', 'Monster Nitro Blue Flash 500 ml x 12', 1, 12, '5056784917015')",
+    )
+    .bind(bl)
+    .execute(app.pool())
+    .await
+    .unwrap();
+    let chemin = |id: i64| format!("/api/documents/{id}/export-phenix");
+
+    // Sans facture : message clair, une seule alerte de prix.
+    let r = app.requete("GET", &chemin(bl), None, Some(&admin)).await;
+    assert_eq!(r.json["prix_absents"], true, "{:?}", r.json);
+    assert_eq!(r.json["trame_commune"], serde_json::Value::Null);
+    let alertes = r.json["trame"]["alertes"].as_array().unwrap();
+    assert!(alertes.iter().any(|a| {
+        a["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("Prix absents du BL")
+    }));
+    assert!(
+        !alertes
+            .iter()
+            .any(|a| a["message"] == "prix d'achat absent du BL")
+    );
+
+    // Facture liée (même n° de commande), lue : 12 unités à 1,61 € avec le gencod du BL.
+    sqlx::query(
+        "insert into ligne_document (document_id, rang, reference, designation, quantite, pcb,
+             prix_unitaire_ht, montant_ht, taux_tva)
+         values ($1, 0, 'RT-BOI667', 'Monster Nitro Blue Flash 500 ml x 12', 1, 12, 19.32, 19.32, 5.5)",
+    )
+    .bind(fa)
+    .execute(app.pool())
+    .await
+    .unwrap();
+    sqlx::query(
+        "insert into rapprochement (facture_id, bl_id, methode) values ($1, $2, 'commande')",
+    )
+    .bind(fa)
+    .bind(bl)
+    .execute(app.pool())
+    .await
+    .unwrap();
+    let mut trames = Vec::new();
+    for id in [bl, fa] {
+        let r = app.requete("GET", &chemin(id), None, Some(&admin)).await;
+        assert_eq!(r.json["prix_absents"], false);
+        assert_eq!(r.json["trame_commune"]["facture_reunie"], true);
+        assert_eq!(r.json["trame_prete"], true);
+        let r = app
+            .requete("GET", &format!("{}/trame", chemin(id)), None, Some(&admin))
+            .await;
+        assert_eq!(r.code, StatusCode::OK);
+        let l = lire(&r.octets);
+        let col = |nom: &str| {
+            l[0].iter()
+                .position(|c| *c == Data::String(nom.into()))
+                .unwrap()
+        };
+        assert_eq!(l.len(), 2);
+        assert_eq!(l[1][col("Qté à commander")], Data::Float(12.0));
+        assert_eq!(l[1][col("PrixAchat")], Data::Float(1.61));
+        assert_eq!(l[1][col("Gencod")], Data::String("5056784917015".into()));
+        trames.push(l);
+    }
+    assert_eq!(trames[0], trames[1]);
     app.fermer().await;
 }
 

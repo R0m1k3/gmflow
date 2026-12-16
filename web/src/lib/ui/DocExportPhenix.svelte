@@ -34,6 +34,7 @@
   import { onDestroy } from 'svelte';
   import { api, message, sonder, telecharger } from '#lib/api.ts';
   import Bandeau from './Bandeau.svelte';
+  import Confirmation from './Confirmation.svelte';
   import DocControleTrame from './DocControleTrame.svelte';
   import { jourHeure } from './DocOutils.ts';
   import Etiquette from './Etiquette.svelte';
@@ -94,6 +95,18 @@
       return;
     }
     confirmer = false;
+    // BL sans aucun prix : la trame se télécharge après confirmation (déjà donnée si l'écart grave
+    // vient d'être confirmé).
+    if (cle === 'trame' && etat?.prix_absents && !confirme) {
+      confirmerSansPrix = true;
+      return;
+    }
+    envoyer(cle, nom, confirme);
+  }
+
+  let confirmerSansPrix = $state(false);
+
+  function envoyer(cle: string, nom: string, confirme = false) {
     telecharger(`/api/documents/${id}/export-phenix/${cle}${confirme ? '?confirme=true' : ''}`, `${nom}.xlsx`).catch((x) => onerreur(`${nom} : ${message(x)}`));
   }
 
@@ -135,9 +148,11 @@
     const creer = e.trame.rangees ? `articles à créer, ${lignes(e.trame.rangees)}` : 'rien à créer';
     const trame = e.lots_a_decider
       ? `${e.lots_a_decider} lot${e.lots_a_decider > 1 ? 's' : ''} à décider d’abord`
-      : e.trame_commune
-        ? `${creer} pour les ${e.trame_commune.bl.length} BL de la facture`
-        : creer;
+      : e.trame_commune?.facture_reunie
+        ? `${creer} · ${e.trame_commune.bl.length > 1 ? `${e.trame_commune.bl.length} BL` : 'BL'} et facture réunis`
+        : e.trame_commune
+          ? `${creer} pour les ${e.trame_commune.bl.length} BL de la facture`
+          : creer;
     return [
       { cle: 'matrice', nom: 'Matrice d’intégration', detail: `la commande${n(e.matrice.rangees)} · fournisseur choisi dans Phénix`, pret: e.pret },
       { cle: 'trame', nom: 'Trame BO Phénix', detail: `${trame}${e.code_fournisseur ? ` · fournisseur ${e.code_fournisseur}` : ''}`, pret: e.trame_prete && e.trame.rangees > 0 }
@@ -148,6 +163,14 @@
 </script>
 
 {#if etat}
+  <Confirmation
+    bind:ouvert={confirmerSansPrix}
+    titre="Télécharger la trame sans prix ?"
+    libelle="Télécharger quand même"
+    onconfirmer={() => envoyer('trame', 'Trame BO Phénix')}
+  >
+    <p>Ce BL n’imprime aucun prix : la trame aura des prix d’achat vides et des quantités en cartons, pas en unités. Mieux vaut attendre la facture, qui la complétera.</p>
+  </Confirmation>
   <div class="export">
     {#if etat.en_cours}
       <Bandeau ton="info" role="status">Recherche des articles au magasin en cours…</Bandeau>
@@ -164,6 +187,12 @@
     {/if}
     {#if etat.a_relire}
       <Bandeau ton="attention">{piece === 'bl' ? 'BL lu' : 'Facture lue'} avant l’export : ni gencod ni colisage. « Relire en détail » pour les lire, s’ils sont imprimés.</Bandeau>
+    {/if}
+
+    {#if etat.prix_absents}
+      <Bandeau ton="attention" titre="Prix absents du BL.">
+        La trame sera complète quand la facture arrivera : sans elle, ni prix d’achat ni quantités en unités (un carton de 12 compte 1).
+      </Bandeau>
     {/if}
 
     <div class="fichiers">
@@ -193,8 +222,16 @@
     {/if}
     {#if commune}
       <p class="commune">
-        Une seule trame pour la facture{commune.facture_numero ? ` ${commune.facture_numero}` : ''} :
+        {#if commune.facture_reunie}
+          Une seule trame réunit la facture{commune.facture_numero ? ` ${commune.facture_numero}` : ''} et
+          {commune.bl.length > 1 ? 'ses BL' : 'son BL'} :
+        {:else}
+          Une seule trame pour la facture{commune.facture_numero ? ` ${commune.facture_numero}` : ''} :
+        {/if}
         {#each commune.bl as b, i (b.id)}{i ? ', ' : ''}{#if b.id === id}<b>{b.numero ?? 'ce BL'}</b>{:else}<a href="/documents/{b.id}">{b.numero ?? 'BL sans n°'}</a>{/if}{/each}.
+        {#if commune.facture_reunie}
+          Gencod, colisage et désignation du BL ; prix et quantités de la facture.
+        {/if}
         {#if attente.length}
           En attente de {attente.map((b) => b.numero ?? 'BL sans n°').join(', ')} (lecture ou recherche au magasin).
         {/if}

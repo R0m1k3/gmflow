@@ -9,7 +9,7 @@ use time::OffsetDateTime;
 
 use crate::articles_magasin;
 use crate::controle_trame::Totaux;
-use crate::export_phenix::{self, Alerte, Colonnes, Export, LigneBl, PieceTrame};
+use crate::export_phenix::{self, Alerte, Colonnes, Export, LigneBl, Ouverte, PieceTrame};
 use crate::lots::{self, Lot};
 use crate::montant::Decimal;
 use crate::serveur_api;
@@ -31,6 +31,9 @@ pub struct TrameCommune {
     pub facture_id: i64,
     pub facture_numero: Option<String>,
     pub bl: Vec<BlTrame>,
+    /// Les lignes de la facture sont réunies à celles des BL (prix, quantités facturées) ; sinon
+    /// seulement les lignes des BL (facture pas encore lue, ou plusieurs BL).
+    pub facture_reunie: bool,
 }
 
 #[derive(Serialize)]
@@ -98,14 +101,32 @@ struct BlCommun {
     annexes: Option<Decimal>,
 }
 
-/// BL de la trame commune : ceux de la facture (la pièce elle-même, ou celle du BL), s'il y en a
-/// au moins deux. Un BL lié à plusieurs factures suit celle qui a le plus de BL.
+/// Facture réunie aux BL de la trame commune.
+struct FactureReunie {
+    piece: PieceTrame,
+    id: i64,
+    /// Recherche au magasin faite.
+    cherchee: bool,
+    totaux: Totaux,
+}
+
+struct Commune {
+    commune: TrameCommune,
+    pieces: Vec<PieceTrame>,
+    tronques: Vec<bool>,
+    bruts: Vec<BlCommun>,
+    facture: Option<FactureReunie>,
+}
+
+/// BL de la trame commune : ceux de la facture (la pièce elle-même, ou celle du BL). La trame
+/// réunit les BL et la facture quand celle-ci a ses lignes lues (même avec un seul BL) ; sinon
+/// il en faut au moins deux. Un BL lié à plusieurs factures suit celle qui a le plus de BL.
 async fn trame_commune(
     pool: &PgPool,
     id: i64,
     facture: bool,
     serveur: bool,
-) -> anyhow::Result<Option<(TrameCommune, Vec<PieceTrame>, Vec<bool>, Vec<BlCommun>)>> {
+) -> anyhow::Result<Option<Commune>> {
     let bl = sqlx::query!(
         r#"with f as (
                select $1::bigint as id where $2
@@ -121,6 +142,12 @@ async fn trame_commune(
            select f.id as "facture_id!", fd.numero as facture_numero, b.id, b.numero, b.etat,
                   b.magasin_demande_le, b.magasin_verifie_le, b.magasin_erreur,
                   b.montant_ht, b.remise_ht, b.annexes_ht,
+                  fd.magasin_demande_le as facture_demande_le,
+                  fd.magasin_verifie_le as facture_verifie_le,
+                  fd.magasin_erreur as facture_erreur,
+                  fd.montant_ht as facture_ht, fd.remise_ht as facture_remise_ht,
+                  fd.remise_taux as facture_remise_taux, fd.annexes_ht as facture_annexes_ht,
+                  coalesce((fd.confiance->>'lignes_tronquees')::boolean, false) as "facture_tronque!",
                   coalesce((b.confiance->>'lignes_tronquees')::boolean, false) as "tronque!"
            from f join document fd on fd.id = f.id
            join rapprochement r on r.facture_id = f.id and not r.rejete
@@ -132,7 +159,12 @@ async fn trame_commune(
     )
     .fetch_all(pool)
     .await?;
-    if bl.len() < 2 {
+    let Some(premier) = bl.first() else {
+        return Ok(None);
+    };
+    let lignes_facture = export_phenix::lignes(pool, premier.facture_id).await?;
+    let reunie = !lignes_facture.is_empty();
+    if bl.len() < 2 && !reunie {
         return Ok(None);
     }
     let mut pieces = Vec::new();
@@ -165,11 +197,38 @@ async fn trame_commune(
         });
     }
     let commune = TrameCommune {
-        facture_id: bl[0].facture_id,
-        facture_numero: bl[0].facture_numero.clone(),
+        facture_id: premier.facture_id,
+        facture_numero: premier.facture_numero.clone(),
         bl: liste,
+        facture_reunie: reunie,
     };
-    Ok(Some((commune, pieces, tronques, bruts)))
+    let facture = reunie.then(|| FactureReunie {
+        piece: PieceTrame {
+            numero: premier.facture_numero.clone(),
+            lignes: lignes_facture,
+        },
+        id: premier.facture_id,
+        cherchee: recherche_faite(
+            serveur,
+            premier.facture_demande_le,
+            premier.facture_verifie_le,
+            premier.facture_erreur.as_deref(),
+        ),
+        totaux: Totaux {
+            ht: premier.facture_ht,
+            remise_ht: premier.facture_remise_ht,
+            remise_taux: premier.facture_remise_taux,
+            annexes_ht: premier.facture_annexes_ht,
+            tronque: premier.facture_tronque,
+        },
+    });
+    Ok(Some(Commune {
+        commune,
+        pieces,
+        tronques,
+        bruts,
+        facture,
+    }))
 }
 
 fn trop_long(p: &str) -> Alerte {
@@ -231,25 +290,58 @@ pub async fn trame_de_la_piece(pool: &PgPool, id: i64) -> anyhow::Result<Option<
     let commune = trame_commune(pool, id, piece == "facture", serveur).await?;
     let (t, commune, trame_prete, numero_trame, lots_trame, totaux, controle_id, sources) =
         match commune {
-            Some((c, pieces, tronques, bruts)) => {
+            Some(Commune {
+                commune: c,
+                pieces,
+                tronques,
+                bruts,
+                facture,
+            }) => {
                 let courant = c.bl.iter().position(|b| b.id == id);
-                let toutes: Vec<LigneBl> = pieces.iter().flat_map(|p| p.lignes.clone()).collect();
+                let reunion = facture
+                    .as_ref()
+                    .map(|f| export_phenix::reunir(&pieces, &f.piece));
+                let toutes: Vec<LigneBl> = match &reunion {
+                    Some(r) => r.lignes.clone(),
+                    None => pieces.iter().flat_map(|p| p.lignes.clone()).collect(),
+                };
                 let lots_trame: Vec<LotPiece> = lots::analyser(&toutes)
                     .into_iter()
                     .map(|lot| {
                         let k = pieces
                             .iter()
-                            .position(|p| p.lignes.iter().any(|l| l.id == lot.ligne_id))
-                            .unwrap_or_default();
+                            .position(|p| p.lignes.iter().any(|l| l.id == lot.ligne_id));
+                        let (document_id, numero) = match (k, &facture) {
+                            (Some(k), _) => (c.bl[k].id, c.bl[k].numero.clone()),
+                            (None, Some(f)) => (f.id, f.piece.numero.clone()),
+                            (None, None) => (id, d.numero.clone()),
+                        };
                         LotPiece {
                             lot,
-                            document_id: c.bl[k].id,
-                            numero: c.bl[k].numero.clone(),
+                            document_id,
+                            numero,
                         }
                     })
                     .collect();
-                let mut t =
-                    export_phenix::trame_commune(&pieces, courant, code.as_deref(), colonnes);
+                let mut t = match &facture {
+                    Some(f) => {
+                        let ouverte = match courant {
+                            Some(i) => Ouverte::Bl(i),
+                            None if piece == "facture" => Ouverte::Facture,
+                            None => Ouverte::Aucune,
+                        };
+                        export_phenix::trame_reunie(
+                            &pieces,
+                            &f.piece,
+                            ouverte,
+                            code.as_deref(),
+                            colonnes,
+                        )
+                    }
+                    None => {
+                        export_phenix::trame_commune(&pieces, courant, code.as_deref(), colonnes)
+                    }
+                };
                 for (i, b) in c.bl.iter().enumerate().rev() {
                     if tronques[i] {
                         let p = match &b.numero {
@@ -259,25 +351,43 @@ pub async fn trame_de_la_piece(pool: &PgPool, id: i64) -> anyhow::Result<Option<
                         t.alertes.insert(0, trop_long(&p));
                     }
                 }
-                let prete = c.bl.iter().all(|b| b.pret);
-                let numeros: Vec<&str> =
-                    c.bl.iter()
-                        .filter_map(|b| b.numero.as_deref().map(str::trim))
-                        .filter(|n| !n.is_empty())
-                        .collect();
-                let numero = (!numeros.is_empty()).then(|| numeros.join(" + "));
-                // Totaux des BL : seulement quand chacun a le sien.
-                let somme = |f: fn(&BlCommun) -> Option<Decimal>| -> Option<Decimal> {
-                    bruts.iter().map(f).sum::<Option<Decimal>>()
+                // Les lignes de la facture seule ne sont connues du magasin qu'une fois la
+                // facture cherchée.
+                let facture_cherchee = facture.as_ref().is_none_or(|f| f.cherchee);
+                let prete = c.bl.iter().all(|b| b.pret) && facture_cherchee;
+                // Un seul BL (avec sa facture) : le fichier porte le n° de la pièce ouverte.
+                let numero = if c.bl.len() < 2 {
+                    d.numero.clone()
+                } else {
+                    let numeros: Vec<&str> =
+                        c.bl.iter()
+                            .filter_map(|b| b.numero.as_deref().map(str::trim))
+                            .filter(|n| !n.is_empty())
+                            .collect();
+                    (!numeros.is_empty()).then(|| numeros.join(" + "))
                 };
-                let totaux = Totaux {
-                    ht: somme(|b| b.ht),
-                    remise_ht: bruts.iter().filter_map(|b| b.remise).reduce(|a, b| a + b),
-                    remise_taux: None,
-                    annexes_ht: bruts.iter().filter_map(|b| b.annexes).reduce(|a, b| a + b),
-                    tronque: tronques.iter().any(|t| *t),
+                let mut sources: Vec<(i64, Option<String>)> =
+                    bruts.iter().map(|b| (b.id, b.numero.clone())).collect();
+                let totaux = match facture {
+                    // Trame réunie : prix et quantités de la facture, donc ses totaux.
+                    Some(f) => {
+                        sources.push((f.id, f.piece.numero));
+                        f.totaux
+                    }
+                    None => {
+                        // Totaux des BL : seulement quand chacun a le sien.
+                        let somme = |f: fn(&BlCommun) -> Option<Decimal>| -> Option<Decimal> {
+                            bruts.iter().map(f).sum::<Option<Decimal>>()
+                        };
+                        Totaux {
+                            ht: somme(|b| b.ht),
+                            remise_ht: bruts.iter().filter_map(|b| b.remise).reduce(|a, b| a + b),
+                            remise_taux: None,
+                            annexes_ht: bruts.iter().filter_map(|b| b.annexes).reduce(|a, b| a + b),
+                            tronque: tronques.iter().any(|t| *t),
+                        }
+                    }
                 };
-                let sources = bruts.iter().map(|b| (b.id, b.numero.clone())).collect();
                 let controle_id = c.facture_id;
                 (
                     t,

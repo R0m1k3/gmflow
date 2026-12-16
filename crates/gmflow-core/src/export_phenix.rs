@@ -193,6 +193,22 @@ pub struct LigneBl {
     pub decision: Option<DecisionLot>,
     /// `decision` vient de `article_memoire`, pas de cette ligne.
     pub decision_retenue: bool,
+    /// Ligne de BL réunie à sa ligne de facture : quantité, prix et règles viennent de la facture.
+    pub facturee: Option<Facturee>,
+}
+
+/// Ce que la ligne de la FACTURE apporte à une ligne de BL réunie à elle (trame BL + facture) :
+/// les règles carton / présentoir / colis sont appliquées sur la ligne de la facture, qui a les
+/// prix, puis reprises telles quelles sur la ligne réunie.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Facturee {
+    pub unites: Option<Decimal>,
+    pub prix_achat: Option<Decimal>,
+    pub remise: Option<Decimal>,
+    pub carton: Carton,
+    pub presentoir: Option<Decimal>,
+    /// Colisage de la trame : celui du BL, sinon celui de la facture.
+    pub colisage: Option<Decimal>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -256,6 +272,9 @@ fn pousser(r: &mut Rangee, col: &'static str, c: Option<Cellule>) {
 
 /// Quantité livrée en unités : colis × PCB quand le BL donne les deux, sinon la quantité.
 pub fn unites(l: &LigneBl) -> Option<Decimal> {
+    if let Some(f) = &l.facturee {
+        return f.unites;
+    }
     let u = unites_facturees(l)?;
     Some(match presentoir(l) {
         Some(n) => arrondi(u * n, montant::DEC_QUANTITE),
@@ -272,6 +291,9 @@ const VENDUS_AU_PRESENTOIR: &[&str] = &["3219030001896"];
 /// Nombre d'unités du présentoir (le « x N » de la désignation) pour un article de
 /// [`VENDUS_AU_PRESENTOIR`] ; `None` pour tout autre article, ou sans « x N » lisible.
 pub fn presentoir(l: &LigneBl) -> Option<Decimal> {
+    if let Some(f) = &l.facturee {
+        return f.presentoir;
+    }
     let g = l.gencod.as_deref().map(str::trim)?;
     if !VENDUS_AU_PRESENTOIR.contains(&g) {
         return None;
@@ -304,9 +326,10 @@ fn unites_facturees(l: &LigneBl) -> Option<Decimal> {
 
 /// Carton annoncé par la désignation (« Monster 500 ml x 12 », facture MYCANDYSHOP : Qté 1,
 /// P.U. 18,24 = prix des 12 canettes).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Carton {
     /// Pas ce cas.
+    #[default]
     Non,
     /// Quantité inférieure au « x N » : elle compte des cartons de N unités, et le prix
     /// unitaire imprimé est celui du carton.
@@ -319,6 +342,9 @@ pub enum Carton {
 /// unitaire donne le montant de la ligne (remise déduite) : la quantité imprimée peut être un
 /// nombre de cartons. Elle l'est sûrement quand elle est inférieure à N.
 pub fn carton(l: &LigneBl) -> Carton {
+    if let Some(f) = &l.facturee {
+        return f.carton;
+    }
     if presentoir(l).is_some() {
         return Carton::Non;
     }
@@ -362,6 +388,9 @@ pub fn carton(l: &LigneBl) -> Carton {
 /// ramené à l'unité (le montant de la ligne dit lequel des deux colle). Sans prix unitaire,
 /// le montant divisé par la quantité (déjà net : pas de remise en plus).
 pub fn prix_achat(l: &LigneBl) -> (Option<Decimal>, Option<Decimal>) {
+    if let Some(f) = &l.facturee {
+        return (f.prix_achat, f.remise);
+    }
     let remise = l
         .remise_taux
         .filter(|r| *r > ZERO && *r < Decimal::ONE_HUNDRED);
@@ -446,7 +475,12 @@ fn controler(l: &LigneBl, colonnes: Colonnes, a: &mut Vec<Alerte>) {
         );
     }
     if prix_achat(l).0.is_none() {
-        alerte(a, l, "prix d'achat absent du BL");
+        let de = if l.facturee.is_some() {
+            "de la facture"
+        } else {
+            "du BL"
+        };
+        alerte(a, l, format!("prix d'achat absent {de}"));
     }
     if carton(l) == Carton::Douteux
         && let (Some(q), Some(p)) = (l.quantite, l.pcb)
@@ -461,6 +495,11 @@ fn controler(l: &LigneBl, colonnes: Colonnes, a: &mut Vec<Alerte>) {
             ),
         );
     }
+}
+
+/// Aucune ligne de la pièce n'a de prix d'achat (BL qui n'imprime pas ses prix).
+pub fn sans_aucun_prix(lignes: &[LigneBl]) -> bool {
+    !lignes.is_empty() && lignes.iter().all(|l| prix_achat(l).0.is_none())
 }
 
 /// Matrice d'intégration (commande) : une rangée par ligne du BL, telle quelle (un lot reste
@@ -588,7 +627,11 @@ pub fn trame(lignes: &[LigneBl], fournisseur: Option<&str>, colonnes: Colonnes) 
             texte(gencod_bl(l).filter(|_| colonnes.gencod())),
         );
         pousser(&mut r, "LIBELLE", majuscules(l.designation.as_deref()));
-        pousser(&mut r, "Colisage", nombre(l.pcb.filter(|p| *p > ZERO)));
+        let colisage = match &l.facturee {
+            Some(f) => f.colisage,
+            None => l.pcb,
+        };
+        pousser(&mut r, "Colisage", nombre(colisage.filter(|p| *p > ZERO)));
         let q = cle
             .as_ref()
             .and_then(|k| quantites.get(k).copied())
@@ -661,11 +704,307 @@ pub fn trame(lignes: &[LigneBl], fournisseur: Option<&str>, colonnes: Colonnes) 
     e
 }
 
-/// BL d'une trame commune : son n° et ses lignes.
+/// Pièce d'une trame commune : son n° et ses lignes (un BL, ou la facture qui les réunit).
 #[derive(Debug, Clone, Default)]
 pub struct PieceTrame {
     pub numero: Option<String>,
     pub lignes: Vec<LigneBl>,
+}
+
+/// Pièce ouverte par l'utilisateur : ses alertes gardent leur rang de ligne, celles des autres
+/// pièces disent de laquelle elles viennent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ouverte {
+    /// Le BL d'index donné parmi les BL de la trame.
+    Bl(usize),
+    Facture,
+    Aucune,
+}
+
+/// D'où vient une ligne de la trame réunie.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Origine {
+    /// BL et rang de sa ligne (la première des lignes de BL réunies).
+    pub bl: Option<(usize, i32)>,
+    /// Rang de la ligne de la facture.
+    pub facture: Option<i32>,
+}
+
+/// Lignes de la trame après réunion des BL et de la facture, avec leur origine et les alertes
+/// propres à la réunion (index de la ligne réunie, message).
+#[derive(Debug, Clone, Default)]
+pub struct Reunion {
+    pub lignes: Vec<LigneBl>,
+    pub origines: Vec<Origine>,
+    pub notes: Vec<(usize, String)>,
+}
+
+fn cle_gencod(l: &LigneBl) -> Option<String> {
+    let g: String = l
+        .gencod
+        .as_deref()?
+        .chars()
+        .filter(char::is_ascii_digit)
+        .collect();
+    let g = g.trim_start_matches('0');
+    (g.len() >= 6).then(|| g.to_string())
+}
+
+fn cle_ref(l: &LigneBl) -> Option<String> {
+    let r: String = l
+        .reference
+        .as_deref()?
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_uppercase)
+        .collect();
+    (!r.is_empty()).then_some(r)
+}
+
+fn cle_designation(l: &LigneBl) -> Option<String> {
+    let d: String = l
+        .designation
+        .as_deref()?
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .flat_map(char::to_lowercase)
+        .collect();
+    (d.len() >= 4).then_some(d)
+}
+
+/// Deux lignes de gencods différents ne sont pas le même article, même de référence égale.
+fn compatibles(a: &LigneBl, b: &LigneBl) -> bool {
+    match (cle_gencod(a), cle_gencod(b)) {
+        (Some(x), Some(y)) => x == y,
+        _ => true,
+    }
+}
+
+/// Ligne réunie : identité du BL (gencod, référence, désignation, lot décidé), quantité, prix et
+/// règles de la ligne de la facture. `None` si la facture n'a pas de prix d'achat à apporter.
+/// Deuxième valeur : l'écart de quantité entre les BL et la facture, à signaler.
+fn fusionner(f: &LigneBl, bl: &[&LigneBl]) -> Option<(LigneBl, Option<String>)> {
+    let b0 = bl[0];
+    let plein = |s: &Option<String>| s.as_deref().is_some_and(|x| !x.trim().is_empty());
+    let gencod = bl
+        .iter()
+        .find_map(|b| b.gencod.clone().filter(|g| !g.trim().is_empty()))
+        .or_else(|| f.gencod.clone().filter(|g| !g.trim().is_empty()));
+    // Les règles s'appliquent sur la ligne de la facture, avec le gencod et le colisage du BL.
+    let mut regle = LigneBl {
+        gencod: gencod.clone(),
+        pcb: f.pcb.filter(|p| *p > ZERO).or(b0.pcb.filter(|p| *p > ZERO)),
+        ..f.clone()
+    };
+    regle.facturee = None;
+    if carton(&regle) == Carton::Non && b0.designation.is_some() {
+        let essai = LigneBl {
+            designation: b0.designation.clone(),
+            ..regle.clone()
+        };
+        if carton(&essai) != Carton::Non {
+            regle = essai;
+        }
+    }
+    let (pa, remise) = prix_achat(&regle);
+    pa?;
+    let u_facture = unites(&regle);
+    let regle_carton = carton(&regle);
+    let colisage = b0.pcb.filter(|p| *p > ZERO).or(f.pcb.filter(|p| *p > ZERO));
+    let ecart = u_facture.and_then(|uf| {
+        // Quantité des BL dans la convention de la facture, ou en cartons (quantité × PCB).
+        let s1: Option<Decimal> = bl.iter().map(|b| unites(b)).sum();
+        let s2: Option<Decimal> = bl
+            .iter()
+            .map(|b| {
+                b.quantite.filter(|q| *q > ZERO).map(|q| {
+                    q * b
+                        .pcb
+                        .or(regle.pcb)
+                        .filter(|p| *p > ZERO)
+                        .unwrap_or(Decimal::ONE)
+                })
+            })
+            .sum();
+        let proche = |s: Option<Decimal>| s.is_some_and(|s| (s - uf).abs() <= ECART_QUANTITE);
+        if proche(s1) || proche(s2) {
+            return None;
+        }
+        // Dans l'unité de la facture : en cartons de N, le BL s'exprime aussi en unités.
+        let s = if regle_carton == Carton::Sur {
+            s2?
+        } else {
+            s1?
+        };
+        Some(format!(
+            "quantité du BL ({}) différente de celle de la facture ({})",
+            s.normalize(),
+            uf.normalize()
+        ))
+    });
+    let reunie = LigneBl {
+        id: b0.id,
+        rang: b0.rang,
+        reference: if plein(&b0.reference) {
+            b0.reference.clone()
+        } else {
+            f.reference.clone()
+        },
+        designation: if plein(&b0.designation) {
+            b0.designation.clone()
+        } else {
+            f.designation.clone()
+        },
+        quantite: f.quantite,
+        prix_unitaire_ht: f.prix_unitaire_ht,
+        montant_ht: f.montant_ht,
+        gencod,
+        colis: f.colis,
+        pcb: regle.pcb,
+        remise_taux: f.remise_taux,
+        taux_tva: f.taux_tva.or(b0.taux_tva),
+        deee_ht: f.deee_ht.or(b0.deee_ht),
+        ecomob_ht: f.ecomob_ht.or(b0.ecomob_ht),
+        pv_conseille: b0.pv_conseille.or(f.pv_conseille),
+        magasin: b0.magasin.clone().or_else(|| f.magasin.clone()),
+        enfants: b0.enfants.clone(),
+        decision: b0.decision.clone(),
+        decision_retenue: b0.decision_retenue,
+        facturee: Some(Facturee {
+            unites: u_facture,
+            prix_achat: pa,
+            remise,
+            carton: carton(&regle),
+            presentoir: presentoir(&regle),
+            colisage,
+        }),
+    };
+    Some((reunie, ecart))
+}
+
+/// Réunit les lignes des BL et celles de leur facture : articles appariés par gencod, sinon
+/// référence, sinon désignation (normalisés) ; un article présent d'un seul côté est repris
+/// quand même, avec une alerte. L'ordre est celui des BL, puis les lignes de la facture seules.
+pub fn reunir(bls: &[PieceTrame], facture: &PieceTrame) -> Reunion {
+    let b: Vec<(usize, &LigneBl)> = bls
+        .iter()
+        .enumerate()
+        .flat_map(|(p, piece)| piece.lignes.iter().map(move |l| (p, l)))
+        .collect();
+    let f: Vec<&LigneBl> = facture.lignes.iter().collect();
+    let mut groupe: Vec<Vec<usize>> = vec![Vec::new(); f.len()];
+    let mut pris = vec![false; b.len()];
+    type Cle = fn(&LigneBl) -> Option<String>;
+    for cle in [cle_gencod, cle_ref, cle_designation] as [Cle; 3] {
+        let mut fs: Vec<(String, Vec<usize>)> = Vec::new();
+        for (i, l) in f.iter().enumerate() {
+            if let (true, Some(c)) = (groupe[i].is_empty(), cle(l)) {
+                match fs.iter_mut().find(|(k, _)| *k == c) {
+                    Some((_, v)) => v.push(i),
+                    None => fs.push((c, vec![i])),
+                }
+            }
+        }
+        for (c, liste) in fs {
+            let candidats: Vec<usize> = (0..b.len())
+                .filter(|j| !pris[*j] && cle(b[*j].1).as_ref() == Some(&c))
+                .collect();
+            if liste.len() == 1 {
+                let i = liste[0];
+                for j in candidats {
+                    if compatibles(f[i], b[j].1) {
+                        groupe[i].push(j);
+                        pris[j] = true;
+                    }
+                }
+            } else {
+                for (n, &j) in candidats.iter().enumerate() {
+                    let i = liste[n.min(liste.len() - 1)];
+                    if compatibles(f[i], b[j].1) {
+                        groupe[i].push(j);
+                        pris[j] = true;
+                    }
+                }
+            }
+        }
+    }
+    let mut f_de_b: HashMap<usize, usize> = HashMap::new();
+    for (i, g) in groupe.iter().enumerate() {
+        for &j in g {
+            f_de_b.insert(j, i);
+        }
+    }
+    let nb = if bls.len() > 1 { "des BL" } else { "du BL" };
+    let mut r = Reunion::default();
+    let mut f_repris = vec![false; f.len()];
+    let ajouter = |r: &mut Reunion, mut l: LigneBl, o: Origine, notes: Vec<String>| {
+        let idx = r.lignes.len();
+        l.rang = idx as i32;
+        r.lignes.push(l);
+        r.origines.push(o);
+        for n in notes {
+            r.notes.push((idx, n));
+        }
+    };
+    for (j, &(p, l)) in b.iter().enumerate() {
+        let origine = Origine {
+            bl: Some((p, l.rang)),
+            facture: None,
+        };
+        let Some(&i) = f_de_b.get(&j) else {
+            ajouter(
+                &mut r,
+                l.clone(),
+                origine,
+                vec!["absent de la facture".into()],
+            );
+            continue;
+        };
+        if groupe[i][0] != j {
+            continue;
+        }
+        f_repris[i] = true;
+        let lignes_bl: Vec<&LigneBl> = groupe[i].iter().map(|&k| b[k].1).collect();
+        let origine = Origine {
+            facture: Some(f[i].rang),
+            ..origine
+        };
+        match fusionner(f[i], &lignes_bl) {
+            Some((l, ecart)) => ajouter(&mut r, l, origine, ecart.into_iter().collect()),
+            None => ajouter(
+                &mut r,
+                l.clone(),
+                origine,
+                vec!["prix d'achat absent de la facture".into()],
+            ),
+        }
+    }
+    for (i, l) in f.iter().enumerate() {
+        if !f_repris[i] {
+            ajouter(
+                &mut r,
+                (*l).clone(),
+                Origine {
+                    bl: None,
+                    facture: Some(l.rang),
+                },
+                vec![format!("absent {nb}")],
+            );
+        }
+    }
+    r
+}
+
+/// Libellé d'une pièce dans une alerte : « BL 1136888 », « BL sans n° », « facture G048629 ».
+fn libelle_piece(numero: Option<&str>, facture: bool) -> String {
+    let n = numero.map(str::trim).filter(|n| !n.is_empty());
+    match (n, facture) {
+        (None, false) => "BL sans n°".to_string(),
+        (None, true) => "facture sans n°".to_string(),
+        (Some(n), false) if n.to_uppercase().starts_with("BL") => n.to_string(),
+        (Some(n), false) => format!("BL {n}"),
+        (Some(n), true) => format!("facture {n}"),
+    }
 }
 
 /// Trame des BL d'une même facture : un seul fichier, les lignes BL après BL. Les alertes d'une
@@ -677,48 +1016,95 @@ pub fn trame_commune(
     fournisseur: Option<&str>,
     colonnes: Colonnes,
 ) -> Export {
-    let mut origine = Vec::new();
-    let mut lignes = Vec::new();
+    let mut r = Reunion::default();
     for (p, piece) in pieces.iter().enumerate() {
         for l in &piece.lignes {
-            origine.push((p, l.rang));
-            lignes.push(LigneBl {
-                rang: lignes.len() as i32,
+            r.origines.push(Origine {
+                bl: Some((p, l.rang)),
+                facture: None,
+            });
+            r.lignes.push(LigneBl {
+                rang: r.lignes.len() as i32,
                 ..l.clone()
             });
         }
     }
-    let mut e = trame(&lignes, fournisseur, colonnes);
+    let ouverte = courant.map_or(Ouverte::Aucune, Ouverte::Bl);
+    exporter(r, pieces, None, ouverte, fournisseur, colonnes)
+}
+
+/// Trame réunissant les BL liés à une facture et cette facture (voir [`reunir`]) : gencod,
+/// colisage et désignation du BL ; quantité, prix d'achat, remise et éco-participation de la
+/// facture, avec ses règles carton / présentoir / colis. Que l'on parte d'un BL ou de la facture
+/// (`ouverte`), le fichier est le même ; les alertes de la pièce ouverte gardent leur rang.
+pub fn trame_reunie(
+    bls: &[PieceTrame],
+    facture: &PieceTrame,
+    ouverte: Ouverte,
+    fournisseur: Option<&str>,
+    colonnes: Colonnes,
+) -> Export {
+    exporter(
+        reunir(bls, facture),
+        bls,
+        Some(facture),
+        ouverte,
+        fournisseur,
+        colonnes,
+    )
+}
+
+fn exporter(
+    r: Reunion,
+    bls: &[PieceTrame],
+    facture: Option<&PieceTrame>,
+    ouverte: Ouverte,
+    fournisseur: Option<&str>,
+    colonnes: Colonnes,
+) -> Export {
+    let mut e = trame(&r.lignes, fournisseur, colonnes);
+    for (idx, message) in &r.notes {
+        alerte(&mut e.alertes, &r.lignes[*idx], message.clone());
+    }
     for a in &mut e.alertes {
-        let Some(&(p, rang)) = a.rang.and_then(|g| origine.get(g as usize)) else {
+        let Some(&o) = a.rang.and_then(|g| r.origines.get(g as usize)) else {
             continue;
         };
-        if Some(p) == courant {
-            a.rang = Some(rang);
-            continue;
+        // Rang dans la pièce ouverte, sinon pièce d'où vient la ligne.
+        let (rang, piece) = match ouverte {
+            Ouverte::Bl(c) if o.bl.is_some_and(|(p, _)| p == c) => (o.bl.map(|x| x.1), None),
+            Ouverte::Facture if o.facture.is_some() => (o.facture, None),
+            _ => match (o.bl, o.facture) {
+                (Some((p, rang)), _) => (
+                    Some(rang),
+                    Some(libelle_piece(bls[p].numero.as_deref(), false)),
+                ),
+                (None, Some(rang)) => (
+                    Some(rang),
+                    Some(libelle_piece(
+                        facture.and_then(|f| f.numero.as_deref()),
+                        true,
+                    )),
+                ),
+                (None, None) => (a.rang, None),
+            },
+        };
+        match piece {
+            None => a.rang = rang,
+            Some(piece) => {
+                let article = a
+                    .article
+                    .take()
+                    .map(|x| format!(" ({x})"))
+                    .unwrap_or_default();
+                a.message = format!(
+                    "{piece}, ligne {}{article} : {}",
+                    rang.unwrap_or_default() + 1,
+                    a.message
+                );
+                a.rang = None;
+            }
         }
-        let bl = pieces[p]
-            .numero
-            .as_deref()
-            .map(str::trim)
-            .filter(|n| !n.is_empty())
-            .map_or_else(
-                || "BL sans n°".to_string(),
-                |n| {
-                    if n.to_uppercase().starts_with("BL") {
-                        n.to_string()
-                    } else {
-                        format!("BL {n}")
-                    }
-                },
-            );
-        let article = a
-            .article
-            .take()
-            .map(|x| format!(" ({x})"))
-            .unwrap_or_default();
-        a.message = format!("{bl}, ligne {}{article} : {}", rang + 1, a.message);
-        a.rang = None;
     }
     e
 }
@@ -814,6 +1200,7 @@ pub async fn lignes(pool: &sqlx::PgPool, document_id: i64) -> sqlx::Result<Vec<L
                     .and_then(|v| serde_json::from_value(v).ok()),
             }),
             decision_retenue: false,
+            facturee: None,
         })
         .collect();
     reprendre_decisions(pool, document_id, &mut lignes).await?;
