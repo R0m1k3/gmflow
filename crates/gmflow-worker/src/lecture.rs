@@ -189,6 +189,21 @@ async fn enregistrer(pool: &PgPool, id: i64, mut lu: Lu) -> anyhow::Result<()> {
     {
         c.insert(extraction::LIGNES_TRONQUEES.into(), json!(true));
     }
+    // Lignes relues contre le texte imprimé (prix, éco, unités imprimées, articles gratuits,
+    // rangées d'information) : ce que le document imprime l'emporte sur ce que Claude a lu.
+    if lu.etat == "lu"
+        && lu.lignes_lues
+        && matches!(lu.type_doc.as_deref(), Some("facture" | "avoir" | "bl"))
+        && let Some(t) = lu.texte.as_deref()
+    {
+        let totaux = lect::verif_texte::Totaux {
+            ht: lu.ht,
+            remise_ht: lu.remise_ht,
+            remise_taux: lu.remise_taux,
+            annexes_ht: lu.annexes_ht,
+        };
+        lect::verif_texte::corriger(&mut lu.lignes, t, totaux);
+    }
     // Montants de ligne qui sont en fait le prix unitaire : recalculés sur le HT de la pièce.
     if lu.etat == "lu" && !lu.lignes_tronquees {
         extraction::recaler_montants_lignes(&mut lu.lignes, lu.ht, lu.remise_ht, lu.annexes_ht);
@@ -896,6 +911,179 @@ pub async fn effacer_lignes_sans_article(pool: &PgPool) -> anyhow::Result<usize>
         gmflow_core::rapprochement::recalculer(pool, *id).await?;
     }
     Ok(docs.len())
+}
+
+/// Ligne d'une pièce déjà lue, pour `corriger_lignes_selon_texte`.
+#[derive(sqlx::FromRow)]
+struct LigneStockee {
+    id: i64,
+    document_id: i64,
+    reference: Option<String>,
+    designation: Option<String>,
+    gencod: Option<String>,
+    unite: Option<String>,
+    quantite: Option<Decimal>,
+    prix_unitaire_ht: Option<Decimal>,
+    montant_ht: Option<Decimal>,
+    colis: Option<Decimal>,
+    remise_taux: Option<Decimal>,
+    deee_ht: Option<Decimal>,
+    ecomob_ht: Option<Decimal>,
+}
+
+#[derive(sqlx::FromRow)]
+struct PieceATexte {
+    id: i64,
+    texte: String,
+    montant_ht: Option<Decimal>,
+    remise_ht: Option<Decimal>,
+    remise_taux: Option<Decimal>,
+    annexes_ht: Option<Decimal>,
+}
+
+/// Pièces lues avant 0.24.1 dont des lignes contredisent le texte imprimé (`verif_texte`) : prix
+/// unitaire que ni le montant ni le texte ne confirment, éco-participation à 3 ou 4 décimales
+/// alors que l'éco unitaire est imprimée, poids lu alors que « N pelotes à P € » est imprimé,
+/// article gratuit sans quantité, rangée d'information sans valeur. Corrigées au démarrage du
+/// worker sans Claude, sur le texte gardé de la pièce ; seulement les pièces pas encore validées
+/// ni parties, jamais une ligne corrigée à la main. Chaque changement est noté dans la trace de
+/// la ligne et au journal (`rattrapage`) ; les pièces sont ensuite contrôlées et rapprochées de
+/// nouveau. Rend le nombre de pièces changées.
+pub async fn corriger_lignes_selon_texte(pool: &PgPool) -> anyhow::Result<usize> {
+    let docs: Vec<PieceATexte> = sqlx::query_as(
+        r#"select d.id, d.texte, d.montant_ht, d.remise_ht, d.remise_taux, d.annexes_ht
+           from document d
+           where d.etat = 'lu' and d.type in ('facture', 'avoir', 'bl') and d.texte is not null
+             and d.verifie_le is null
+             and coalesce(d.statut_depot, 'a_verifier') in ('a_verifier', 'pret', 'doublon')
+             and (d.montant_ht > 0 and (select sum(l.montant_ht) from ligne_document l
+                      where l.document_id = d.id) > d.montant_ht * 1.8 or exists (
+               select 1 from ligne_document l
+               where l.document_id = d.id and l.corrigee_le is null
+                 and (
+                   (l.quantite > 0 and l.prix_unitaire_ht > 0 and l.montant_ht > 0
+                    and abs(l.quantite * l.prix_unitaire_ht * (1 - coalesce(l.remise_taux, 0) / 100)
+                            - l.montant_ht) > greatest(0.02, l.montant_ht * 0.005)
+                    and abs(l.quantite * l.prix_unitaire_ht - l.montant_ht)
+                            > greatest(0.02, l.montant_ht * 0.005))
+                   or l.ecomob_ht * 100 <> trunc(l.ecomob_ht * 100)
+                   or l.deee_ht * 100 <> trunc(l.deee_ht * 100)
+                   or l.quantite <> trunc(l.quantite)
+                   or l.quantite = trunc(l.quantite) and l.unite is not null
+                   or (coalesce(l.quantite, 0) = 0 and coalesce(l.prix_unitaire_ht, 0) = 0
+                       and coalesce(l.montant_ht, 0) = 0 and coalesce(l.colis, 0) = 0
+                       and coalesce(btrim(l.gencod), '') = ''))))
+           order by d.id"#,
+    )
+    .fetch_all(pool)
+    .await?;
+    let mut changees: Vec<i64> = Vec::new();
+    let mut detail: Vec<serde_json::Value> = Vec::new();
+    for PieceATexte {
+        id: doc,
+        texte,
+        montant_ht: ht,
+        remise_ht,
+        remise_taux,
+        annexes_ht,
+    } in docs
+    {
+        let rows: Vec<LigneStockee> = sqlx::query_as(
+            r#"select id, document_id, reference, designation, gencod, unite, quantite,
+                      prix_unitaire_ht, montant_ht, colis, remise_taux, deee_ht, ecomob_ht
+               from ligne_document where document_id = $1 and corrigee_le is null
+               order by rang"#,
+        )
+        .bind(doc)
+        .fetch_all(pool)
+        .await?;
+        let mut lignes: Vec<extraction::Ligne> = rows
+            .iter()
+            .map(|r| extraction::Ligne {
+                reference: r.reference.clone(),
+                designation: r.designation.clone(),
+                gencod: r.gencod.clone(),
+                unite: r.unite.clone(),
+                quantite: r.quantite,
+                prix_unitaire_ht: r.prix_unitaire_ht,
+                montant_ht: r.montant_ht,
+                colis: r.colis,
+                remise_taux: r.remise_taux,
+                deee_ht: r.deee_ht,
+                ecomob_ht: r.ecomob_ht,
+                ..Default::default()
+            })
+            .collect();
+        let a_retirer = lect::verif_texte::corriger_sur_place(
+            &mut lignes,
+            &texte,
+            lect::verif_texte::Totaux {
+                ht,
+                remise_ht,
+                remise_taux,
+                annexes_ht,
+            },
+        );
+        let mut touchee = false;
+        let mut retirees: Vec<i64> = Vec::new();
+        for ((r, l), retirer) in rows.iter().zip(&lignes).zip(a_retirer) {
+            if retirer {
+                retirees.push(r.id);
+            } else if !l.ajustements.est_vide() {
+                sqlx::query(
+                    "update ligne_document set quantite = $2, prix_unitaire_ht = $3, unite = $4,
+                            deee_ht = $5, ecomob_ht = $6, montant_ht = $7,
+                            ajustements = ajustements || $8
+                     where id = $1",
+                )
+                .bind(r.id)
+                .bind(l.quantite)
+                .bind(l.prix_unitaire_ht)
+                .bind(&l.unite)
+                .bind(l.deee_ht)
+                .bind(l.ecomob_ht)
+                .bind(l.montant_ht)
+                .bind(serde_json::to_value(&l.ajustements)?)
+                .execute(pool)
+                .await?;
+                detail.push(json!({
+                    "document": r.document_id, "ligne": r.id,
+                    "regles": l.ajustements.0.iter().map(|a| a.regle.as_str()).collect::<Vec<_>>(),
+                }));
+                touchee = true;
+            }
+        }
+        if !retirees.is_empty() {
+            sqlx::query("delete from ligne_document where id = any($1)")
+                .bind(&retirees)
+                .execute(pool)
+                .await?;
+            detail.push(json!({ "document": doc, "lignes_retirees": retirees }));
+            touchee = true;
+        }
+        if touchee {
+            changees.push(doc);
+        }
+    }
+    if !changees.is_empty() {
+        journal::ecrire(
+            pool,
+            None,
+            "rattrapage",
+            "document",
+            None,
+            json!({ "regle": "lignes relues contre le texte imprimé", "documents": changees,
+                    "detail": detail.iter().take(200).collect::<Vec<_>>() }),
+        )
+        .await?;
+        for id in &changees {
+            if let Err(e) = gmflow_core::depot::evaluer(pool, *id).await {
+                tracing::warn!(document = id, erreur = ?e, "contrôles avant dépôt impossibles");
+            }
+            gmflow_core::rapprochement::recalculer(pool, *id).await?;
+        }
+    }
+    Ok(changees.len())
 }
 
 /// Lignes lues avant 0.13.2, rattrapées au démarrage (jamais une ligne corrigée à la main) :

@@ -438,6 +438,14 @@ pub async fn lancer(config: Config) -> anyhow::Result<()> {
         Ok(n) => tracing::info!(pieces = n, "quantités lues recalées sur montant ÷ prix"),
         Err(e) => tracing::warn!(erreur = %e, "recalage des quantités lues"),
     }
+    match lecture::corriger_lignes_selon_texte(&ctx.pool).await {
+        Ok(0) => {}
+        Ok(n) => tracing::info!(
+            pieces = n,
+            "lignes relues contre le texte imprimé : corrigées"
+        ),
+        Err(e) => tracing::warn!(erreur = %e, "correction des lignes d'après le texte"),
+    }
     match gmflow_core::rapprochement::relier_bl_cites(&ctx.pool).await {
         Ok(0) => {}
         Ok(n) => tracing::info!(

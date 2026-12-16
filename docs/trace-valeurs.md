@@ -21,6 +21,16 @@ La première entrée d'un champ donne ce que le document (ou Claude) disait.
 | `montant_calcule` | montant absent du document : quantité × prix unitaire |
 | `hors_limites` | valeur impossible pour sa colonne (un code lu à la place d'un montant) : oubliée |
 | `eco_par_ligne` | éco-participation du détail Excel donnée pour la ligne entière (somme des lignes + éco = HT) : ramenée à l'unité |
+| `prix_imprime` | prix unitaire lu qui ne donne pas le montant de la ligne (0,77 lu 0,0257) : montant ÷ quantité, quand les montants font le HT de la pièce ou que ce prix est imprimé (`lecture::verif_texte`) |
+| `eco_imprimee` | éco-participation unitaire lue à 3 ou 4 décimales (total ÷ quantité) alors que la pièce imprime l'éco unitaire (« ECO MAISON : 6 0.01 0.08 ») : l'éco imprimée |
+| `unites_imprimees` | quantité en kg alors que le texte imprime sous la ligne « 10 pelotes à 0,70 € » (N × prix = montant) : N, l'unité et son prix |
+| `quantite_imprimee` | article gratuit lu sans quantité alors que le texte imprime « 10,00 pc. 0,00 0,00 » : la quantité imprimée |
+
+Les quatre dernières règles lisent le texte gardé de la pièce (`lecture::verif_texte`, appelée à
+l'enregistrement de la lecture et, pour les pièces déjà lues, au démarrage du worker par
+`corriger_lignes_selon_texte`). Elle retire aussi les rangées d'information sans quantité, prix,
+montant ni gencod (« INFO CLIENT ») et, quand les lignes avec référence font déjà le HT, un
+récapitulatif imprimé avant le détail (GLAMA : lignes doublées).
 
 Notée à la lecture (`Ligne::normaliser`, `recaler_montants_lignes`, `completer_montants_*`) et par
 les rattrapages du démarrage du worker, qui ajoutent leurs entrées à la suite. Une relecture

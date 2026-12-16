@@ -60,3 +60,11 @@ C'est voulu : un changement de prompt se mesure avec le vrai Claude.
 - Tableurs : le code lit les lignes, Claude l'en-tête. Les 22 BL JJA de départ ont un en-tête
   recopié des cases de la feuille (`claude/defaut.json`), pas une vraie réponse de Claude : ils
   mesurent les lignes.
+
+## Survol hors ligne des trames
+
+`crates/gmflow-core/tests/survol.rs` (ignoré par défaut) calcule la trame de chaque pièce tirée de
+l'API de diagnostic (`pieces/ID`, un `ID.json` par pièce) avant et après les corrections d'après le
+texte (`lecture::verif_texte`) et compte les rangées dont Qté × PrixAchat ne donne pas le montant de
+leur ligne : `GMFLOW_SURVOL=<dossier> GMFLOW_SURVOL_SORTIE=<fichier.json> cargo test -p gmflow-core
+--all-features --test survol -- --ignored --nocapture`. Sans Claude, sans coût.

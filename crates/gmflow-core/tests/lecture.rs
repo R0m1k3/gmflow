@@ -522,6 +522,33 @@ fn xml_reference_designation_et_prix_de_base() {
 }
 
 #[test]
+fn xml_prix_de_base_contredit_par_le_total_de_la_ligne() {
+    // MAPADIS : prix 0,77 pour une base de 30 mais 30 livrés et 23,10 au total (= 30 × 0,77) ;
+    // le prix reste 0,77 (et non 0,0257). Un prix « pour 100 » que le total confirme est ramené.
+    let cii = r#"<?xml version="1.0" encoding="UTF-8"?>
+<rsm:CrossIndustryInvoice xmlns:rsm="urn:un:unece:uncefact:data:standard:CrossIndustryInvoice:100" xmlns:ram="urn:un:unece:uncefact:data:standard:ReusableAggregateBusinessInformationEntity:100">
+  <rsm:ExchangedDocument><ram:ID>F-1</ram:ID><ram:TypeCode>380</ram:TypeCode></rsm:ExchangedDocument>
+  <rsm:SupplyChainTradeTransaction>
+    <ram:IncludedSupplyChainTradeLineItem>
+      <ram:SpecifiedTradeProduct><ram:SellerAssignedID>73873</ram:SellerAssignedID><ram:Name>SERV POMME</ram:Name></ram:SpecifiedTradeProduct>
+      <ram:SpecifiedLineTradeAgreement><ram:NetPriceProductTradePrice><ram:ChargeAmount>0.7700</ram:ChargeAmount><ram:BasisQuantity unitCode="NMP">30.0000</ram:BasisQuantity></ram:NetPriceProductTradePrice></ram:SpecifiedLineTradeAgreement>
+      <ram:SpecifiedLineTradeDelivery><ram:BilledQuantity unitCode="NMP">30.0000</ram:BilledQuantity></ram:SpecifiedLineTradeDelivery>
+      <ram:SpecifiedLineTradeSettlement><ram:SpecifiedTradeSettlementLineMonetarySummation><ram:LineTotalAmount>23.10</ram:LineTotalAmount></ram:SpecifiedTradeSettlementLineMonetarySummation></ram:SpecifiedLineTradeSettlement>
+    </ram:IncludedSupplyChainTradeLineItem>
+    <ram:IncludedSupplyChainTradeLineItem>
+      <ram:SpecifiedTradeProduct><ram:SellerAssignedID>VIS</ram:SellerAssignedID><ram:Name>Vis</ram:Name></ram:SpecifiedTradeProduct>
+      <ram:SpecifiedLineTradeAgreement><ram:NetPriceProductTradePrice><ram:ChargeAmount>12.50</ram:ChargeAmount><ram:BasisQuantity unitCode="C62">100</ram:BasisQuantity></ram:NetPriceProductTradePrice></ram:SpecifiedLineTradeAgreement>
+      <ram:SpecifiedLineTradeDelivery><ram:BilledQuantity unitCode="C62">200</ram:BilledQuantity></ram:SpecifiedLineTradeDelivery>
+      <ram:SpecifiedLineTradeSettlement><ram:SpecifiedTradeSettlementLineMonetarySummation><ram:LineTotalAmount>25.00</ram:LineTotalAmount></ram:SpecifiedTradeSettlementLineMonetarySummation></ram:SpecifiedLineTradeSettlement>
+    </ram:IncludedSupplyChainTradeLineItem>
+  </rsm:SupplyChainTradeTransaction>
+</rsm:CrossIndustryInvoice>"#;
+    let d = xml::lire(cii.as_bytes()).unwrap();
+    assert_eq!(d.lignes[0].prix_unitaire_ht, Some(dec!(0.77)));
+    assert_eq!(d.lignes[1].prix_unitaire_ht, Some(dec!(0.125)));
+}
+
+#[test]
 fn cle_des_gencods() {
     assert!(xml::gencod_valide("3123450000011"));
     assert!(xml::gencod_valide("3 123450 000011"));
