@@ -44,4 +44,8 @@ export type LotPiece = {
    * Composants du lot au magasin, quand il existe.
    */
   composants_magasin: number;
+  /**
+   * La décision vient d'une pièce précédente du même fournisseur (ou d'avant une relecture).
+   */
+  retenue: boolean;
 };

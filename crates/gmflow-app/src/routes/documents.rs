@@ -77,6 +77,8 @@ pub struct LigneDocument {
     #[cfg_attr(feature = "ts", ts(type = "string | null"))]
     date_echeance: Option<time::Date>,
     #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+    montant_ht: Option<Decimal>,
+    #[cfg_attr(feature = "ts", ts(type = "number | null"))]
     montant_ttc: Option<Decimal>,
     #[cfg_attr(feature = "ts", ts(type = "number | null"))]
     remise_ht: Option<Decimal>,
@@ -196,7 +198,7 @@ pub async fn lister(
         r#"select d.id, d.mail_id, p.nom as nom_fichier, d.etat, d.voie, d.type,
                   s.raison_sociale as "societe?", d.fournisseur_nom, d.numero, d.date_document,
                   d.date_echeance,
-                  d.montant_ttc, d.remise_ht,
+                  d.montant_ht, d.montant_ttc, d.remise_ht,
                   (select count(*) from rapprochement r cross join jsonb_array_elements(r.ecarts) e
                    where not r.rejete and (r.facture_id = d.id or r.bl_id = d.id)) as "articles_ecart!",
                   (select count(*) from rapprochement r

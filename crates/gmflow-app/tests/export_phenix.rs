@@ -666,3 +666,116 @@ async fn recherche_d_avant_la_trame_complete_reprise() {
     // Une seule fois.
     assert_eq!(reprendre().await.unwrap(), 0);
 }
+
+/// Une décision sur un lot vaut pour l'article chez ce fournisseur : la pièce suivante ne la
+/// redemande pas (même référence, sans gencod sur la facture) ; revenir dessus l'efface partout.
+#[tokio::test]
+async fn decision_de_lot_retenue_pour_la_piece_suivante() {
+    let app = Appli::new().await;
+    let sa = app.societe("Frouard").await;
+    let ba = app.boite(sa, "Compta Frouard").await;
+    let f: i64 = sqlx::query_scalar(
+        "insert into fournisseur (nom, nom_normalise, statut, code_gestion)
+         values ('Amefa', 'amefa', 'valide', 'A0001') returning id",
+    )
+    .fetch_one(app.pool())
+    .await
+    .unwrap();
+    app.utilisateur("admin", MDP, "admin", None).await;
+    let admin = app.connecter("admin", MDP).await;
+    let mut pieces = Vec::new();
+    for (n, gencod) in [("BL/1", Some("3263851234565")), ("F/2", None)] {
+        let eml = gmflow_core::fixtures::eml(
+            &format!("{n}@test"),
+            n,
+            &[("p.pdf", "application/pdf", n.as_bytes())],
+            false,
+        );
+        let mail = app.mail_vu(&eml, &[ba]).await;
+        let piece = app.piece_de(mail).await;
+        let d: i64 = sqlx::query_scalar(
+            "insert into document (piece_jointe_id, mail_id, sha256, etat, voie, type, societe_id,
+                 fournisseur_id, numero, lignes_lues, lu_le)
+             select id, mail_id, sha256, 'lu', 'pdf_texte', $4, $2, $3, $5, true, now()
+             from piece_jointe where id = $1 returning id",
+        )
+        .bind(piece)
+        .bind(sa)
+        .bind(f)
+        .bind(if n.starts_with("BL") { "bl" } else { "facture" })
+        .bind(n)
+        .fetch_one(app.pool())
+        .await
+        .unwrap();
+        sqlx::query(
+            "insert into ligne_document (document_id, rang, reference, designation, quantite,
+                 prix_unitaire_ht, gencod)
+             values ($1, 0, 'tam-3', 'LOT 3 CTX TABLE TAM TAM', 6, 6.6, $2)",
+        )
+        .bind(d)
+        .bind(gencod)
+        .execute(app.pool())
+        .await
+        .unwrap();
+        pieces.push(d);
+    }
+    let etat = |d: i64| format!("/api/documents/{d}/export-phenix");
+    let r = app.requete("GET", &etat(pieces[1]), None, Some(&admin)).await;
+    assert_eq!(r.json["lots_a_decider"], 1, "{:?}", r.json);
+
+    // « Ne pas créer » sur le BL : la facture ne le redemande pas.
+    let r = app
+        .requete("GET", &format!("/api/documents/{}/lots", pieces[0]), None, Some(&admin))
+        .await;
+    let ligne = r.json[0]["ligne_id"].as_i64().unwrap();
+    let decision = format!("/api/documents/{}/lots/{ligne}", pieces[0]);
+    let r = app
+        .requete("PUT", &decision, Some(json!({ "creer": false })), Some(&admin))
+        .await;
+    assert_eq!(r.code, StatusCode::OK, "{:?}", r.json);
+    let r = app.requete("GET", &etat(pieces[1]), None, Some(&admin)).await;
+    assert_eq!(r.json["lots_a_decider"], 0, "{:?}", r.json);
+    assert_eq!(r.json["trame_prete"], true);
+    let r = app
+        .requete("GET", &format!("/api/documents/{}/lots", pieces[1]), None, Some(&admin))
+        .await;
+    assert_eq!(r.json[0]["creer"], false);
+    assert_eq!(r.json[0]["retenue"], true);
+
+    // Une relecture recrée les lignes : la décision reste.
+    sqlx::query("delete from ligne_document where document_id = $1")
+        .bind(pieces[0])
+        .execute(app.pool())
+        .await
+        .unwrap();
+    sqlx::query(
+        "insert into ligne_document (document_id, rang, reference, designation, quantite,
+             prix_unitaire_ht, gencod)
+         values ($1, 0, 'TAM-3', 'LOT 3 CTX TABLE TAM TAM', 6, 6.6, '3263851234565')",
+    )
+    .bind(pieces[0])
+    .execute(app.pool())
+    .await
+    .unwrap();
+    let r = app.requete("GET", &etat(pieces[0]), None, Some(&admin)).await;
+    assert_eq!(r.json["lots_a_decider"], 0, "{:?}", r.json);
+
+    // Revenir sur la décision (depuis la facture) : de nouveau à décider partout.
+    let r = app
+        .requete("GET", &format!("/api/documents/{}/lots", pieces[1]), None, Some(&admin))
+        .await;
+    let ligne = r.json[0]["ligne_id"].as_i64().unwrap();
+    let r = app
+        .requete(
+            "DELETE",
+            &format!("/api/documents/{}/lots/{ligne}", pieces[1]),
+            None,
+            Some(&admin),
+        )
+        .await;
+    assert_eq!(r.code, StatusCode::OK, "{:?}", r.json);
+    for d in &pieces {
+        let r = app.requete("GET", &etat(*d), None, Some(&admin)).await;
+        assert_eq!(r.json["lots_a_decider"], 1, "{:?}", r.json);
+    }
+}

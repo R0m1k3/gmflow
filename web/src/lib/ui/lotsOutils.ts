@@ -4,11 +4,16 @@ import type { EnfantLot, LotPiece } from "#lib/types.ts";
 /** « 13,84 » (comme `ecrireMontant` de DocOutils.ts, qui importe un composant Svelte). */
 const ecrireMontant = (v: number) => v.toFixed(2).replace(".", ",");
 
-/** Lot qui attend « Créer » ou « Ne pas créer » (comme `lots::Lot::a_decider` côté serveur). */
+/** Lot qui attend « Créer » ou « Ne pas créer » (comme `lots::Lot::a_decider` côté serveur) :
+ *  seul un lot inconnu du magasin ; connu sans composants, il reste un seul article sauf
+ *  « Déloter ». */
 export function aDecider(l: LotPiece): boolean {
-  return (
-    (l.etat === "nouveau" || l.etat === "sans_composants") && l.creer === null
-  );
+  return l.etat === "nouveau" && l.creer === null;
+}
+
+/** Article connu du magasin comme un seul article : rien à décider, « Déloter » possible. */
+export function connuSimple(l: LotPiece): boolean {
+  return l.etat === "sans_composants";
 }
 
 /** Lot sur lequel on peut décider (nouveau, ou connu du magasin sans composants). */
@@ -39,11 +44,20 @@ export function sousTexte(l: LotPiece, pieceId: number): string {
     );
     return m.join(" · ");
   }
+  if (l.etat === "sans_composants" && l.creer !== true) {
+    m.push("connu du magasin, vendu tel quel");
+    if (l.retenue && l.creer === false) m.push("décidé sur une pièce précédente");
+    return m.join(" · ");
+  }
   m.push(
-    l.etat === "sans_composants"
-      ? "connu du magasin, sans composants"
-      : "nouveau",
+    l.etat === "sans_composants" ? "connu du magasin, à déloter" : "nouveau",
   );
+  if (l.retenue && l.creer !== null)
+    m.push(
+      l.creer
+        ? "créé en lot sur une pièce précédente"
+        : "laissé en un article sur une pièce précédente",
+    );
   const n = l.enfants.length;
   if (n === 0) {
     m.push("composants à saisir");

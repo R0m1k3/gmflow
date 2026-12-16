@@ -499,23 +499,26 @@ fn lot_identique_et_assortiment() {
     assert!(e.alertes.is_empty(), "{:?}", e.alertes);
 }
 
-/// Lot connu du magasin mais sans composants : sa création est proposée ; créé, la mère garde
-/// son code article.
+/// Lot connu du magasin mais sans composants : le magasin le vend comme un seul article, rien
+/// n'est demandé (décision de Michael, 16 décembre 2026) ; délotage possible, la mère garde
+/// alors son code article.
 #[test]
 fn lot_connu_sans_composants() {
     let mut l = malle(None);
     l.magasin = Some(article("504686"));
     let p = lots::analyser(std::slice::from_ref(&l));
     assert_eq!(p[0].etat, EtatLot::SansComposants);
-    assert!(p[0].a_decider());
-    // Pas encore décidé : la ligne est dans la trame, avec l'alerte qui bloque.
+    assert!(!p[0].a_decider());
+    // Rien décidé : une seule rangée, sans alerte de lot.
     let e = export_phenix::trame(std::slice::from_ref(&l), Some("J009"), Colonnes::LesDeux);
     assert_eq!(e.rangees.len(), 1);
     assert_eq!(txt(&e.rangees[0], "Codein"), None);
     assert!(
-        e.alertes
+        !e.alertes
             .iter()
-            .any(|a| a.message.contains("lot à décider"))
+            .any(|a| a.message.contains("lot à décider")),
+        "{:?}",
+        e.alertes
     );
     l.decision = Some(DecisionLot {
         creer: true,
@@ -959,9 +962,8 @@ fn lots_presumes_selon_la_designation() {
     assert!(!articles_magasin::semble_lot(None));
 }
 
-/// Une ligne « SET … » trouvée au magasin sans composants : sa création en lot est proposée
-/// (nombre de composants à indiquer) ; « ne pas créer » : une seule rangée dans la trame, sans
-/// composants.
+/// Une ligne « SET … » trouvée au magasin sans composants : rien à décider ; « ne pas créer »
+/// (décision d'avant) : une seule rangée dans la trame, sans composants.
 #[test]
 fn set_connu_sans_composants_a_decider() {
     let mut l = LigneBl {
@@ -985,7 +987,7 @@ fn set_connu_sans_composants_a_decider() {
     let p = lots::analyser(std::slice::from_ref(&l));
     assert_eq!(p[0].etat, EtatLot::SansComposants);
     assert!(p[0].enfants.is_empty());
-    assert!(p[0].a_decider());
+    assert!(!p[0].a_decider());
     l.decision = Some(DecisionLot {
         creer: false,
         enfants: None,
@@ -1425,4 +1427,63 @@ async fn vrai_serveur_lot_bonie() {
     .expect("trouvé");
     println!("{} {:?} {} composants", a.par, a.codein, a.composants.len());
     assert_eq!(a.composants.len(), 4);
+}
+
+/// Décision prise sur une pièce précédente (`article_memoire`) : le lot n'est plus à décider, et
+/// les composants saisis alors sont recalés sur le prix du lot de cette pièce.
+#[test]
+fn decision_retenue_recalee_sur_le_prix_du_lot() {
+    let l = LigneBl {
+        id: 8,
+        rang: 0,
+        reference: Some("TAM-3".into()),
+        designation: Some("LOT 3 CTX TABLE TAM TAM".into()),
+        quantite: Some(dec!(6)),
+        prix_unitaire_ht: Some(dec!(6.60)),
+        decision: Some(DecisionLot {
+            creer: true,
+            enfants: Some(vec![
+                EnfantLot {
+                    prix_achat_ht: Some(dec!(1.00)),
+                    ..Default::default()
+                },
+                EnfantLot {
+                    prix_achat_ht: Some(dec!(2.00)),
+                    ..Default::default()
+                },
+                EnfantLot {
+                    prix_achat_ht: Some(dec!(3.00)),
+                    ..Default::default()
+                },
+            ]),
+        }),
+        decision_retenue: true,
+        ..Default::default()
+    };
+    let p = lots::analyser(std::slice::from_ref(&l));
+    assert_eq!(p[0].etat, EtatLot::Nouveau);
+    assert!(!p[0].a_decider());
+    assert!(p[0].retenue);
+    let pa: Vec<_> = p[0].enfants.iter().map(|e| e.prix_achat_ht).collect();
+    assert_eq!(pa, vec![Some(dec!(1.10)), Some(dec!(2.20)), Some(dec!(3.30))]);
+    // Saisie sur cette pièce même : gardée telle quelle.
+    let mut m = l.clone();
+    m.decision_retenue = false;
+    let pa: Vec<_> = lots::analyser(&[m])[0]
+        .enfants
+        .iter()
+        .map(|e| e.prix_achat_ht)
+        .collect();
+    assert_eq!(pa, vec![Some(dec!(1.00)), Some(dec!(2.00)), Some(dec!(3.00))]);
+}
+
+/// Clés d'un article : gencod (sans espaces) puis référence (majuscules).
+#[test]
+fn cles_d_un_article() {
+    assert_eq!(
+        lots::cles(Some(" 5056 784917015 "), Some(" rt-boi667 ")),
+        vec!["g:5056784917015".to_string(), "r:RT-BOI667".to_string()]
+    );
+    assert_eq!(lots::cles(None, Some("RT-BOI667")), vec!["r:RT-BOI667"]);
+    assert!(lots::cles(Some(" "), None).is_empty());
 }

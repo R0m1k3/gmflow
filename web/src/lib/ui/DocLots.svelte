@@ -7,7 +7,7 @@
   import { ecrireMontant, lireMontant } from './DocOutils.ts';
   import Etiquette from './Etiquette.svelte';
   import Icone from './Icone.svelte';
-  import { aDecider, codesLus, decidable, enfantVide, phraseTotal, sousTexte } from './lotsOutils.ts';
+  import { aDecider, codesLus, connuSimple, decidable, enfantVide, phraseTotal, sousTexte } from './lotsOutils.ts';
 
   let {
     id,
@@ -117,6 +117,10 @@
   /** Lots à décider dont les composants sont connus : « Tout créer » les crée d'un clic. */
   let creables = $derived(lots.filter((l) => aDecider(l) && saisies(l).length >= 2));
   let nbADecider = $derived(lots.filter(aDecider).length);
+  /** Connus du magasin comme un seul article et pas délotés : repliés en fin de bloc. */
+  let connus = $derived(lots.filter((l) => connuSimple(l) && l.creer !== true));
+  let autres = $derived(lots.filter((l) => !(connuSimple(l) && l.creer !== true)));
+  let voirConnus = $state(false);
 
   async function toutCreer() {
     occupe = 'tout';
@@ -144,7 +148,20 @@
       {/if}
     </div>
 
-    {#each lots as l (l.ligne_id)}
+    {#each autres as l (l.ligne_id)}{@render ligneLot(l)}{/each}
+    {#if connus.length}
+      <div class="lot connus">
+        <button type="button" class="tete" aria-expanded={voirConnus} onclick={() => (voirConnus = !voirConnus)}>
+          <Icone nom={voirConnus ? 'bas' : 'droite'} class="chevron" />
+          <span class="txt"><b>{connus.length} article{connus.length > 1 ? 's' : ''} connu{connus.length > 1 ? 's' : ''} du magasin</b><span class="sous">vendu{connus.length > 1 ? 's' : ''} tel{connus.length > 1 ? 's' : ''} quel{connus.length > 1 ? 's' : ''}, rien à décider ; « Déloter » pour en créer les composants</span></span>
+        </button>
+      </div>
+      {#if voirConnus}{#each connus as l (l.ligne_id)}{@render ligneLot(l)}{/each}{/if}
+    {/if}
+  </div>
+{/if}
+
+{#snippet ligneLot(l: LotPiece)}
       {@const ouvert = decidable(l) && !!ouverts[l.ligne_id]}
       {@const s = saisies(l)}
       <div class="lot">
@@ -153,10 +170,16 @@
             <Icone nom={ouvert ? 'bas' : 'droite'} class="chevron" />
             <span class="txt"><b>{l.designation ?? l.reference ?? `Ligne ${l.rang + 1}`}</b>{#if codesLus(l)}<span class="sous codes num">{codesLus(l)}</span>{/if}<span class="sous">{sousTexte(l, id)}</span></span>
           </button>
-          <span class="choix" role="group" aria-label="Décision pour ce lot">
-            <button type="button" aria-pressed={l.creer === true} disabled={occupe !== null} onclick={() => decider(l, true)}>Créer</button>
-            <button type="button" aria-pressed={l.creer === false} disabled={occupe !== null} onclick={() => decider(l, false)}>Ne pas créer</button>
-          </span>
+          {#if connuSimple(l)}
+            <span class="choix" role="group" aria-label="Délotage de cet article">
+              <button type="button" aria-pressed={l.creer === true} disabled={occupe !== null} onclick={() => decider(l, true)}>Déloter</button>
+            </span>
+          {:else}
+            <span class="choix" role="group" aria-label="Décision pour ce lot">
+              <button type="button" aria-pressed={l.creer === true} disabled={occupe !== null} onclick={() => decider(l, true)}>Créer</button>
+              <button type="button" aria-pressed={l.creer === false} disabled={occupe !== null} onclick={() => decider(l, false)}>Ne pas créer</button>
+            </span>
+          {/if}
         {:else}
           <span class="tete fixe">
             <span class="txt"><b>{l.designation ?? l.reference ?? `Ligne ${l.rang + 1}`}</b>{#if codesLus(l)}<span class="sous codes num">{codesLus(l)}</span>{/if}<span class="sous">{sousTexte(l, id)}</span></span>
@@ -209,9 +232,7 @@
           </div>
         {/if}
       </div>
-    {/each}
-  </div>
-{/if}
+{/snippet}
 
 <style>
   .tete-carte {

@@ -226,6 +226,8 @@
   let avecEcheance = $derived(colonnesTri.some((c) => c.cle === 'echeance'));
   /** Factures, Logiflow réglé : BL liés reconnus dans Logiflow (« 1/2 »). */
   let avecLogiflow = $derived(section === 'Facture' && (lst.elements ?? []).some((d) => d.logiflow_trouves !== null));
+  /** Factures d'achat : le montant HT (le CA d'achat) à côté du TTC. */
+  let avecHt = $derived(section === 'Facture');
   let colonnes = $derived<ColonneTableau[]>([
     { libelle: 'Fournisseur', tri: 'fournisseur' },
     { libelle: 'N°', tri: 'numero' },
@@ -235,6 +237,7 @@
     ...(avecEcheance ? [{ libelle: 'Échéance', tri: 'echeance' }] : []),
     ...(avecLogiflow ? [{ libelle: 'Logiflow' }] : []),
     { libelle: 'État' },
+    ...(avecHt ? [{ libelle: 'Montant HT', droite: true }] : []),
     { libelle: 'Montant TTC', tri: 'montant', droite: true }
   ]);
   let gabarit = $derived(
@@ -243,7 +246,9 @@
       'minmax(170px, 2fr) minmax(110px, 1.3fr) minmax(80px, 0.8fr) 104px 96px',
       avecEcheance ? '96px' : '',
       avecLogiflow ? '84px' : '',
-      'minmax(150px, 1.6fr) minmax(120px, 0.9fr)'
+      'minmax(150px, 1.6fr)',
+      avecHt ? 'minmax(110px, 0.8fr)' : '',
+      'minmax(120px, 0.9fr)'
     ]
       .filter(Boolean)
       .join(' ')
@@ -393,6 +398,7 @@
                     {/if}
                     {#if d.notes}<span class="pastille-note" title={bulleNotes(d.notes, d.derniere_note)}><Icone nom="crayon" />{d.notes > 1 ? `${d.notes} notes` : 'Note'}</span>{/if}
                   </span>
+                  {#if avecHt}<span class="t-m">{#if d.montant_ht !== null}<Montant valeur={d.montant_ht} avoir={d.type === 'avoir'} />{:else}—{/if}</span>{/if}
                   <span class="t-m">{#if d.montant_ttc !== null}<Montant valeur={d.montant_ttc} avoir={d.type === 'avoir'} />{:else}—{/if}</span>
                 </a>
                 {#if raison}<div class="raison-lot t-raison" id="lot-r-{d.id}">{raison}</div>{/if}

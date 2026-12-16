@@ -2,6 +2,21 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.22.0 — 16 décembre 2026
+
+- **Lots : une décision vaut pour l'article**. « Créer » ou « Ne pas créer » sur un lot est retenu
+  pour cet article chez ce fournisseur (par gencod et par référence) : la pièce suivante, BL ou
+  facture, ne le redemande pas, et une relecture ne l'efface plus. Les composants saisis sont repris,
+  leurs prix recalés sur le prix du lot de la nouvelle pièce. La ligne dit « décidé sur une pièce
+  précédente » ; revenir sur la décision l'efface pour toutes les pièces. Les décisions déjà prises
+  sont reprises à la mise à jour.
+- **Articles connus du magasin : plus de question**. Un article que le magasin vend déjà comme un
+  seul article (« Monster 500 ml x 12 », « LOT DE 3 … » sans composants dans Phénix) n'est plus « à
+  décider » et ne bloque plus la trame. Ces articles sont repliés en bas du bloc Lots (« N articles
+  connus du magasin ») ; « Déloter » en crée les composants si besoin. Sur les 158 pièces lues, cela
+  retire environ 1 090 des 1 190 questions.
+- **Factures : colonne Montant HT** dans la liste des factures d'achat, à côté du TTC.
+
 ## 0.21.0 — 14 décembre 2026
 
 - **Facturation plus courte** : un seul bouton enchaîne ce qui demandait deux pages et sept clics.

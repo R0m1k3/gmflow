@@ -188,8 +188,11 @@ pub struct LigneBl {
     pub magasin: Option<ArticleMagasin>,
     /// Filles données par le fournisseur (composants d'un lot, assortiment).
     pub enfants: Vec<Enfant>,
-    /// Décision de l'utilisateur sur le lot de cette ligne.
+    /// Décision de l'utilisateur sur le lot de cette ligne, ou sur le même article d'une autre
+    /// pièce du fournisseur (`article_memoire`).
     pub decision: Option<DecisionLot>,
+    /// `decision` vient de `article_memoire`, pas de cette ligne.
+    pub decision_retenue: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -784,7 +787,8 @@ pub async fn lignes(pool: &sqlx::PgPool, document_id: i64) -> sqlx::Result<Vec<L
     )
     .fetch_all(pool)
     .await?;
-    Ok(r.into_iter()
+    let mut lignes: Vec<LigneBl> = r
+        .into_iter()
         .map(|l| LigneBl {
             id: l.id,
             rang: l.rang,
@@ -809,6 +813,62 @@ pub async fn lignes(pool: &sqlx::PgPool, document_id: i64) -> sqlx::Result<Vec<L
                     .decision_enfants
                     .and_then(|v| serde_json::from_value(v).ok()),
             }),
+            decision_retenue: false,
         })
-        .collect())
+        .collect();
+    reprendre_decisions(pool, document_id, &mut lignes).await?;
+    Ok(lignes)
+}
+
+/// Lignes sans décision sur leur lot : celle prise sur le même article dans une autre pièce du
+/// fournisseur (`article_memoire`, par gencod ou par référence ; la plus récente si les deux
+/// clés n'ont pas la même).
+async fn reprendre_decisions(
+    pool: &sqlx::PgPool,
+    document_id: i64,
+    lignes: &mut [LigneBl],
+) -> sqlx::Result<()> {
+    let cles: Vec<String> = lignes
+        .iter()
+        .filter(|l| l.decision.is_none())
+        .flat_map(lots::cles_article)
+        .collect();
+    if cles.is_empty() {
+        return Ok(());
+    }
+    let r = sqlx::query!(
+        r#"select m.cle, m.lot_creer, m.lot_enfants, m.decide_le
+           from document d join article_memoire m on m.fournisseur_id = d.fournisseur_id
+           where d.id = $1 and m.cle = any($2)"#,
+        document_id,
+        &cles
+    )
+    .fetch_all(pool)
+    .await?;
+    let memoire: HashMap<String, (time::OffsetDateTime, DecisionLot)> = r
+        .into_iter()
+        .map(|m| {
+            (
+                m.cle,
+                (
+                    m.decide_le,
+                    DecisionLot {
+                        creer: m.lot_creer,
+                        enfants: m.lot_enfants.and_then(|v| serde_json::from_value(v).ok()),
+                    },
+                ),
+            )
+        })
+        .collect();
+    for l in lignes.iter_mut().filter(|l| l.decision.is_none()) {
+        if let Some((_, d)) = lots::cles_article(l)
+            .iter()
+            .filter_map(|k| memoire.get(k))
+            .max_by_key(|(le, _)| *le)
+        {
+            l.decision = Some(d.clone());
+            l.decision_retenue = true;
+        }
+    }
+    Ok(())
 }

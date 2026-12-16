@@ -17,6 +17,7 @@ export type LigneDocument = {
   numero: string | null;
   date_document: string | null;
   date_echeance: string | null;
+  montant_ht: number | null;
   montant_ttc: number | null;
   remise_ht: number | null;
   /**

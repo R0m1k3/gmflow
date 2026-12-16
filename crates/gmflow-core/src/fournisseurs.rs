@@ -571,6 +571,22 @@ pub async fn fusionner(tx: &mut PgConnection, source: i64, cible: i64) -> sqlx::
     )
     .execute(&mut *tx)
     .await?;
+    // Décisions sur les articles (lots) : celles de la cible l'emportent.
+    sqlx::query!(
+        "update article_memoire s set fournisseur_id = $2
+         where s.fournisseur_id = $1
+           and not exists (select 1 from article_memoire c where c.fournisseur_id = $2 and c.cle = s.cle)",
+        source,
+        cible
+    )
+    .execute(&mut *tx)
+    .await?;
+    sqlx::query!(
+        "delete from article_memoire where fournisseur_id = $1",
+        source
+    )
+    .execute(&mut *tx)
+    .await?;
     sqlx::query!(
         "update fournisseur set fusionne_dans = $2 where id = $1 or fusionne_dans = $1",
         source,
