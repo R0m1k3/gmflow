@@ -25,8 +25,12 @@ pub const DECOUPAGE_PDF: &str = "decoupage_pdf";
 /// Lignes d'une tranche de pages d'un très gros PDF (`lecture::tranches`) : réglage de
 /// `extraction_texte` (PDF texte) ou de `ocr_scan` (scan lu par l'OCR), le moins cher.
 pub const LIGNES_TRANCHE: &str = "lignes_tranche";
+/// Relecture de la trame BO Phénix par Claude (`controle_trame`), comptée dans le quota de
+/// lecture du jour.
+pub const CONTROLE_TRAME: &str = "controle_trame";
 pub const TACHES_LECTURE: &[&str] = &[
     EXTRACTION_TEXTE,
+    CONTROLE_TRAME,
     OCR_SCAN,
     NOUVEL_ESSAI,
     IDENTIFICATION_FOURNISSEUR,
@@ -63,6 +67,8 @@ pub struct Reglages {
     pub nouvel_essai: Reglage,
     #[serde(default = "defaut_identification")]
     pub identification_fournisseur: Reglage,
+    #[serde(default = "defaut_controle_trame")]
+    pub controle_trame: Reglage,
     #[serde(default = "defaut_tri")]
     pub tri_mail: Reglage,
     #[serde(default = "defaut_brouillon")]
@@ -84,6 +90,10 @@ pub struct Reglages {
 
 fn defaut_identification() -> Reglage {
     r("haiku", "low")
+}
+
+fn defaut_controle_trame() -> Reglage {
+    r("sonnet", "low")
 }
 
 fn defaut_tri() -> Reglage {
@@ -120,6 +130,7 @@ impl Default for Reglages {
             ocr_scan: r("haiku", "medium"),
             nouvel_essai: r("sonnet", "medium"),
             identification_fournisseur: defaut_identification(),
+            controle_trame: defaut_controle_trame(),
             tri_mail: defaut_tri(),
             brouillon_reponse: defaut_brouillon(),
             lecture_auto: true,
@@ -137,6 +148,7 @@ impl Reglages {
             OCR_SCAN => &self.ocr_scan,
             NOUVEL_ESSAI => &self.nouvel_essai,
             IDENTIFICATION_FOURNISSEUR => &self.identification_fournisseur,
+            CONTROLE_TRAME => &self.controle_trame,
             TRI_MAIL => &self.tri_mail,
             BROUILLON_REPONSE => &self.brouillon_reponse,
             _ => &self.extraction_texte,
@@ -150,6 +162,7 @@ impl Reglages {
             (OCR_SCAN, &self.ocr_scan),
             (NOUVEL_ESSAI, &self.nouvel_essai),
             (IDENTIFICATION_FOURNISSEUR, &self.identification_fournisseur),
+            (CONTROLE_TRAME, &self.controle_trame),
             (TRI_MAIL, &self.tri_mail),
             (BROUILLON_REPONSE, &self.brouillon_reponse),
         ] {

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select d.type, d.numero, coalesce(f.nom, d.fournisseur_nom) as fournisseur,\n                  d.magasin_demande_le, d.magasin_verifie_le, d.magasin_erreur,\n                  coalesce(f.colonnes_export, g.colonnes_export) as colonnes,\n                  coalesce((d.confiance->>'lignes_tronquees')::boolean, false) as \"tronque!\"\n           from document d left join fournisseur f on f.id = d.fournisseur_id\n           left join fournisseur g on g.id = f.groupe_id\n           where d.id = $1",
+  "query": "select d.type, d.numero, coalesce(f.nom, d.fournisseur_nom) as fournisseur,\n                  d.magasin_demande_le, d.magasin_verifie_le, d.magasin_erreur,\n                  coalesce(f.colonnes_export, g.colonnes_export) as colonnes,\n                  d.montant_ht, d.remise_ht, d.remise_taux, d.annexes_ht,\n                  coalesce((d.confiance->>'lignes_tronquees')::boolean, false) as \"tronque!\"\n           from document d left join fournisseur f on f.id = d.fournisseur_id\n           left join fournisseur g on g.id = f.groupe_id\n           where d.id = $1",
   "describe": {
     "columns": [
       {
@@ -72,6 +72,50 @@
       },
       {
         "ordinal": 7,
+        "name": "montant_ht",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "document",
+            "name": "montant_ht"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "remise_ht",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "document",
+            "name": "remise_ht"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "remise_taux",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "document",
+            "name": "remise_taux"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "annexes_ht",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "document",
+            "name": "annexes_ht"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
         "name": "tronque!",
         "type_info": "Bool",
         "origin": "Expression"
@@ -90,8 +134,12 @@
       true,
       true,
       null,
+      true,
+      true,
+      true,
+      true,
       null
     ]
   },
-  "hash": "3dd3e7b36f16610b16ce7f36a7e23bf551d704b316bac9209493021029630c4a"
+  "hash": "732fb2e69a5fae8f7e5e08888ec7528172851c5cf17139b0a9bbc8a71a3576b0"
 }

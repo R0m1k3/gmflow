@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update controle_trame set commence_le = now(), tentatives = tentatives + 1\n         where document_id = $1\n           and (commence_le is null or commence_le < now() - interval '10 minutes')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "77f3cbcc0c7aaa7109e55638e2713a402b263f8090d3a3fb666099507794bab3"
+}

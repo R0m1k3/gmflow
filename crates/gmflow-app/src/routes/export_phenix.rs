@@ -2,13 +2,15 @@
 //! et les deux fichiers (matrice d'intégration de la commande, trame des fiches produits).
 
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use gmflow_core::export_phenix::{self, Alerte, Colonnes, Export, LigneBl, PieceTrame};
+use gmflow_core::controle_trame::{self, Arithmetique, Ecart, Gravite, ResultatClaude};
+use gmflow_core::export_phenix::{self, Alerte, Colonnes, Export, LigneBl};
 use gmflow_core::journal;
-use gmflow_core::lots::{self, DecisionLot, Lot};
-use gmflow_core::{articles_magasin, montant, serveur_api};
+use gmflow_core::lots::{self, DecisionLot};
+use gmflow_core::trame_piece::{self, LotPiece, TrameCommune};
+use gmflow_core::{articles_magasin, file, montant, serveur_api};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use time::OffsetDateTime;
@@ -60,34 +62,50 @@ pub struct EtatExportPhenix {
     /// La trame peut être téléchargée (tous les BL de la trame commune lus et cherchés, chaque
     /// lot décidé).
     pub trame_prete: bool,
+    /// Contrôle de la trame : arithmétique et relecture par Claude.
+    pub controle: ControleTrame,
 }
 
-/// Un lot de la trame, avec la pièce d'où vient sa ligne.
+/// Contrôle de la trame avant son téléchargement (`gmflow_core::controle_trame`).
 #[derive(Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
-pub struct LotPiece {
-    #[serde(flatten)]
-    pub lot: Lot,
-    pub document_id: i64,
-    /// N° du BL, pour une trame commune à plusieurs BL.
-    pub numero: Option<String>,
+pub struct ControleTrame {
+    pub arithmetique: Arithmetique,
+    pub claude: ControleClaude,
+    /// Un écart grave (total, quantité, prix, article manquant) : le téléchargement de la trame
+    /// demande une confirmation.
+    pub grave: bool,
+}
+
+#[derive(Serialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub enum EtatControleClaude {
+    /// Trame pas prête (lot à décider, recherche au magasin…) ou vide : rien à relire.
+    NonApplicable,
+    /// Relecture demandée, pas encore commencée.
+    EnAttente,
+    EnCours,
+    Fait,
+    /// La relecture n'a pas pu se faire (Claude indisponible…) ; reprise automatique.
+    Echec,
 }
 
 #[derive(Serialize)]
 #[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
-pub struct TrameCommune {
-    pub facture_id: i64,
-    pub facture_numero: Option<String>,
-    pub bl: Vec<BlTrame>,
-}
-
-#[derive(Serialize)]
-#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
-pub struct BlTrame {
-    pub id: i64,
-    pub numero: Option<String>,
-    /// Lu, et recherche au magasin faite sans erreur (ou pas de serveur).
-    pub pret: bool,
+pub struct ControleClaude {
+    pub etat: EtatControleClaude,
+    /// La trame a changé depuis la dernière relecture : refaite automatiquement.
+    pub a_refaire: bool,
+    pub resultat: Option<ResultatClaude>,
+    /// Écarts de la relecture (écarts, articles manquants, rangées en trop, total), graves d'abord.
+    pub ecarts: Vec<Ecart>,
+    pub modele: Option<String>,
+    pub cout_usd: Option<f64>,
+    #[serde(with = "time::serde::rfc3339::option")]
+    #[cfg_attr(feature = "ts", ts(type = "string | null"))]
+    pub verifie_le: Option<OffsetDateTime>,
+    pub message: Option<String>,
 }
 
 struct Donnees {
@@ -102,82 +120,10 @@ struct Donnees {
     /// Lots de la trame.
     lots: Vec<LotPiece>,
     etat: EtatExportPhenix,
-}
-
-/// Recherche au magasin faite sans erreur (ou pas de serveur du magasin).
-fn recherche_faite(
-    serveur: bool,
-    demande: Option<OffsetDateTime>,
-    verifie: Option<OffsetDateTime>,
-    erreur: Option<&str>,
-) -> bool {
-    let en_cours = demande.is_some_and(|dem| verifie.is_none_or(|v| v < dem));
-    !serveur || (!en_cours && verifie.is_some() && erreur.is_none())
-}
-
-/// BL de la trame commune : ceux de la facture (la pièce elle-même, ou celle du BL), s'il y en a
-/// au moins deux. Un BL lié à plusieurs factures suit celle qui a le plus de BL.
-async fn trame_commune(
-    etat: &Etat,
-    id: i64,
-    facture: bool,
-    serveur: bool,
-) -> Resultat<Option<(TrameCommune, Vec<PieceTrame>, Vec<bool>)>> {
-    let bl = sqlx::query!(
-        r#"with f as (
-               select $1::bigint as id where $2
-               union all
-               (select r.facture_id from rapprochement r
-                join document fd on fd.id = r.facture_id
-                where not $2 and r.bl_id = $1 and not r.rejete and fd.etat <> 'ignore'
-                order by (select count(*) from rapprochement x
-                          where x.facture_id = r.facture_id and not x.rejete) desc,
-                         r.facture_id
-                limit 1)
-           )
-           select f.id as "facture_id!", fd.numero as facture_numero, b.id, b.numero, b.etat,
-                  b.magasin_demande_le, b.magasin_verifie_le, b.magasin_erreur,
-                  coalesce((b.confiance->>'lignes_tronquees')::boolean, false) as "tronque!"
-           from f join document fd on fd.id = f.id
-           join rapprochement r on r.facture_id = f.id and not r.rejete
-           join document b on b.id = r.bl_id
-           where b.type = 'bl' and b.etat <> 'ignore'
-           order by b.date_document nulls last, b.numero, b.id"#,
-        id,
-        facture
-    )
-    .fetch_all(&etat.pool)
-    .await?;
-    if bl.len() < 2 {
-        return Ok(None);
-    }
-    let mut pieces = Vec::new();
-    let mut tronques = Vec::new();
-    let mut liste = Vec::new();
-    for b in &bl {
-        pieces.push(PieceTrame {
-            numero: b.numero.clone(),
-            lignes: export_phenix::lignes(&etat.pool, b.id).await?,
-        });
-        tronques.push(b.tronque);
-        liste.push(BlTrame {
-            id: b.id,
-            numero: b.numero.clone(),
-            pret: b.etat == "lu"
-                && recherche_faite(
-                    serveur,
-                    b.magasin_demande_le,
-                    b.magasin_verifie_le,
-                    b.magasin_erreur.as_deref(),
-                ),
-        });
-    }
-    let commune = TrameCommune {
-        facture_id: bl[0].facture_id,
-        facture_numero: bl[0].facture_numero.clone(),
-        bl: liste,
-    };
-    Ok(Some((commune, pieces, tronques)))
+    /// Contrôle de la trame par Claude à demander (pièce porteuse, empreinte de la trame).
+    controle_a_demander: Option<(i64, String)>,
+    /// Pièce qui porte le contrôle, quand la trame est prête à être contrôlée.
+    controle_cle: Option<i64>,
 }
 
 fn fichier(e: &Export) -> FichierExport {
@@ -189,115 +135,20 @@ fn fichier(e: &Export) -> FichierExport {
 
 async fn charger(etat: &Etat, acces: &Acces, id: i64) -> Resultat<Donnees> {
     controler_visible(etat, acces, id).await?;
-    let d = sqlx::query!(
-        r#"select d.type, d.numero, coalesce(f.nom, d.fournisseur_nom) as fournisseur,
-                  d.magasin_demande_le, d.magasin_verifie_le, d.magasin_erreur,
-                  coalesce(f.colonnes_export, g.colonnes_export) as colonnes,
-                  coalesce((d.confiance->>'lignes_tronquees')::boolean, false) as "tronque!"
-           from document d left join fournisseur f on f.id = d.fournisseur_id
-           left join fournisseur g on g.id = f.groupe_id
-           where d.id = $1"#,
-        id
-    )
-    .fetch_one(&etat.pool)
-    .await?;
-    let piece = match d.r#type.as_deref() {
-        Some("bl") => "BL",
-        Some("facture") => "facture",
-        _ => {
-            return Err(ErreurApi::Donnees(
-                "l'export vers Phénix ne concerne que les BL et les factures".into(),
-            ));
-        }
-    };
-    let serveur = gmflow_core::parametre::lire(&etat.pool, serveur_api::CLE)
-        .await?
-        .is_some();
-    let lignes = export_phenix::lignes(&etat.pool, id).await?;
-    let code = articles_magasin::codes_du_document(&etat.pool, id)
-        .await?
-        .into_iter()
-        .next();
-    let en_cours = d
-        .magasin_demande_le
-        .is_some_and(|dem| d.magasin_verifie_le.is_none_or(|v| v < dem));
-    let pret = recherche_faite(
-        serveur,
-        d.magasin_demande_le,
-        d.magasin_verifie_le,
-        d.magasin_erreur.as_deref(),
-    );
-    let colonnes = Colonnes::depuis(d.colonnes.as_deref());
-    let mut m = export_phenix::matrice(&lignes, colonnes);
-    let trop_long = |p: &str| Alerte {
-        rang: None,
-        article: None,
-        message: format!(
-            "{p} trop long pour être lu en entier : des articles manquent dans les fichiers, à compléter dans Phénix"
-        ),
-    };
-    if d.tronque {
-        m.alertes.insert(0, trop_long(piece));
+    let p = trame_piece::trame_de_la_piece(&etat.pool, id)
+        .await
+        .map_err(ErreurApi::Interne)?
+        .ok_or_else(|| {
+            ErreurApi::Donnees("l'export vers Phénix ne concerne que les BL et les factures".into())
+        })?;
+    let mut m = export_phenix::matrice(&p.lignes, p.colonnes);
+    if p.tronque {
+        m.alertes.insert(0, trame_piece::alerte_trop_long(p.piece));
     }
-    let commune = trame_commune(etat, id, piece == "facture", serveur).await?;
-    let (mut t, trame_commune, trame_prete, numero_trame, lots_trame) = match commune {
-        Some((c, pieces, tronques)) => {
-            let courant = c.bl.iter().position(|b| b.id == id);
-            let toutes: Vec<LigneBl> = pieces.iter().flat_map(|p| p.lignes.clone()).collect();
-            let lots_trame: Vec<LotPiece> = lots::analyser(&toutes)
-                .into_iter()
-                .map(|lot| {
-                    let k = pieces
-                        .iter()
-                        .position(|p| p.lignes.iter().any(|l| l.id == lot.ligne_id))
-                        .unwrap_or_default();
-                    LotPiece {
-                        lot,
-                        document_id: c.bl[k].id,
-                        numero: c.bl[k].numero.clone(),
-                    }
-                })
-                .collect();
-            let mut t = export_phenix::trame_commune(&pieces, courant, code.as_deref(), colonnes);
-            for (i, b) in c.bl.iter().enumerate().rev() {
-                if tronques[i] {
-                    let p = match &b.numero {
-                        Some(n) if Some(i) != courant => format!("BL {}", n.trim()),
-                        _ => "BL".to_string(),
-                    };
-                    t.alertes.insert(0, trop_long(&p));
-                }
-            }
-            let prete = c.bl.iter().all(|b| b.pret);
-            let numeros: Vec<&str> =
-                c.bl.iter()
-                    .filter_map(|b| b.numero.as_deref().map(str::trim))
-                    .filter(|n| !n.is_empty())
-                    .collect();
-            let numero = (!numeros.is_empty()).then(|| numeros.join(" + "));
-            (t, Some(c), prete, numero, lots_trame)
-        }
-        None => {
-            let mut t = export_phenix::trame(&lignes, code.as_deref(), colonnes);
-            if d.tronque {
-                t.alertes.insert(0, trop_long(piece));
-            }
-            let lots_trame = lots::analyser(&lignes)
-                .into_iter()
-                .map(|lot| LotPiece {
-                    lot,
-                    document_id: id,
-                    numero: d.numero.clone(),
-                })
-                .collect();
-            (t, None, pret, d.numero.clone(), lots_trame)
-        }
-    };
-    let lots_a_decider = lots_trame.iter().filter(|l| l.lot.a_decider()).count();
-    let trame_prete = trame_prete && lots_a_decider == 0;
+    let mut t = p.trame;
     let detail_attendu =
-        piece == "facture" && gmflow_core::detail::detail_attendu(&etat.pool, id).await?;
-    if !serveur {
+        p.piece == "facture" && gmflow_core::detail::detail_attendu(&etat.pool, id).await?;
+    if !p.serveur {
         let a = Alerte {
             rang: None,
             article: None,
@@ -306,39 +157,119 @@ async fn charger(etat: &Etat, acces: &Acces, id: i64) -> Resultat<Donnees> {
         m.alertes.insert(0, a.clone());
         t.alertes.insert(0, a);
     }
-    let a_relire = !lignes.is_empty()
-        && lignes
+    let a_relire = !p.lignes.is_empty()
+        && p.lignes
             .iter()
             .all(|l| l.gencod.is_none() && l.pcb.is_none() && l.colis.is_none());
+    let applicable = p.trame_prete && !t.rangees.is_empty();
+    let (controle, a_demander) =
+        controle(etat, &t, &p.lignes, &p.totaux, p.controle_id, applicable).await?;
     let etat_export = EtatExportPhenix {
-        serveur,
-        en_cours,
-        verifie_le: d.magasin_verifie_le,
-        erreur: d.magasin_erreur,
-        pret,
-        code_fournisseur: code.clone(),
-        colonnes,
-        lignes: lignes.len(),
-        trouves: lignes.iter().filter(|l| l.magasin.is_some()).count(),
-        lots: lots_trame.len(),
-        lots_a_decider,
+        serveur: p.serveur,
+        en_cours: p.en_cours,
+        verifie_le: p.verifie_le,
+        erreur: p.erreur,
+        pret: p.pret,
+        code_fournisseur: p.code.clone(),
+        colonnes: p.colonnes,
+        lignes: p.lignes.len(),
+        trouves: p.lignes.iter().filter(|l| l.magasin.is_some()).count(),
+        lots: p.lots.len(),
+        lots_a_decider: p.lots_a_decider,
         a_relire,
         detail_attendu,
         matrice: fichier(&m),
         trame: fichier(&t),
-        trame_commune,
-        trame_prete,
+        trame_commune: p.commune,
+        trame_prete: p.trame_prete,
+        controle,
     };
     Ok(Donnees {
-        numero: d.numero,
-        fournisseur: d.fournisseur,
-        lignes,
-        colonnes,
+        numero: p.numero,
+        fournisseur: p.fournisseur,
+        lignes: p.lignes,
+        colonnes: p.colonnes,
         trame: t,
-        numero_trame,
-        lots: lots_trame,
+        numero_trame: p.numero_trame,
+        lots: p.lots,
         etat: etat_export,
+        controle_a_demander: a_demander,
+        controle_cle: applicable.then_some(p.controle_id),
     })
+}
+
+/// État du contrôle de la trame : arithmétique (toujours), relecture par Claude (celle gardée si
+/// la trame n'a pas changé depuis). Rend aussi la demande à pousser quand aucun contrôle de
+/// cette trame n'a été demandé (voir [`etat`]).
+async fn controle(
+    etat: &Etat,
+    t: &Export,
+    lignes: &[LigneBl],
+    totaux: &controle_trame::Totaux,
+    controle_id: i64,
+    prete: bool,
+) -> Resultat<(ControleTrame, Option<(i64, String)>)> {
+    let arithmetique = controle_trame::arithmetique(t, lignes, totaux);
+    let applicable = prete && !t.rangees.is_empty();
+    let empreinte = controle_trame::empreinte(t);
+    let ligne = controle_trame::lire(&etat.pool, controle_id).await?;
+    let mut claude = ControleClaude {
+        etat: EtatControleClaude::NonApplicable,
+        a_refaire: false,
+        resultat: None,
+        ecarts: Vec::new(),
+        modele: None,
+        cout_usd: None,
+        verifie_le: None,
+        message: None,
+    };
+    let mut a_demander = None;
+    if applicable {
+        match &ligne {
+            Some(l) if l.empreinte.as_deref() == Some(empreinte.as_str()) => {
+                let r = l
+                    .resultat
+                    .as_ref()
+                    .and_then(|v| ResultatClaude::depuis_reponse(v).ok());
+                claude.etat = EtatControleClaude::Fait;
+                claude.ecarts = r.as_ref().map(ResultatClaude::ecarts).unwrap_or_default();
+                claude.resultat = r;
+                claude.modele = l.modele.clone();
+                claude.cout_usd = l.cout_usd;
+                claude.verifie_le = l.verifie_le;
+            }
+            l => {
+                claude.a_refaire = l.as_ref().is_some_and(|l| l.empreinte.is_some());
+                let demandee = l
+                    .as_ref()
+                    .is_some_and(|l| l.demande_empreinte.as_deref() == Some(empreinte.as_str()));
+                match l {
+                    Some(l) if demandee && l.erreur.is_some() => {
+                        claude.etat = EtatControleClaude::Echec;
+                        claude.message = l.erreur.clone();
+                    }
+                    Some(l) if demandee && l.en_cours => {
+                        claude.etat = EtatControleClaude::EnCours;
+                    }
+                    _ => {
+                        claude.etat = EtatControleClaude::EnAttente;
+                        if !demandee {
+                            a_demander = Some((controle_id, empreinte.clone()));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    let grave = arithmetique.grave() || claude.ecarts.iter().any(|e| e.gravite == Gravite::Grave);
+    Ok((
+        ControleTrame {
+            arithmetique,
+            claude,
+            grave,
+        },
+        a_demander,
+    ))
 }
 
 pub async fn etat(
@@ -346,7 +277,36 @@ pub async fn etat(
     State(etat): State<Etat>,
     Path(id): Path<i64>,
 ) -> Resultat<Json<EtatExportPhenix>> {
-    Ok(Json(charger(&etat, &acces, id).await?.etat))
+    let d = charger(&etat, &acces, id).await?;
+    // Trame prête et pas encore contrôlée (lot décidé, relecture, détail Excel…) : le contrôle
+    // par Claude est demandé, une seule fois par trame.
+    if let Some((cle, empreinte)) = &d.controle_a_demander
+        && controle_trame::demander(&etat.pool, *cle, empreinte, false).await?
+    {
+        file::pousser_controle_trame(&etat.pool, *cle, false)
+            .await
+            .map_err(ErreurApi::Interne)?;
+    }
+    Ok(Json(d.etat))
+}
+
+/// « Vérifier de nouveau » : la trame est relue par Claude même si elle l'a déjà été.
+pub async fn reverifier_trame(
+    acces: Acces,
+    State(etat): State<Etat>,
+    Path(id): Path<i64>,
+) -> Resultat<StatusCode> {
+    let d = charger(&etat, &acces, id).await?;
+    let Some(cle) = d.controle_cle else {
+        return Err(ErreurApi::Conflit(
+            "la trame n'est pas prête : rien à vérifier".into(),
+        ));
+    };
+    controle_trame::demander(&etat.pool, cle, &controle_trame::empreinte(&d.trame), true).await?;
+    file::pousser_controle_trame(&etat.pool, cle, true)
+        .await
+        .map_err(ErreurApi::Interne)?;
+    Ok(StatusCode::ACCEPTED)
 }
 
 /// Relance la recherche des articles au magasin.
@@ -478,12 +438,27 @@ pub async fn matrice(
     ))
 }
 
+/// `?confirme=true` : l'utilisateur a lu l'écart grave de la trame et la télécharge quand même.
+#[derive(Deserialize)]
+pub struct ConfirmeTrame {
+    #[serde(default)]
+    pub confirme: bool,
+}
+
 pub async fn trame(
     acces: Acces,
     State(etat): State<Etat>,
     Path(id): Path<i64>,
+    Query(c): Query<ConfirmeTrame>,
 ) -> Resultat<Response> {
     let d = pret(&etat, &acces, id, true).await?;
+    if d.etat.controle.grave && !c.confirme {
+        return Err(ErreurApi::Conflit(
+            "la trame a un écart grave avec la pièce (voir le contrôle de la trame) : \
+             à confirmer pour la télécharger quand même"
+                .into(),
+        ));
+    }
     let octets = export_phenix::xlsx_trame(&d.trame).map_err(|e| ErreurApi::Interne(e.into()))?;
     Ok(telecharger(
         nom(

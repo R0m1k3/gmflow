@@ -45,8 +45,17 @@ pub enum TacheBoite {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 pub enum TacheClaude {
-    SeanceSetupToken { seance_id: Uuid },
+    SeanceSetupToken {
+        seance_id: Uuid,
+    },
     TestJeton,
+    /// Contrôle de la trame d'une pièce par Claude (`controle_trame`) : la trame est recalculée,
+    /// et contrôlée si elle est prête et pas déjà contrôlée. `forcer` : « Vérifier de nouveau ».
+    ControlerTrame {
+        document_id: i64,
+        #[serde(default)]
+        forcer: bool,
+    },
 }
 
 /// `forcer` : relecture demandée par un administrateur (pas de reprise d'un document identique).
@@ -265,6 +274,24 @@ pub async fn pousser_seance(pool: &PgPool, seance_id: Uuid) -> anyhow::Result<()
 
 pub async fn pousser_test_jeton(pool: &PgPool) -> anyhow::Result<()> {
     pousser_claude(pool, TacheClaude::TestJeton, 2).await
+}
+
+/// Contrôle de la trame d'une pièce par Claude (file `claude`, un seul essai : la planification
+/// reprend les contrôles restés sans résultat).
+pub async fn pousser_controle_trame(
+    pool: &PgPool,
+    document_id: i64,
+    forcer: bool,
+) -> anyhow::Result<()> {
+    pousser_claude(
+        pool,
+        TacheClaude::ControlerTrame {
+            document_id,
+            forcer,
+        },
+        1,
+    )
+    .await
 }
 
 /// Une tâche `running` plus vieille que ça est une tâche fantôme (worker mort pendant la

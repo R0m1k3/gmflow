@@ -227,6 +227,10 @@ pub fn routeur(etat: Etat, store: PostgresStore, web: Option<PathBuf>) -> Router
         .route("/documents/{id}/rapprochement", get(rapprochement::detail))
         .route("/documents/{id}/export-phenix", get(export_phenix::etat))
         .route(
+            "/documents/{id}/export-phenix/controle",
+            post(export_phenix::reverifier_trame),
+        )
+        .route(
             "/documents/{id}/export-phenix/verifier",
             post(export_phenix::verifier),
         )

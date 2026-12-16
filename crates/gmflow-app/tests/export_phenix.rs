@@ -805,3 +805,80 @@ async fn decision_de_lot_retenue_pour_la_piece_suivante() {
         assert_eq!(r.json["lots_a_decider"], 1, "{:?}", r.json);
     }
 }
+
+/// Contrôle de la trame : total de la trame très loin du HT de la pièce = écart grave, le
+/// téléchargement demande une confirmation ; la relecture par Claude est demandée une fois.
+#[tokio::test]
+async fn trame_a_ecart_grave_demande_une_confirmation() {
+    let app = Appli::new().await;
+    let sa = app.societe("Frouard").await;
+    let ba = app.boite(sa, "Compta Frouard").await;
+    app.utilisateur("admin", MDP, "admin", None).await;
+    let admin = app.connecter("admin", MDP).await;
+    let eml = gmflow_core::fixtures::eml(
+        "fa-ctrl@test",
+        "Facture",
+        &[("fa.pdf", "application/pdf", b"%PDF-1.4 ctrl")],
+        false,
+    );
+    let mail = app.mail_vu(&eml, &[ba]).await;
+    let piece = app.piece_de(mail).await;
+    let id: i64 = sqlx::query_scalar(
+        "insert into document (piece_jointe_id, mail_id, sha256, etat, voie, type, societe_id,
+             fournisseur_nom, numero, lignes_lues, lu_le, montant_ht)
+         select id, mail_id, sha256, 'lu', 'pdf_texte', 'facture', $2, 'Sans BL', 'FA 99', true,
+                now(), 557.70
+         from piece_jointe where id = $1 returning id",
+    )
+    .bind(piece)
+    .bind(sa)
+    .fetch_one(app.pool())
+    .await
+    .unwrap();
+    sqlx::query(
+        "insert into ligne_document (document_id, rang, reference, designation, quantite,
+             prix_unitaire_ht, gencod, montant_ht)
+         values ($1, 0, 'AB123', 'SEAU', 4, 5.2, '3532156987418', 557.70)",
+    )
+    .bind(id)
+    .execute(app.pool())
+    .await
+    .unwrap();
+    let chemin = format!("/api/documents/{id}/export-phenix");
+    let r = app.requete("GET", &chemin, None, Some(&admin)).await;
+    assert_eq!(r.code, StatusCode::OK, "{:?}", r.json);
+    assert_eq!(
+        r.json["controle"]["grave"], true,
+        "{:?}",
+        r.json["controle"]
+    );
+    assert_eq!(r.json["controle"]["arithmetique"]["total_ecart"], true);
+    assert_eq!(r.json["controle"]["claude"]["etat"], "en_attente");
+
+    let r = app
+        .requete("GET", &format!("{chemin}/trame"), None, Some(&admin))
+        .await;
+    assert_eq!(r.code, StatusCode::CONFLICT, "{:?}", r.json);
+    let r = app
+        .requete(
+            "GET",
+            &format!("{chemin}/trame?confirme=true"),
+            None,
+            Some(&admin),
+        )
+        .await;
+    assert_eq!(r.code, StatusCode::OK);
+
+    // Relecture demandée une seule fois, puis sur demande.
+    let n: i64 = sqlx::query_scalar("select count(*) from controle_trame where document_id = $1")
+        .bind(id)
+        .fetch_one(app.pool())
+        .await
+        .unwrap();
+    assert_eq!(n, 1);
+    let r = app
+        .requete("POST", &format!("{chemin}/controle"), None, Some(&admin))
+        .await;
+    assert_eq!(r.code, StatusCode::ACCEPTED, "{:?}", r.json);
+    app.fermer().await;
+}

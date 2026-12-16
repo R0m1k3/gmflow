@@ -1,6 +1,7 @@
 //! Worker GMFlow : relève IMAP, test des boîtes, lecture des pièces jointes, fiches
 //! fournisseurs, dépôts Dext/Yooz et alertes, séances setup-token et test du jeton Claude.
 
+pub mod controle_trame;
 pub mod decoupage;
 pub mod envoi;
 pub mod envoi_facture;
@@ -99,6 +100,10 @@ async fn tache_claude(
                     setup_token::executer(&ctx, seance_id).await?
                 }
                 TacheClaude::TestJeton => test_jeton::tester(&ctx).await?,
+                TacheClaude::ControlerTrame {
+                    document_id,
+                    forcer,
+                } => controle_trame::executer(&ctx, document_id, forcer).await?,
             }
             Ok(())
         })

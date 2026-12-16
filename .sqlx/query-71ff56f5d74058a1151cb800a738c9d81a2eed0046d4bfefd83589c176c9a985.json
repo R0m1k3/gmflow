@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update controle_trame set commence_le = null, erreur = $2 where document_id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "71ff56f5d74058a1151cb800a738c9d81a2eed0046d4bfefd83589c176c9a985"
+}

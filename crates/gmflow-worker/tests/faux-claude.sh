@@ -21,6 +21,29 @@ if [ "$1" = "setup-token" ]; then
   printf 'sk-ant-oat01-test_123\r\n'
   exit 0
 fi
+# Contrôle de la trame (schéma avec `rangees_en_trop`) : recopie le nombre de rangées du CSV du
+# prompt en « lignes_conformes » ; le mot « FAUX_ECART » dans le prompt (désignation d'une ligne)
+# fait rendre un écart grave sur la rangée 1. Coût et jetons fixes (0,0123 $, 4100 / 310).
+prompt=''; schema=''; prec=''
+for a in "$@"; do
+  case "$prec" in
+    -p) prompt="$a" ;;
+    --json-schema) schema="$a" ;;
+  esac
+  prec="$a"
+done
+case "$schema" in
+  *rangees_en_trop*)
+    rangees=$(printf '%s\n' "$prompt" | awk '/^Trame \(/ { t = 1; next } t && /^<<<$/ { dedans = 1; next } t && /^>>>$/ { t = 0; dedans = 0 } dedans && NF { n++ } END { print n - 1 }')
+    ecarts='[]'; conformes=$rangees; resume='Trame conforme.'
+    case "$prompt" in
+      *FAUX_ECART*)
+        ecarts='[{"gravite":"grave","rangee":1,"article":"ARTICLE 1","colonne":"PrixAchat","valeur_trame":"0.0257","valeur_imprimee":"0.770","preuve":"73873 ... 0,770"}]'
+        conformes=$((rangees - 1)); resume='Un prix est faux.' ;;
+    esac
+    printf '{"type":"result","is_error":false,"result":"","total_cost_usd":0.0123,"usage":{"input_tokens":4100,"output_tokens":310},"structured_output":{"lignes_conformes":%s,"ecarts":%s,"articles_manquants":[],"rangees_en_trop":[],"ambiguites":[],"total":{"trame":null,"imprime":null,"coherent":null},"resume":"%s"}}\n' "$conformes" "$ecarts" "$resume"
+    exit 0 ;;
+esac
 # Lecture par tranches (`FAUX_TRANCHES` = dossier, posé par un script d'appel du test) :
 # - appel d'en-tête (schéma avec `nombre_lignes_annonce`) : rend `entete.json` ;
 # - tranche de lignes (« Cette partie couvre les pages N à M ») : recopie les lignes « REF… »

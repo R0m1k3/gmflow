@@ -8,6 +8,7 @@
     if (e.erreur) return 'recherche au magasin en échec';
     const m = [`${e.lignes} ligne${e.lignes > 1 ? 's' : ''}`];
     if (e.lots) m.push(`${e.lots} lot${e.lots > 1 ? 's' : ''}${e.lots_a_decider ? ` dont ${e.lots_a_decider} à décider` : ''}`);
+    if (e.controle.grave) m.push('trame à contrôler');
     const n = alertes(e).reduce((t, g) => t + g.messages.length, 0);
     if (n) m.push(`${n} alerte${n > 1 ? 's' : ''}`);
     return m.join(', ');
@@ -33,6 +34,7 @@
   import { onDestroy } from 'svelte';
   import { api, message, sonder, telecharger } from '#lib/api.ts';
   import Bandeau from './Bandeau.svelte';
+  import DocControleTrame from './DocControleTrame.svelte';
   import { jourHeure } from './DocOutils.ts';
   import Etiquette from './Etiquette.svelte';
   import Icone from './Icone.svelte';
@@ -59,7 +61,7 @@
 
   async function charger() {
     etat = await api.get<EtatExportPhenix>(`/api/documents/${id}/export-phenix`);
-    return etat.en_cours;
+    return etat.en_cours || etat.controle.claude.etat === 'en_attente' || etat.controle.claude.etat === 'en_cours';
   }
 
   function suivre() {
@@ -76,11 +78,36 @@
   });
   onDestroy(() => arret?.());
 
+  /** La trame a un écart grave avec la pièce : son téléchargement attend une confirmation. */
+  let confirmer = $state(false);
+  $effect(() => {
+    void id;
+    confirmer = false;
+  });
+
   /** Fichier demandé par l'API : un refus (serveur du magasin absent…) s'affiche, il n'est pas
    *  enregistré comme fichier. */
-  function enregistrer(e: MouseEvent, cle: string, nom: string) {
+  function enregistrer(e: MouseEvent, cle: string, nom: string, confirme = false) {
     e.preventDefault();
-    telecharger(`/api/documents/${id}/export-phenix/${cle}`, `${nom}.xlsx`).catch((x) => onerreur(`${nom} : ${message(x)}`));
+    if (cle === 'trame' && etat?.controle.grave && !confirme) {
+      confirmer = true;
+      return;
+    }
+    confirmer = false;
+    telecharger(`/api/documents/${id}/export-phenix/${cle}${confirme ? '?confirme=true' : ''}`, `${nom}.xlsx`).catch((x) => onerreur(`${nom} : ${message(x)}`));
+  }
+
+  async function reverifier() {
+    demande = true;
+    try {
+      await api.post(`/api/documents/${id}/export-phenix/controle`);
+      await charger();
+      suivre();
+    } catch (e) {
+      onerreur(message(e));
+    } finally {
+      demande = false;
+    }
   }
 
   async function verifier() {
@@ -152,6 +179,18 @@
         {/if}
       {/each}
     </div>
+    {#if confirmer && etat}
+      <Bandeau ton="erreur" titre="Cette trame ne correspond pas à la pièce." role="alert">
+        Le contrôle a trouvé un écart grave (voir ci-dessous) : la trame risque d’importer de faux prix ou de fausses quantités dans Phénix.
+        {#snippet action()}
+          <button type="button" class="btn sm" onclick={(e) => enregistrer(e, 'trame', 'Trame BO Phénix', true)}>Télécharger quand même</button>
+          <button type="button" class="btn sm" onclick={() => (confirmer = false)}>Annuler</button>
+        {/snippet}
+      </Bandeau>
+    {/if}
+    {#if etat.trame_prete && etat.trame.rangees > 0}
+      <DocControleTrame controle={etat.controle} {demande} onverifier={reverifier} />
+    {/if}
     {#if commune}
       <p class="commune">
         Une seule trame pour la facture{commune.facture_numero ? ` ${commune.facture_numero}` : ''} :
