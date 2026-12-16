@@ -574,6 +574,24 @@ pub async fn decider_lot(
     )
     .execute(&mut *tx)
     .await?;
+    // Retenue pour l'article chez ce fournisseur : pièces suivantes et relectures.
+    let cles = lots::cles(lot.lot.gencod.as_deref(), lot.lot.reference.as_deref());
+    sqlx::query!(
+        "insert into article_memoire (fournisseur_id, cle, lot_creer, lot_enfants, decide_par)
+         select d.fournisseur_id, k, $3, $4, $5
+         from document d cross join unnest($2::text[]) k
+         where d.id = $1 and d.fournisseur_id is not null
+         on conflict (fournisseur_id, cle) do update
+         set lot_creer = excluded.lot_creer, lot_enfants = excluded.lot_enfants,
+             decide_par = excluded.decide_par, decide_le = now()",
+        lot.document_id,
+        &cles,
+        decision.creer,
+        enfants_json,
+        acces.utilisateur_id
+    )
+    .execute(&mut *tx)
+    .await?;
     journal::ecrire(
         &mut *tx,
         Some(acces.utilisateur_id),
@@ -598,6 +616,26 @@ pub async fn annuler_decision_lot(
     sqlx::query!("delete from lot_decision where ligne_id = $1", ligne_id)
         .execute(&mut *tx)
         .await?;
+    let cles = lots::cles(lot.lot.gencod.as_deref(), lot.lot.reference.as_deref());
+    // Toutes les clés de l'article : celles de cette ligne, et celles des lignes du fournisseur
+    // qui partagent l'une d'elles (la facture n'a que la référence, le BL aussi le gencod).
+    sqlx::query!(
+        r#"delete from article_memoire m using document d
+           where d.id = $1 and m.fournisseur_id = d.fournisseur_id
+             and (m.cle = any($2) or m.cle in (
+                 select v.k from ligne_document l
+                 join document dl on dl.id = l.document_id
+                 cross join lateral (values
+                     ('g:' || regexp_replace(coalesce(l.gencod, ''), '\s', '', 'g')),
+                     ('r:' || upper(btrim(coalesce(l.reference, ''))))) v(k)
+                 where dl.fournisseur_id = d.fournisseur_id
+                   and ('g:' || regexp_replace(coalesce(l.gencod, ''), '\s', '', 'g') = any($2)
+                        or 'r:' || upper(btrim(coalesce(l.reference, ''))) = any($2))))"#,
+        lot.document_id,
+        &cles
+    )
+    .execute(&mut *tx)
+    .await?;
     journal::ecrire(
         &mut *tx,
         Some(acces.utilisateur_id),

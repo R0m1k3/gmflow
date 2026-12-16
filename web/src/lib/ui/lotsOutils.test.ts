@@ -39,6 +39,7 @@ const LOT: LotPiece = {
   ],
   creer: null,
   composants_magasin: 0,
+  retenue: false,
 };
 
 test("sous-texte d’un lot nouveau aux composants lus", () => {
@@ -69,10 +70,10 @@ test("sous-texte : composants à saisir, lot existant", () => {
   );
 });
 
-test("à décider : nouveau ou sans composants, sans décision", () => {
+test("à décider : nouveau sans décision", () => {
   assert.equal(aDecider(LOT), true);
   assert.equal(aDecider({ ...LOT, creer: false }), false);
-  assert.equal(aDecider({ ...LOT, etat: "sans_composants" }), true);
+  assert.equal(aDecider({ ...LOT, etat: "sans_composants" }), false);
   assert.equal(aDecider({ ...LOT, etat: "identique" }), false);
 });
 
@@ -111,4 +112,23 @@ test("référence et gencod lus sur la pièce", () => {
   assert.equal(codesLus({ reference: " 222970B ", gencod: null }), "Réf. 222970B");
   assert.equal(codesLus({ reference: null, gencod: "3560 2313 19915" }), "Gencod 3560231319915");
   assert.equal(codesLus({ reference: "", gencod: null }), "");
+});
+
+test("connu du magasin sans composants : rien à décider, vendu tel quel", () => {
+  const l = { ...LOT, etat: "sans_composants" as const };
+  assert.equal(aDecider(l), false);
+  assert.equal(sousTexte(l, 7), "connu du magasin, vendu tel quel");
+  assert.equal(
+    sousTexte({ ...l, creer: true }, 7),
+    "connu du magasin, à déloter · 3 composants lus sur le BL · 13,84 / 18,46 / 27,70",
+  );
+});
+
+test("décision reprise d’une pièce précédente", () => {
+  const l = { ...LOT, creer: false, retenue: true, enfants: [], origine: null };
+  assert.equal(aDecider(l), false);
+  assert.equal(
+    sousTexte(l, 7),
+    "nouveau · laissé en un article sur une pièce précédente · composants à saisir",
+  );
 });

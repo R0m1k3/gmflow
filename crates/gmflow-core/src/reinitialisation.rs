@@ -37,6 +37,7 @@ pub const TABLES_EFFACEES: &[&str] = &[
     "mail_hors_societe",
     "fournisseur_distinct",
     "fournisseur_iban",
+    "article_memoire",
     "document",
     "fournisseur",
     "piece_jointe",

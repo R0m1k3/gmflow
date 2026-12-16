@@ -4,12 +4,18 @@
 //! gencod fille », filles avec prix d'achat), ou quand sa désignation le laisse penser
 //! (`articles_magasin::semble_lot`). Selon le magasin :
 //! - lot connu avec ses composants : il existe, rien à créer ;
-//! - lot inconnu, ou connu sans composants : on propose son délotage (les composants du
-//!   fournisseur, sinon des composants calculés), et l'utilisateur décide de le créer ou non ;
+//! - lot inconnu du magasin : on propose son délotage (les composants du fournisseur, sinon des
+//!   composants calculés), et l'utilisateur décide de le créer ou non ;
+//! - connu du magasin sans composants : le magasin le vend comme un seul article, rien n'est
+//!   demandé ; le délotage reste possible (« Déloter » dans le bloc Lots) ;
 //! - lot de produits identiques (le fournisseur donne un détail sans composants distincts) :
 //!   pas de délotage, Phénix le refuse.
 //!
 //! Les composants sont classés du plus petit au plus grand (prix d'achat croissant) : T1, T2…
+//!
+//! Une décision vaut pour l'article chez ce fournisseur (table `article_memoire`) : elle est
+//! reprise sur les pièces suivantes et après une relecture, prix des composants recalés sur le
+//! prix du lot de la pièce.
 
 use serde::{Deserialize, Serialize};
 
@@ -98,12 +104,16 @@ pub struct Lot {
     pub creer: Option<bool>,
     /// Composants du lot au magasin, quand il existe.
     pub composants_magasin: usize,
+    /// La décision vient d'une pièce précédente du même fournisseur (ou d'avant une relecture).
+    pub retenue: bool,
 }
 
 impl Lot {
-    /// Lot qui attend une décision avant que la trame puisse être téléchargée.
+    /// Lot qui attend une décision avant que la trame puisse être téléchargée : seul un lot
+    /// inconnu du magasin ; connu sans composants, il reste un seul article tant qu'on ne
+    /// demande pas son délotage.
     pub fn a_decider(&self) -> bool {
-        matches!(self.etat, EtatLot::Nouveau | EtatLot::SansComposants) && self.creer.is_none()
+        self.etat == EtatLot::Nouveau && self.creer.is_none()
     }
 
     /// Lot dont la trame crée la mère et les composants.
@@ -128,6 +138,59 @@ pub fn cle_article(l: &LigneBl) -> Option<String> {
             .filter(|r| !r.is_empty())
             .map(|r| format!("r:{r}"))
     })
+}
+
+/// Clés d'un article pour retrouver une décision d'une pièce à l'autre : gencod et référence
+/// (le BL peut n'avoir que l'un, la facture que l'autre).
+pub fn cles_article(l: &LigneBl) -> Vec<String> {
+    cles(l.gencod.as_deref(), l.reference.as_deref())
+}
+
+/// Clés d'un article d'après son gencod et sa référence (voir [`cles_article`]).
+pub fn cles(gencod: Option<&str>, reference: Option<&str>) -> Vec<String> {
+    let mut v = Vec::new();
+    if let Some(g) = gencod
+        .map(|g| g.split_whitespace().collect::<String>())
+        .filter(|g| !g.is_empty())
+    {
+        v.push(format!("g:{g}"));
+    }
+    if let Some(r) = reference
+        .map(|r| r.trim().to_uppercase())
+        .filter(|r| !r.is_empty())
+    {
+        v.push(format!("r:{r}"));
+    }
+    v
+}
+
+/// Composants retenus d'une autre pièce : prix d'achat (et PV conseillé) répartis sur ceux du
+/// lot de cette pièce, dans les mêmes proportions. Sans prix complets, laissés tels quels.
+fn recaler(enfants: &mut [EnfantLot], prix_lot: Option<Decimal>, pv_lot: Option<Decimal>) {
+    fn sur(
+        enfants: &mut [EnfantLot],
+        total: Option<Decimal>,
+        champ: fn(&mut EnfantLot) -> &mut Option<Decimal>,
+    ) {
+        let Some(t) = total.filter(|t| *t > Decimal::ZERO) else {
+            return;
+        };
+        let poids: Option<Vec<Decimal>> = enfants
+            .iter_mut()
+            .map(|e| (*champ(e)).filter(|p| *p > Decimal::ZERO))
+            .collect();
+        let Some(poids) = poids else { return };
+        if poids.iter().copied().sum::<Decimal>() == t {
+            return;
+        }
+        if let Some(parts) = montant::repartir(t, &poids, 2) {
+            for (e, p) in enfants.iter_mut().zip(parts) {
+                *champ(e) = Some(p);
+            }
+        }
+    }
+    sur(enfants, prix_lot, |e| &mut e.prix_achat_ht);
+    sur(enfants, pv_lot, |e| &mut e.pv_conseille);
 }
 
 /// Composants donnés par le fournisseur : filles avec un prix d'achat, d'un autre gencod que le
@@ -266,6 +329,7 @@ fn lot_de(l: &LigneBl, detail_fournisseur: bool) -> Option<Lot> {
         enfants: Vec::new(),
         creer: None,
         composants_magasin,
+        retenue: l.decision_retenue,
     };
     if composants_magasin > 0 {
         lot.etat = EtatLot::Existe;
@@ -284,7 +348,10 @@ fn lot_de(l: &LigneBl, detail_fournisseur: bool) -> Option<Lot> {
     };
     if let Some(d) = &l.decision {
         lot.creer = Some(d.creer);
-        if let Some(e) = d.enfants.clone().filter(|e| !e.is_empty()) {
+        if let Some(mut e) = d.enfants.clone().filter(|e| !e.is_empty()) {
+            if l.decision_retenue {
+                recaler(&mut e, pa, l.pv_conseille);
+            }
             lot.enfants = e;
             lot.origine = Some(OrigineEnfants::Saisi);
             return Some(lot);

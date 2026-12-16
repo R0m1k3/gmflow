@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update article_memoire s set fournisseur_id = $2\n         where s.fournisseur_id = $1\n           and not exists (select 1 from article_memoire c where c.fournisseur_id = $2 and c.cle = s.cle)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e25ded93f172bf7306b817cc9cb4e03eeb25a85aac80245b0cc3f67008200bea"
+}

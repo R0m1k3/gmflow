@@ -1,0 +1,65 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select m.cle, m.lot_creer, m.lot_enfants, m.decide_le\n           from document d join article_memoire m on m.fournisseur_id = d.fournisseur_id\n           where d.id = $1 and m.cle = any($2)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "cle",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "article_memoire",
+            "name": "cle"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "lot_creer",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "article_memoire",
+            "name": "lot_creer"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "lot_enfants",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "article_memoire",
+            "name": "lot_enfants"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "decide_le",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "article_memoire",
+            "name": "decide_le"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "a9c1ebb8c2db82a16cf874104828f784888b63e94d4ac805efe2270aff24c5c5"
+}

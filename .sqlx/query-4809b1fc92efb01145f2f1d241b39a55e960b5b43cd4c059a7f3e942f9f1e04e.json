@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "delete from article_memoire m using document d\n           where d.id = $1 and m.fournisseur_id = d.fournisseur_id\n             and (m.cle = any($2) or m.cle in (\n                 select v.k from ligne_document l\n                 join document dl on dl.id = l.document_id\n                 cross join lateral (values\n                     ('g:' || regexp_replace(coalesce(l.gencod, ''), '\\s', '', 'g')),\n                     ('r:' || upper(btrim(coalesce(l.reference, ''))))) v(k)\n                 where dl.fournisseur_id = d.fournisseur_id\n                   and ('g:' || regexp_replace(coalesce(l.gencod, ''), '\\s', '', 'g') = any($2)\n                        or 'r:' || upper(btrim(coalesce(l.reference, ''))) = any($2))))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4809b1fc92efb01145f2f1d241b39a55e960b5b43cd4c059a7f3e942f9f1e04e"
+}

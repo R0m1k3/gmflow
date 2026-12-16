@@ -46,8 +46,8 @@ modèles du magasin :
   (le mot « lot », « SET … », un multiple « X3 », « 4X », « (x6) » ; pas les dimensions « 30x40 »).
   Filles sans prix (« - ») : un assortiment, pas un lot.
 - **États** : *existe* (connu du magasin avec ses composants : rien à créer) ; *nouveau*
-  (inconnu) et *sans composants* (connu du magasin mais pas détaillé) : délotage proposé, à
-  décider ; *identique* (le fournisseur détaille ses articles mais pas celui-ci en composants
+  (inconnu) : délotage proposé, à décider ; *sans composants* (connu du magasin comme un seul
+  article) : rien à décider, la ligne reste un article, « Déloter » possible (16 décembre 2026) ; *identique* (le fournisseur détaille ses articles mais pas celui-ci en composants
   distincts : lot de produits identiques, pas de délotage, Phénix le refuse).
 - **Composants proposés** : ceux du fournisseur (JJA : gencod, prix d'achat, PV conseillé ; le
   centime d'arrondi qui manque pour retomber sur le prix du lot va sur le plus grand) ; sinon
@@ -56,13 +56,17 @@ modèles du magasin :
   T1, T2… Modifiables dans le bloc Lots avant de créer.
 - **Décision** (bloc Lots, `lot_decision`) : « Créer le lot » ou « Ne pas créer » (le lot reste un
   seul article). Tant qu'un lot attend sa décision, la trame n'est pas téléchargeable (la matrice
-  l'est). Une relecture de la pièce efface les décisions.
+  l'est). La décision vaut pour l'article chez ce fournisseur (`article_memoire`, clés gencod et
+  référence, la plus récente l'emporte) : reprise sur les pièces suivantes et après une relecture,
+  composants saisis recalés sur le prix du lot de la pièce. Revenir dessus l'efface pour toutes
+  les clés de l'article.
 - **Bloc Lots** (`web/src/lib/ui/DocLots.svelte`, au-dessus du bloc Export Phénix) : une ligne par
   lot (désignation ; état · composants · PA), « Créer | Ne pas créer » à droite (re-cliquer le choix
   fait = `DELETE`, le lot redevient à décider) ; la ligne se déplie sur les composants (PA, PV
   conseillé modifiables, gencod aussi pour des composants proposés ou saisis, « Ajouter un
   composant », total comparé au prix du lot). « Tout créer » : lots à décider ayant au moins deux
-  composants. Lot existant ou identique : étiquette, sans choix. Trame commune : le n° du BL
+  composants. Lot existant ou identique : étiquette, sans choix. Articles connus du magasin sans
+  composants : repliés en fin de bloc, un seul bouton « Déloter ». Trame commune : le n° du BL
   d'origine est donné.
 - **Dans la trame**, un lot créé : la ligne mère telle que sur le BL (quantité, colisage, prix,
   éco-participation), puis chaque composant : `NUMERO DE LOT` = n° de ligne de la mère, réf. de la
