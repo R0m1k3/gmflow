@@ -1399,6 +1399,39 @@ fn presentoir_seulement_pour_l_article_de_la_regle() {
     assert_eq!(export_phenix::prix_achat(&l), (Some(dec!(11.5)), None));
 }
 
+fn ligne_remisee(remise: Decimal, montant: Decimal) -> LigneBl {
+    LigneBl {
+        rang: 0,
+        reference: Some("212719".into()),
+        designation: Some("Range-chaussures Duna".into()),
+        quantite: Some(dec!(3)),
+        prix_unitaire_ht: Some(dec!(13.5)),
+        montant_ht: Some(montant),
+        remise_taux: Some(remise),
+        ..Default::default()
+    }
+}
+
+#[test]
+fn remise_deja_dans_le_prix_jamais_appliquee_deux_fois() {
+    // JJA : « 20,00 % » est la TVA, le montant est 3 × 13,50 : pas de remise de 20 %.
+    let l = ligne_remisee(dec!(20), dec!(40.5));
+    assert_eq!(export_phenix::prix_achat(&l), (Some(dec!(13.5)), None));
+    // Remise réellement retranchée du montant : gardée.
+    let l = ligne_remisee(dec!(20), dec!(32.4));
+    assert_eq!(
+        export_phenix::prix_achat(&l),
+        (Some(dec!(13.5)), Some(dec!(20)))
+    );
+    // Montant absent : on ne sait pas, la remise lue est gardée.
+    let mut l = ligne_remisee(dec!(20), dec!(40.5));
+    l.montant_ht = None;
+    assert_eq!(
+        export_phenix::prix_achat(&l),
+        (Some(dec!(13.5)), Some(dec!(20)))
+    );
+}
+
 /// Contre le vrai serveur (comme `vrai_serveur`) : le lot Bonie kaki de la facture JJA
 /// JJASA26FAC0170716 est retrouvé avec ses composants.
 #[tokio::test]

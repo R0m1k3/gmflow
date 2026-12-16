@@ -539,6 +539,92 @@ async fn facture_sans_tva_ni_ttc_calcules_depuis_les_lignes() {
 }
 
 #[tokio::test]
+async fn lignes_relues_contre_le_texte_imprime_au_demarrage() {
+    let faux = FauxClaude::new(&facture_ht_seul(), "{}");
+    let b = banc(&faux).await;
+    let a = societe(&b).await;
+    let m = mail(
+        &b,
+        a,
+        &fixtures::eml(
+            "tab-texte@test",
+            "Facture",
+            &[("facture.xlsx", "", &facture_sud_trading())],
+            false,
+        ),
+    )
+    .await;
+    let id = lire_le_document(&b, m).await;
+    let (ligne, ref_ligne): (i64, Option<String>) = sqlx::query_as(
+        "select id, reference from ligne_document where document_id = $1 order by rang limit 1",
+    )
+    .bind(id)
+    .fetch_one(b.pool())
+    .await
+    .unwrap();
+    // Éco unitaire lue à 4 décimales (total ÷ quantité) alors que le texte imprime 0.01.
+    sqlx::query(
+        "update ligne_document set quantite = 6, ecomob_ht = 0.0141, deee_ht = null where id = $1",
+    )
+    .bind(ligne)
+    .execute(b.pool())
+    .await
+    .unwrap();
+    sqlx::query(
+        "update document set texte = coalesce(texte, '') || E'\nECO MAISON :   6   0.01   0.08\n'
+         where id = $1",
+    )
+    .bind(id)
+    .execute(b.pool())
+    .await
+    .unwrap();
+    assert_eq!(
+        lecture::corriger_lignes_selon_texte(b.pool())
+            .await
+            .unwrap(),
+        1
+    );
+    let eco: Decimal = sqlx::query_scalar("select ecomob_ht from ligne_document where id = $1")
+        .bind(ligne)
+        .fetch_one(b.pool())
+        .await
+        .unwrap();
+    assert_eq!(eco, dec!(0.01));
+    let trace: Value = sqlx::query_scalar("select ajustements from ligne_document where id = $1")
+        .bind(ligne)
+        .fetch_one(b.pool())
+        .await
+        .unwrap();
+    // (la quantité forcée à 6 fait aussi corriger le prix : la trace garde les deux règles)
+    assert!(
+        trace
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["regle"] == "eco_imprimee" && a["champ"] == "ecomob_ht")
+    );
+    // Rien à refaire au démarrage suivant ; une ligne corrigée à la main n'est jamais touchée.
+    assert_eq!(
+        lecture::corriger_lignes_selon_texte(b.pool())
+            .await
+            .unwrap(),
+        0
+    );
+    sqlx::query("update ligne_document set ecomob_ht = 0.0141, corrigee_le = now() where id = $1")
+        .bind(ligne)
+        .execute(b.pool())
+        .await
+        .unwrap();
+    assert_eq!(
+        lecture::corriger_lignes_selon_texte(b.pool())
+            .await
+            .unwrap(),
+        0
+    );
+    let _ = ref_ligne;
+}
+
+#[tokio::test]
 async fn quantite_lue_comme_montant_recalee_au_demarrage() {
     let faux = FauxClaude::new(&facture_ht_seul(), "{}");
     let b = banc(&faux).await;

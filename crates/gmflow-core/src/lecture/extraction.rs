@@ -134,6 +134,17 @@ pub mod regle {
     /// Éco-participation du détail Excel donnée pour la ligne entière (somme des lignes +
     /// éco = HT de la facture) : ramenée à l'unité (÷ quantité).
     pub const ECO_PAR_LIGNE: &str = "eco_par_ligne";
+    /// Prix unitaire lu qui n'est imprimé nulle part et ne donne pas le montant de la ligne :
+    /// remplacé par le prix imprimé (montant ÷ quantité).
+    pub const PRIX_IMPRIME: &str = "prix_imprime";
+    /// Éco-participation unitaire lue avec plus de 2 décimales (total ÷ quantité) alors que le
+    /// document imprime l'éco unitaire : le prix imprimé est pris tel quel.
+    pub const ECO_IMPRIMEE: &str = "eco_imprimee";
+    /// Quantité en poids (kg) alors que le document imprime sous la ligne le nombre d'unités et
+    /// leur prix (« 10 pelotes à 0,70 € ») : ces valeurs imprimées sont prises.
+    pub const UNITES_IMPRIMEES: &str = "unites_imprimees";
+    /// Article sans quantité lue (gratuit : prix 0,00) alors que le document en imprime une.
+    pub const QUANTITE_IMPRIMEE: &str = "quantite_imprimee";
 }
 
 /// Les ajustements d'une ligne. Deux lignes qui ne diffèrent que par leur trace sont égales

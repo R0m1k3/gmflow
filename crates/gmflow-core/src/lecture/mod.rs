@@ -11,6 +11,7 @@ pub mod societe;
 pub mod tableau_articles;
 pub mod tableur;
 pub mod tranches;
+pub mod verif_texte;
 pub mod xml;
 
 /// Fichiers plus gros : non lus (Claude refuse au-delà) ; voir `limites` pour les autres bornes.

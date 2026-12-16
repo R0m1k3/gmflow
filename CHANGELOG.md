@@ -2,6 +2,26 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.24.1 — 16 décembre 2026
+
+- **Prix, éco-participations et quantités relus contre le texte de la facture** : quand ce que Claude
+  a lu contredit ce que la pièce imprime, c'est le texte qui l'emporte. MAPADIS (Le Nappage) : le prix
+  de 0,770 € n'est plus divisé par 30 (trame à 557,70 € au lieu de 36,16 €) ; même correction quand le
+  fichier électronique donne un prix « pour 30 » alors que le total de la ligne dit que c'est le prix
+  de l'unité. AUXENCE, DISTRIFIL : un prix qui ne donne pas le montant de la ligne est remplacé par
+  montant ÷ quantité quand les montants des lignes font le HT de la facture. TENDANCE : l'éco-mobilier
+  imprimé (0,01 ; 0,12) est repris tel quel au lieu de total ÷ quantité (0,0141 ; 0,122).
+- **Max Gründl** : une ligne vendue en kg mais dont la facture imprime « 10 pelotes à 0,70 € » donne
+  Qté 10 et PrixAchat 0,70 (le magasin vend des pelotes) ; l'article gratuit (« Instructions », 10 pc
+  à 0,00) garde sa quantité ; la rangée « INFO CLIENT » et la liste des articles non livrés ne sont
+  plus un article de la trame.
+- **GLAMA** : le récapitulatif par gamme imprimé avant le détail n'est plus lu comme des articles en
+  plus (quantités et trame doublées).
+- **Remise déjà dans le prix** : une remise de ligne lue (la TVA « 20,00 % » de JJA, 25 % de DISTRIFIL)
+  n'est plus appliquée une seconde fois par la matrice quand quantité × prix donne déjà le montant.
+- Les pièces déjà lues (pas encore validées) sont corrigées au démarrage du worker, sans Claude ni
+  « Relire » ; chaque changement est noté dans la trace de la ligne et au journal (`rattrapage`).
+
 ## 0.24.0 — 16 décembre 2026
 
 - **Trame : le BL et sa facture réunis.** Quand un BL est lié à une facture lue (même un seul BL),

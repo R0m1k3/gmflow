@@ -4,7 +4,7 @@ use quick_xml::Reader;
 use quick_xml::events::Event;
 use serde::Serialize;
 
-use crate::montant::Decimal;
+use crate::montant::{Decimal, dec};
 
 use super::extraction::{LIGNES_MAX, Ligne, lignes_utiles, numeros_utiles};
 
@@ -191,13 +191,23 @@ pub fn lire(xml: &[u8]) -> Option<DonneesXml> {
     }
     format?;
     d.type_doc = type_depuis_code(code_type.as_deref().unwrap_or("380")).into();
-    // Prix pour 100 unités (ou toute autre quantité de base) : ramené à l'unité.
+    // Prix pour 100 unités (ou toute autre quantité de base) : ramené à l'unité. Sauf quand le
+    // total de la ligne dit que le prix est déjà unitaire : MAPADIS imprime 0,77 pour une base de
+    // 30 (la quantité) et un total de 23,10 = 30 × 0,77, le prix n'est pas « pour 30 ».
     for (l, b) in d.lignes.iter_mut().zip(std::mem::take(&mut d.bases)) {
         if let (Some(p), Some(b)) = (l.prix_unitaire_ht, b)
             && b > Decimal::ZERO
             && b != Decimal::ONE
         {
-            l.prix_unitaire_ht = p.checked_div(b);
+            let colle = |pu: Decimal| match (l.quantite, l.montant_ht) {
+                (Some(q), Some(m)) => (q * pu - m).abs() <= (m.abs() * dec!(0.005)).max(dec!(0.02)),
+                _ => false,
+            };
+            let unitaire = p.checked_div(b);
+            if colle(p) && !unitaire.is_some_and(colle) {
+                continue;
+            }
+            l.prix_unitaire_ht = unitaire;
         }
     }
     d.lignes.iter_mut().for_each(Ligne::normaliser);

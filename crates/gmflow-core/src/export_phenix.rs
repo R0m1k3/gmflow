@@ -384,6 +384,22 @@ pub fn carton(l: &LigneBl) -> Carton {
     if q < p { Carton::Sur } else { Carton::Douteux }
 }
 
+/// Le montant de la ligne est quantité × prix unitaire sans que la remise y soit retranchée
+/// (DISTRIFIL « 15 × 1,5975 = 23,96 » avec 25 %, L3C) : le prix imprimé est déjà net, ou la
+/// remise lue n'en est pas une ; l'appliquer encore une fois retirerait deux fois la remise.
+fn prix_deja_net(l: &LigneBl, remise: Decimal) -> bool {
+    let (Some(q), Some(pu), Some(m)) = (
+        l.quantite.filter(|q| *q > ZERO),
+        l.prix_unitaire_ht.filter(|p| *p > ZERO),
+        l.montant_ht.filter(|m| *m > ZERO),
+    ) else {
+        return false;
+    };
+    let tolerance = (m * dec!(0.005)).max(dec!(0.02));
+    let net = Decimal::ONE - remise / Decimal::ONE_HUNDRED;
+    (q * pu - m).abs() <= tolerance && (q * pu * net - m).abs() > tolerance
+}
+
 /// Prix d'achat brut HT par unité et remise de la ligne (%). Un prix imprimé par colis est
 /// ramené à l'unité (le montant de la ligne dit lequel des deux colle). Sans prix unitaire,
 /// le montant divisé par la quantité (déjà net : pas de remise en plus).
@@ -393,7 +409,8 @@ pub fn prix_achat(l: &LigneBl) -> (Option<Decimal>, Option<Decimal>) {
     }
     let remise = l
         .remise_taux
-        .filter(|r| *r > ZERO && *r < Decimal::ONE_HUNDRED);
+        .filter(|r| *r > ZERO && *r < Decimal::ONE_HUNDRED)
+        .filter(|r| !prix_deja_net(l, *r));
     let u = unites(l);
     match l.prix_unitaire_ht.filter(|p| *p > ZERO) {
         Some(pu) if presentoir(l).is_some() => {
