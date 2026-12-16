@@ -1465,7 +1465,10 @@ fn decision_retenue_recalee_sur_le_prix_du_lot() {
     assert!(!p[0].a_decider());
     assert!(p[0].retenue);
     let pa: Vec<_> = p[0].enfants.iter().map(|e| e.prix_achat_ht).collect();
-    assert_eq!(pa, vec![Some(dec!(1.10)), Some(dec!(2.20)), Some(dec!(3.30))]);
+    assert_eq!(
+        pa,
+        vec![Some(dec!(1.10)), Some(dec!(2.20)), Some(dec!(3.30))]
+    );
     // Saisie sur cette pièce même : gardée telle quelle.
     let mut m = l.clone();
     m.decision_retenue = false;
@@ -1474,7 +1477,10 @@ fn decision_retenue_recalee_sur_le_prix_du_lot() {
         .iter()
         .map(|e| e.prix_achat_ht)
         .collect();
-    assert_eq!(pa, vec![Some(dec!(1.00)), Some(dec!(2.00)), Some(dec!(3.00))]);
+    assert_eq!(
+        pa,
+        vec![Some(dec!(1.00)), Some(dec!(2.00)), Some(dec!(3.00))]
+    );
 }
 
 /// Clés d'un article : gencod (sans espaces) puis référence (majuscules).

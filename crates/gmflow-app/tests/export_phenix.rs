@@ -720,24 +720,43 @@ async fn decision_de_lot_retenue_pour_la_piece_suivante() {
         pieces.push(d);
     }
     let etat = |d: i64| format!("/api/documents/{d}/export-phenix");
-    let r = app.requete("GET", &etat(pieces[1]), None, Some(&admin)).await;
+    let r = app
+        .requete("GET", &etat(pieces[1]), None, Some(&admin))
+        .await;
     assert_eq!(r.json["lots_a_decider"], 1, "{:?}", r.json);
 
     // « Ne pas créer » sur le BL : la facture ne le redemande pas.
     let r = app
-        .requete("GET", &format!("/api/documents/{}/lots", pieces[0]), None, Some(&admin))
+        .requete(
+            "GET",
+            &format!("/api/documents/{}/lots", pieces[0]),
+            None,
+            Some(&admin),
+        )
         .await;
     let ligne = r.json[0]["ligne_id"].as_i64().unwrap();
     let decision = format!("/api/documents/{}/lots/{ligne}", pieces[0]);
     let r = app
-        .requete("PUT", &decision, Some(json!({ "creer": false })), Some(&admin))
+        .requete(
+            "PUT",
+            &decision,
+            Some(json!({ "creer": false })),
+            Some(&admin),
+        )
         .await;
     assert_eq!(r.code, StatusCode::OK, "{:?}", r.json);
-    let r = app.requete("GET", &etat(pieces[1]), None, Some(&admin)).await;
+    let r = app
+        .requete("GET", &etat(pieces[1]), None, Some(&admin))
+        .await;
     assert_eq!(r.json["lots_a_decider"], 0, "{:?}", r.json);
     assert_eq!(r.json["trame_prete"], true);
     let r = app
-        .requete("GET", &format!("/api/documents/{}/lots", pieces[1]), None, Some(&admin))
+        .requete(
+            "GET",
+            &format!("/api/documents/{}/lots", pieces[1]),
+            None,
+            Some(&admin),
+        )
         .await;
     assert_eq!(r.json[0]["creer"], false);
     assert_eq!(r.json[0]["retenue"], true);
@@ -757,12 +776,19 @@ async fn decision_de_lot_retenue_pour_la_piece_suivante() {
     .execute(app.pool())
     .await
     .unwrap();
-    let r = app.requete("GET", &etat(pieces[0]), None, Some(&admin)).await;
+    let r = app
+        .requete("GET", &etat(pieces[0]), None, Some(&admin))
+        .await;
     assert_eq!(r.json["lots_a_decider"], 0, "{:?}", r.json);
 
     // Revenir sur la décision (depuis la facture) : de nouveau à décider partout.
     let r = app
-        .requete("GET", &format!("/api/documents/{}/lots", pieces[1]), None, Some(&admin))
+        .requete(
+            "GET",
+            &format!("/api/documents/{}/lots", pieces[1]),
+            None,
+            Some(&admin),
+        )
         .await;
     let ligne = r.json[0]["ligne_id"].as_i64().unwrap();
     let r = app
