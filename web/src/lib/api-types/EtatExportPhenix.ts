@@ -48,6 +48,11 @@ export type EtatExportPhenix = {
    */
   trame_commune: TrameCommune | null;
   /**
+   * BL sans aucun prix et sans facture lue qui lui soit liée : la trame n'aura ni prix ni
+   * quantités en unités avant l'arrivée de la facture (téléchargement avec confirmation).
+   */
+  prix_absents: boolean;
+  /**
    * La trame peut être téléchargée (tous les BL de la trame commune lus et cherchés, chaque
    * lot décidé).
    */

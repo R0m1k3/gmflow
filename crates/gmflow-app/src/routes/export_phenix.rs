@@ -59,6 +59,9 @@ pub struct EtatExportPhenix {
     /// Facture à plusieurs BL : la trame est un seul fichier avec les lignes de tous ses BL,
     /// qu'on la télécharge depuis l'un d'eux ou depuis la facture.
     pub trame_commune: Option<TrameCommune>,
+    /// BL sans aucun prix et sans facture lue qui lui soit liée : la trame n'aura ni prix ni
+    /// quantités en unités avant l'arrivée de la facture (téléchargement avec confirmation).
+    pub prix_absents: bool,
     /// La trame peut être téléchargée (tous les BL de la trame commune lus et cherchés, chaque
     /// lot décidé).
     pub trame_prete: bool,
@@ -146,6 +149,34 @@ async fn charger(etat: &Etat, acces: &Acces, id: i64) -> Resultat<Donnees> {
         m.alertes.insert(0, trame_piece::alerte_trop_long(p.piece));
     }
     let mut t = p.trame;
+    // La matrice reste celle de la pièce ouverte : son alerte de prix dit que la trame, elle, les prend sur la facture.
+    if p.commune.as_ref().is_some_and(|c| c.facture_reunie) {
+        for a in &mut m.alertes {
+            if a.message == "prix d'achat absent du BL" {
+                a.message =
+                    "prix d'achat absent du BL (matrice ; la trame le prend sur la facture)".into();
+            }
+        }
+    }
+    // BL sans aucun prix, sans facture réunie : un seul message à la place d'une alerte par ligne.
+    let prix_absents = p.piece == "BL"
+        && p.commune.as_ref().is_none_or(|c| !c.facture_reunie)
+        && export_phenix::sans_aucun_prix(&p.lignes);
+    if prix_absents {
+        let message = "Prix absents du BL : la trame sera complète quand la facture arrivera";
+        for e in [&mut m, &mut t] {
+            e.alertes
+                .retain(|a| a.message != "prix d'achat absent du BL");
+            e.alertes.insert(
+                0,
+                Alerte {
+                    rang: None,
+                    article: None,
+                    message: message.into(),
+                },
+            );
+        }
+    }
     let detail_attendu =
         p.piece == "facture" && gmflow_core::detail::detail_attendu(&etat.pool, id).await?;
     if !p.serveur {
@@ -181,6 +212,7 @@ async fn charger(etat: &Etat, acces: &Acces, id: i64) -> Resultat<Donnees> {
         matrice: fichier(&m),
         trame: fichier(&t),
         trame_commune: p.commune,
+        prix_absents,
         trame_prete: p.trame_prete,
         controle,
     };

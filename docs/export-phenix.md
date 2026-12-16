@@ -81,7 +81,32 @@ modèles du magasin :
   les n° des BL (« … - 0034857 + 0034912.xlsx »). Il n'est téléchargeable que quand chaque BL est
   lu et cherché au magasin. Les alertes des lignes d'un autre BL citent son n°. Un BL lié à
   plusieurs factures suit celle qui a le plus de BL. La matrice reste celle de la pièce ouverte.
-  Un seul BL lié : rien ne change.
+- **BL + facture réunis** (0.24.0, `export_phenix::reunir` / `trame_reunie`) : dès qu'un BL est lié
+  à une facture dont les lignes sont lues, même avec un seul BL, la trame réunit les deux pièces
+  (depuis le BL comme depuis la facture : même fichier ; nom du fichier = n° de la pièce ouverte
+  s'il n'y a qu'un BL).
+  - Appariement, dans cet ordre : gencod (zéros de tête ignorés), référence (normalisée : sans
+    espaces ni tirets, majuscules), désignation (normalisée). Deux gencods différents ne sont
+    jamais le même article. Plusieurs lignes de BL du même article se réunissent à une ligne de
+    facture.
+  - Ligne réunie : identité du BL (gencod, référence, désignation, colisage, lot décidé sur sa
+    ligne) ; quantité, prix d'achat, remise, éco-participation et TVA de la facture. Les règles
+    carton (« x N », quantité < N), présentoir et colis × PCB s'appliquent sur la ligne de la
+    **facture**, qui a les prix, avec le gencod et le colisage du BL (cas MyCandyShop : BL « Qté 1 »
+    sans prix, facture « 1 × 19,32 € » = 12 × 1,61 €).
+  - Article sur une seule pièce : repris, avec l'alerte « absent de la facture » ou « absent du BL » ;
+    quantité du BL (en unités, ou en cartons × PCB) ≠ quantité facturée : alerte. Les alertes de la
+    pièce ouverte gardent leur rang, celles de l'autre pièce citent son n°.
+  - Facture sans ligne lue, avec un seul BL : trame du BL seule, comme avant. La matrice reste celle
+    de la pièce ouverte (c'est la commande telle que la pièce la porte : y mêler les prix de la
+    facture changerait aussi les lignes qu'elle contient).
+  - Un lot reste identifié par la ligne du BL (`lot_decision.ligne_id`) ; un lot présent seulement
+    sur la facture l'est par la ligne de la facture.
+- **BL sans aucun prix et sans facture réunie** : `prix_absents` (état de l'export) ; une seule
+  alerte « Prix absents du BL : la trame sera complète quand la facture arrivera » remplace les
+  « prix d'achat absent du BL » ligne à ligne, et l'interface demande confirmation avant de
+  télécharger la trame. Aucun carton n'est converti sans facture : jamais de PCB ni de quantité
+  inventés.
 
 ## Contrôle de la trame (`gmflow_core::controle_trame`, 0.23.0)
 

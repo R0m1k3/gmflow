@@ -7,7 +7,7 @@ use std::io::Cursor;
 use calamine::{Data, Reader, Xlsx};
 use gmflow_core::articles_magasin::{self, ArticleMagasin, Composant, Recherche, Source};
 use gmflow_core::export_phenix::{
-    self, COLONNES_MATRICE, COLONNES_TRAME, Cellule, Colonnes, LigneBl, Rangee,
+    self, COLONNES_MATRICE, COLONNES_TRAME, Cellule, Colonnes, LigneBl, Ouverte, PieceTrame, Rangee,
 };
 use gmflow_core::lecture::extraction::Enfant;
 use gmflow_core::lots::{self, DecisionLot, EnfantLot, EtatLot, OrigineEnfants};
@@ -1492,4 +1492,342 @@ fn cles_d_un_article() {
     );
     assert_eq!(lots::cles(None, Some("RT-BOI667")), vec!["r:RT-BOI667"]);
     assert!(lots::cles(Some(" "), None).is_empty());
+}
+
+// ---- Trame BL + facture réunis (MyCandyShop : le BL n'a pas de prix, la facture pas de gencod) ----
+
+fn bl_candy(rang: i32, reference: &str, designation: &str, gencod: &str, pcb: Decimal) -> LigneBl {
+    LigneBl {
+        id: 100 + i64::from(rang),
+        rang,
+        reference: Some(reference.into()),
+        designation: Some(designation.into()),
+        gencod: Some(gencod.into()),
+        quantite: Some(dec!(1)),
+        pcb: Some(pcb),
+        ..Default::default()
+    }
+}
+
+fn facture_candy(
+    rang: i32,
+    reference: &str,
+    designation: &str,
+    pcb: Decimal,
+    pu: Decimal,
+) -> LigneBl {
+    LigneBl {
+        id: 200 + i64::from(rang),
+        rang,
+        reference: Some(reference.into()),
+        designation: Some(designation.into()),
+        quantite: Some(dec!(1)),
+        pcb: Some(pcb),
+        prix_unitaire_ht: Some(pu),
+        montant_ht: Some(pu),
+        taux_tva: Some(dec!(5.5)),
+        ..Default::default()
+    }
+}
+
+fn candy() -> (PieceTrame, PieceTrame) {
+    let bl = PieceTrame {
+        numero: Some("LI048372".into()),
+        lignes: vec![
+            bl_candy(
+                0,
+                "RT-BOI667",
+                "Monster Nitro Blue Flash 500 ml x 12",
+                "5056784917015",
+                dec!(12),
+            ),
+            bl_candy(
+                1,
+                "RT-BOI654",
+                "Pepsi Raspberry Ripple Zero Sugar 330ml x 24",
+                "4062139009329",
+                dec!(24),
+            ),
+            // Gencod du BL avec zéros en tête, absent de la facture : apparié par la référence.
+            bl_candy(
+                2,
+                "RT-BOI674",
+                "Monster Java Dubai Chocolate 443 ml x 12",
+                "070847901471",
+                dec!(12),
+            ),
+        ],
+    };
+    let facture = PieceTrame {
+        numero: Some("G048629".into()),
+        lignes: vec![
+            facture_candy(
+                0,
+                "RT-BOI667",
+                "Monster Nitro Blue Flash 500 ml x 12",
+                dec!(12),
+                dec!(19.32),
+            ),
+            facture_candy(
+                1,
+                "RT-BOI654",
+                "Pepsi Raspberry Ripple Zero Sugar 330ml x 24",
+                dec!(24),
+                dec!(19.2),
+            ),
+            facture_candy(
+                2,
+                "RT-BOI674",
+                "Monster Java Dubai Chocolate 443 ml x 12",
+                dec!(12),
+                dec!(58.68),
+            ),
+        ],
+    };
+    (bl, facture)
+}
+
+fn rangee_de<'a>(e: &'a export_phenix::Export, libelle: &str) -> &'a Rangee {
+    e.rangees
+        .iter()
+        .find(|r| txt(r, "LIBELLE").is_some_and(|l| l.contains(libelle)))
+        .unwrap_or_else(|| panic!("pas de rangée {libelle}"))
+}
+
+#[test]
+fn bl_et_facture_reunis_donnent_le_carton_en_unites_avec_le_gencod_du_bl() {
+    let (bl, facture) = candy();
+    // Seule, la trame du BL est fausse : Qté 1 sans prix.
+    let seule = export_phenix::trame(&bl.lignes, Some("R0041"), Colonnes::LesDeux);
+    assert_eq!(num(&seule.rangees[0], "Qté à commander"), Some(dec!(1)));
+    assert_eq!(num(&seule.rangees[0], "PrixAchat"), None);
+    // Réunis, depuis le BL comme depuis la facture : 12 × 1,61 avec le gencod du BL.
+    let depuis_bl = export_phenix::trame_reunie(
+        std::slice::from_ref(&bl),
+        &facture,
+        Ouverte::Bl(0),
+        Some("R0041"),
+        Colonnes::LesDeux,
+    );
+    let depuis_facture = export_phenix::trame_reunie(
+        std::slice::from_ref(&bl),
+        &facture,
+        Ouverte::Facture,
+        Some("R0041"),
+        Colonnes::LesDeux,
+    );
+    assert_eq!(depuis_bl.rangees, depuis_facture.rangees);
+    assert_eq!(depuis_bl.rangees.len(), 3);
+    let r = rangee_de(&depuis_bl, "MONSTER NITRO");
+    assert_eq!(num(r, "Qté à commander"), Some(dec!(12)));
+    assert_eq!(num(r, "PrixAchat"), Some(dec!(1.61)));
+    assert_eq!(txt(r, "Gencod"), Some("5056784917015"));
+    assert_eq!(txt(r, "Ref Fournisseur"), Some("RT-BOI667"));
+    assert_eq!(num(r, "Colisage"), Some(dec!(12)));
+    let r = rangee_de(&depuis_bl, "PEPSI");
+    assert_eq!(num(r, "Qté à commander"), Some(dec!(24)));
+    assert_eq!(num(r, "PrixAchat"), Some(dec!(0.8)));
+    // Gencod du BL sans clé GS1 valide ou non, l'appariement s'est fait par la référence.
+    let r = rangee_de(&depuis_bl, "JAVA");
+    assert_eq!(num(r, "Qté à commander"), Some(dec!(12)));
+    assert_eq!(num(r, "PrixAchat"), Some(dec!(4.89)));
+    // Aucune alerte de prix ni de quantité : les deux pièces sont d'accord.
+    assert!(
+        !depuis_bl
+            .alertes
+            .iter()
+            .any(|a| a.message.contains("prix") || a.message.contains("quantité")),
+        "{:?}",
+        depuis_bl.alertes
+    );
+}
+
+#[test]
+fn article_absent_d_une_des_deux_pieces_repris_avec_alerte() {
+    let (mut bl, mut facture) = candy();
+    // Pepsi seulement sur le BL ; un nouvel article seulement sur la facture.
+    facture.lignes.remove(1);
+    facture.lignes.push(facture_candy(
+        5,
+        "RT-NEW1",
+        "Fanta Fruit Punch 320 ml x 12",
+        dec!(12),
+        dec!(14.95),
+    ));
+    bl.lignes[1].prix_unitaire_ht = None;
+    let e = export_phenix::trame_reunie(
+        std::slice::from_ref(&bl),
+        &facture,
+        Ouverte::Bl(0),
+        None,
+        Colonnes::LesDeux,
+    );
+    // Toutes les lignes : 3 du BL + 1 de la facture.
+    assert_eq!(e.rangees.len(), 4);
+    let pepsi = rangee_de(&e, "PEPSI");
+    assert_eq!(num(pepsi, "PrixAchat"), None);
+    let fanta = rangee_de(&e, "FANTA");
+    assert_eq!(num(fanta, "Qté à commander"), Some(dec!(12)));
+    assert_eq!(num(fanta, "PrixAchat"), Some(dec!(1.2458)));
+    // Alerte du BL ouvert : son rang ; celle de la facture : n° de la facture dans le message.
+    let a = e
+        .alertes
+        .iter()
+        .find(|a| a.message == "absent de la facture")
+        .expect("alerte");
+    assert_eq!(a.rang, Some(1));
+    let a = e
+        .alertes
+        .iter()
+        .find(|a| a.message.ends_with(" : absent du BL") || a.message == "absent du BL")
+        .expect("alerte");
+    assert_eq!(a.rang, None);
+    assert!(
+        a.message
+            .starts_with("facture G048629, ligne 6 (Fanta Fruit Punch 320 ml x 12) : "),
+        "{}",
+        a.message
+    );
+    // Ouverte depuis la facture : c'est l'inverse.
+    let e = export_phenix::trame_reunie(
+        std::slice::from_ref(&bl),
+        &facture,
+        Ouverte::Facture,
+        None,
+        Colonnes::LesDeux,
+    );
+    let a = e
+        .alertes
+        .iter()
+        .find(|a| a.message.ends_with(" : absent du BL") || a.message == "absent du BL")
+        .expect("alerte");
+    assert_eq!(a.rang, Some(5));
+    let a = e
+        .alertes
+        .iter()
+        .find(|a| a.message.ends_with("absent de la facture"))
+        .expect("alerte");
+    assert!(
+        a.message.starts_with("BL LI048372, ligne 2 (Pepsi"),
+        "{}",
+        a.message
+    );
+}
+
+#[test]
+fn quantites_du_bl_et_de_la_facture_en_desaccord_signalees() {
+    let (bl, mut facture) = candy();
+    // La facture compte 2 cartons de Monster (2 × 38,64), le BL en livre 1.
+    facture.lignes[0].quantite = Some(dec!(2));
+    facture.lignes[0].prix_unitaire_ht = Some(dec!(19.32));
+    facture.lignes[0].montant_ht = Some(dec!(38.64));
+    let e = export_phenix::trame_reunie(
+        std::slice::from_ref(&bl),
+        &facture,
+        Ouverte::Bl(0),
+        None,
+        Colonnes::LesDeux,
+    );
+    let r = rangee_de(&e, "MONSTER NITRO");
+    assert_eq!(num(r, "Qté à commander"), Some(dec!(24)));
+    let a = e
+        .alertes
+        .iter()
+        .find(|a| a.message.contains("différente"))
+        .expect("alerte de quantité");
+    assert_eq!(a.rang, Some(0));
+    assert_eq!(
+        a.message,
+        "quantité du BL (12) différente de celle de la facture (24)"
+    );
+    // Les autres lignes, d'accord, ne signalent rien.
+    assert_eq!(
+        e.alertes
+            .iter()
+            .filter(|a| a.message.contains("différente"))
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn presentoir_pyragric_applique_sur_la_facture_avec_le_gencod_du_bl() {
+    // Le gencod n'est imprimé que sur le BL : la règle du présentoir s'applique quand même.
+    let bl = PieceTrame {
+        numero: Some("BL9".into()),
+        lignes: vec![LigneBl {
+            id: 1,
+            rang: 0,
+            reference: Some("P052189".into()),
+            designation: Some("CLAC'DOIGT LE TIGRE PRESENTOIR X 50 BOITES".into()),
+            gencod: Some("3219030001896".into()),
+            quantite: Some(dec!(60)),
+            ..Default::default()
+        }],
+    };
+    let facture = PieceTrame {
+        numero: Some("126120084".into()),
+        lignes: vec![LigneBl {
+            id: 2,
+            rang: 0,
+            reference: Some("P052189".into()),
+            designation: Some("CLAC'DOIGT LE TIGRE PRESENTOIR X 50 BOITES".into()),
+            quantite: Some(dec!(60)),
+            prix_unitaire_ht: Some(dec!(11.5)),
+            montant_ht: Some(dec!(690)),
+            ..Default::default()
+        }],
+    };
+    let e = export_phenix::trame_reunie(
+        std::slice::from_ref(&bl),
+        &facture,
+        Ouverte::Bl(0),
+        None,
+        Colonnes::LesDeux,
+    );
+    assert_eq!(num(&e.rangees[0], "Qté à commander"), Some(dec!(3000)));
+    assert_eq!(num(&e.rangees[0], "PrixAchat"), Some(dec!(0.23)));
+    assert!(
+        !e.alertes.iter().any(|a| a.message.contains("différente")),
+        "{:?}",
+        e.alertes
+    );
+}
+
+#[test]
+fn bl_sans_prix_et_sans_facture_reconnu() {
+    let (bl, facture) = candy();
+    assert!(export_phenix::sans_aucun_prix(&bl.lignes));
+    assert!(!export_phenix::sans_aucun_prix(&facture.lignes));
+    assert!(!export_phenix::sans_aucun_prix(&[]));
+    // Un seul prix suffit : ce n'est plus « BL sans prix ».
+    let mut un_prix = bl.lignes.clone();
+    un_prix[0].prix_unitaire_ht = Some(dec!(1));
+    assert!(!export_phenix::sans_aucun_prix(&un_prix));
+}
+
+#[test]
+fn lot_du_bl_garde_sa_ligne_apres_reunion() {
+    // Le lot est décidé sur la ligne du BL (son id) : la ligne réunie la garde.
+    let mut malle_bl = malle(Some(true));
+    malle_bl.id = 42;
+    let mut ligne_facture = malle_bl.clone();
+    ligne_facture.id = 77;
+    ligne_facture.decision = None;
+    ligne_facture.enfants = vec![];
+    ligne_facture.gencod = None;
+    let r = export_phenix::reunir(
+        &[PieceTrame {
+            numero: None,
+            lignes: vec![malle_bl.clone()],
+        }],
+        &PieceTrame {
+            numero: None,
+            lignes: vec![ligne_facture],
+        },
+    );
+    assert_eq!(r.lignes.len(), 1);
+    assert_eq!(r.lignes[0].id, 42);
+    assert!(r.lignes[0].decision.is_some());
+    assert!(!r.lignes[0].enfants.is_empty());
 }

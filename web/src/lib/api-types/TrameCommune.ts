@@ -5,4 +5,9 @@ export type TrameCommune = {
   facture_id: number;
   facture_numero: string | null;
   bl: Array<BlTrame>;
+  /**
+   * Les lignes de la facture sont réunies à celles des BL (prix, quantités facturées) ; sinon
+   * seulement les lignes des BL (facture pas encore lue, ou plusieurs BL).
+   */
+  facture_reunie: boolean;
 };
