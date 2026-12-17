@@ -7,7 +7,8 @@ use std::io::Cursor;
 use calamine::{Data, Reader, Xlsx};
 use gmflow_core::articles_magasin::{self, ArticleMagasin, Composant, Recherche, Source};
 use gmflow_core::export_phenix::{
-    self, COLONNES_MATRICE, COLONNES_TRAME, Cellule, Colonnes, LigneBl, Ouverte, PieceTrame, Rangee,
+    self, COLONNES_MATRICE, COLONNES_TRAME, Cellule, Colonnes, LigneBl, Ouverte, PieceTrame,
+    Rangee, ReglagesTrame,
 };
 use gmflow_core::lecture::extraction::Enfant;
 use gmflow_core::lots::{self, DecisionLot, EnfantLot, EtatLot, OrigineEnfants};
@@ -1863,4 +1864,99 @@ fn lot_du_bl_garde_sa_ligne_apres_reunion() {
     assert_eq!(r.lignes[0].id, 42);
     assert!(r.lignes[0].decision.is_some());
     assert!(!r.lignes[0].enfants.is_empty());
+}
+
+fn article_tva(rang: i32, designation: &str, taux: Option<Decimal>) -> LigneBl {
+    LigneBl {
+        rang,
+        reference: Some(format!("R{rang}")),
+        designation: Some(designation.into()),
+        quantite: Some(dec!(2)),
+        prix_unitaire_ht: Some(dec!(3.50)),
+        taux_tva: taux,
+        ..Default::default()
+    }
+}
+
+#[test]
+fn tva_dans_la_trame_seulement_si_le_fournisseur_le_demande() {
+    let lignes = [
+        article_tva(0, "BOUGIE", Some(dec!(20.00))),
+        article_tva(1, "LIVRE", Some(dec!(5.5))),
+        article_tva(2, "SANS TAUX", None),
+        article_tva(3, "TAUX ABERRANT", Some(dec!(120))),
+    ];
+    // Par défaut : TauxTva vide, aucune alerte de TVA (le magasin la saisit).
+    let e = export_phenix::trame(&lignes, Some("X001"), Colonnes::LesDeux);
+    assert!(e.rangees.iter().all(|r| val(r, "TauxTva").is_none()));
+    assert!(!e.alertes.iter().any(|a| a.message.contains("TVA")));
+
+    let reglages = ReglagesTrame {
+        colonnes: Colonnes::LesDeux,
+        tva: true,
+    };
+    let e = export_phenix::trame(&lignes, Some("X001"), reglages);
+    assert_eq!(num(&e.rangees[0], "TauxTva"), Some(dec!(20)));
+    assert_eq!(num(&e.rangees[1], "TauxTva"), Some(dec!(5.5)));
+    // Jamais inventé : case vide et alerte quand la pièce n'en donne pas (ou un taux impossible).
+    assert_eq!(val(&e.rangees[2], "TauxTva"), None);
+    assert_eq!(val(&e.rangees[3], "TauxTva"), None);
+    let alertes: Vec<_> = e
+        .alertes
+        .iter()
+        .filter(|a| a.message.contains("TauxTva"))
+        .map(|a| a.rang)
+        .collect();
+    assert_eq!(alertes, [Some(2), Some(3)]);
+
+    // Le fichier : la colonne TauxTva porte le nombre.
+    let (_, rangees) = lire(export_phenix::xlsx_trame(&e).unwrap());
+    let i = rangees[0]
+        .iter()
+        .position(|h| *h == Data::String("TauxTva".into()))
+        .unwrap();
+    assert_eq!(rangees[1][i], Data::Float(20.0));
+    assert_eq!(rangees[2][i], Data::Float(5.5));
+}
+
+#[test]
+fn tva_des_composants_d_un_lot_cree() {
+    let mut l = malle(Some(true));
+    l.taux_tva = Some(dec!(20));
+    let reglages = ReglagesTrame {
+        colonnes: Colonnes::LesDeux,
+        tva: true,
+    };
+    let e = export_phenix::trame(&[l], Some("J009"), reglages);
+    assert!(e.rangees.len() > 1);
+    assert!(
+        e.rangees
+            .iter()
+            .all(|r| num(r, "TauxTva") == Some(dec!(20)))
+    );
+}
+
+#[test]
+fn tva_de_la_facture_dans_la_trame_reunie() {
+    let bl = PieceTrame {
+        numero: Some("BL1".into()),
+        lignes: vec![LigneBl {
+            gencod: Some("3700000000013".into()),
+            ..article_tva(0, "BOUGIE", None)
+        }],
+    };
+    let facture = PieceTrame {
+        numero: Some("F1".into()),
+        lignes: vec![LigneBl {
+            gencod: Some("3700000000013".into()),
+            ..article_tva(0, "BOUGIE", Some(dec!(20)))
+        }],
+    };
+    let reglages = ReglagesTrame {
+        colonnes: Colonnes::LesDeux,
+        tva: true,
+    };
+    let e = export_phenix::trame_reunie(&[bl], &facture, Ouverte::Bl(0), Some("X001"), reglages);
+    assert_eq!(e.rangees.len(), 1);
+    assert_eq!(num(&e.rangees[0], "TauxTva"), Some(dec!(20)));
 }

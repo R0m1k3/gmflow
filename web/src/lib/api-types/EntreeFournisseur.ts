@@ -23,4 +23,5 @@ export type EntreeFournisseur = {
   prefixes_codes?: Array<string>;
   colonnes_export?: ColonnesExport | null;
   factures_excel?: FacturesExcel | null;
+  tva_trame?: boolean;
 };

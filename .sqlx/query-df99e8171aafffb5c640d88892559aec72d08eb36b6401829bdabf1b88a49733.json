@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select d.type, d.numero, coalesce(f.nom, d.fournisseur_nom) as fournisseur,\n                  d.magasin_demande_le, d.magasin_verifie_le, d.magasin_erreur,\n                  coalesce(f.colonnes_export, g.colonnes_export) as colonnes,\n                  d.montant_ht, d.remise_ht, d.remise_taux, d.annexes_ht,\n                  coalesce((d.confiance->>'lignes_tronquees')::boolean, false) as \"tronque!\"\n           from document d left join fournisseur f on f.id = d.fournisseur_id\n           left join fournisseur g on g.id = f.groupe_id\n           where d.id = $1",
+  "query": "select d.type, d.numero, coalesce(f.nom, d.fournisseur_nom) as fournisseur,\n                  d.magasin_demande_le, d.magasin_verifie_le, d.magasin_erreur,\n                  coalesce(f.colonnes_export, g.colonnes_export) as colonnes,\n                  (coalesce(f.tva_trame, false) or coalesce(g.tva_trame, false)) as \"tva!\",\n                  d.montant_ht, d.remise_ht, d.remise_taux, d.annexes_ht,\n                  coalesce((d.confiance->>'lignes_tronquees')::boolean, false) as \"tronque!\"\n           from document d left join fournisseur f on f.id = d.fournisseur_id\n           left join fournisseur g on g.id = f.groupe_id\n           where d.id = $1",
   "describe": {
     "columns": [
       {
@@ -72,6 +72,12 @@
       },
       {
         "ordinal": 7,
+        "name": "tva!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
         "name": "montant_ht",
         "type_info": "Numeric",
         "origin": {
@@ -82,7 +88,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "remise_ht",
         "type_info": "Numeric",
         "origin": {
@@ -93,7 +99,7 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "remise_taux",
         "type_info": "Numeric",
         "origin": {
@@ -104,7 +110,7 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "annexes_ht",
         "type_info": "Numeric",
         "origin": {
@@ -115,7 +121,7 @@
         }
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "tronque!",
         "type_info": "Bool",
         "origin": "Expression"
@@ -134,6 +140,7 @@
       true,
       true,
       null,
+      null,
       true,
       true,
       true,
@@ -141,5 +148,5 @@
       null
     ]
   },
-  "hash": "732fb2e69a5fae8f7e5e08888ec7528172851c5cf17139b0a9bbc8a71a3576b0"
+  "hash": "df99e8171aafffb5c640d88892559aec72d08eb36b6401829bdabf1b88a49733"
 }

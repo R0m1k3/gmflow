@@ -27,4 +27,5 @@ export type ChangementsFournisseur = {
   prefixes_codes?: Array<string> | null;
   colonnes_export?: ColonnesExport | null;
   factures_excel?: FacturesExcel | null;
+  tva_trame?: boolean | null;
 };

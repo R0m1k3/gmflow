@@ -6,7 +6,7 @@ modèles du magasin :
 | Fichier | Sert à | Colonnes remplies |
 |---|---|---|
 | **Matrice d'intégration** (onglet `Feuil1`) | intégrer la commande ; le fournisseur se choisit dans Phénix | une rangée par ligne du BL, telle quelle (un lot reste sa ligne) : `GENCOD`, `REFERENCE`, `QTECDE`, `PA`, `REMISE ` (avec l'espace du modèle) |
-| **Trame BO Phénix** (onglet `TRAME MODELE`, en premier) | créer les fiches produits **qui n'existent pas** au magasin | N° de ligne, Fournisseur (code BO Phénix), réf., gencod, libellé, colisage, quantité à commander, prix d'achat, DEEE HT, Ecomob HT, PV conseillé ; pour un lot créé : ses composants (voir « Lots »). TVA, prix de vente et famille laissés vides : le magasin les saisit |
+| **Trame BO Phénix** (onglet `TRAME MODELE`, en premier) | créer les fiches produits **qui n'existent pas** au magasin | N° de ligne, Fournisseur (code BO Phénix), réf., gencod, libellé, colisage, quantité à commander, prix d'achat, DEEE HT, Ecomob HT, PV conseillé ; pour un lot créé : ses composants (voir « Lots »). Prix de vente et famille laissés vides : le magasin les saisit. TVA vide aussi, sauf pour les fournisseurs réglés « Trame Phénix : colonne TauxTva : taux lu sur la pièce » (`fournisseur.tva_trame`, ou celui du groupe) : taux imprimé sur la ligne, alerte s'il manque |
 
 ## Règles
 

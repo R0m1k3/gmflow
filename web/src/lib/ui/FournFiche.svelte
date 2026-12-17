@@ -15,6 +15,12 @@
     excel_seul: 'L’Excel seul'
   };
 
+  /** Colonne « TauxTva » de la trame Phénix (clé '' : vide). */
+  export const TVA_TRAME: Record<'' | 'oui', string> = {
+    '': 'Vide : le magasin saisit la TVA',
+    oui: 'Taux lu sur la pièce'
+  };
+
   /** Fiche fournisseur en saisie (chaînes, comme les champs). */
   export interface EditionFournisseur {
     nom: string;
@@ -40,6 +46,8 @@
     colonnes_export: '' | 'ref' | 'gencod';
     /** '' : automatique. */
     factures_excel: '' | 'pdf_puis_excel' | 'excel_seul';
+    /** '' : TauxTva vide (ou le réglage du groupe). */
+    tva_trame: '' | 'oui';
     groupe_id: number | null;
   }
 
@@ -63,6 +71,7 @@
       prefixes_codes: f.prefixes_codes.join(', '),
       colonnes_export: f.colonnes_export ?? '',
       factures_excel: f.factures_excel ?? '',
+      tva_trame: f.tva_trame ? 'oui' : '',
       groupe_id: f.groupe_id
     };
   }
@@ -93,6 +102,7 @@
         .filter(Boolean),
       colonnes_export: x.colonnes_export === '' ? null : x.colonnes_export,
       factures_excel: x.factures_excel === '' ? null : x.factures_excel,
+      tva_trame: x.tva_trame === 'oui',
       prefixes_codes: x.prefixes_codes
         .split(/[\n,;\s]+/)
         .map((p) => p.trim())
@@ -214,6 +224,7 @@
     const c: { libelle: string; valeur: string; mono?: boolean; multi?: boolean; toujours?: boolean }[] = [
       { libelle: 'Code BO Phénix', valeur: f.code_gestion ?? '', mono: true, toujours: true },
       { libelle: 'Export Phénix', valeur: COLONNES_EXPORT[f.colonnes_export ?? ''], toujours: true },
+      { libelle: 'TVA dans la trame', valeur: TVA_TRAME[f.tva_trame ? 'oui' : ''], toujours: true },
       { libelle: 'Factures en Excel', valeur: FACTURES_EXCEL[f.factures_excel ?? ''], toujours: true }
     ];
     if (!estGroupe) c.push({ libelle: 'Noms sur les documents', valeur: f.noms_documents.join(', ') });
@@ -542,6 +553,16 @@
               options={Object.entries(COLONNES_EXPORT).map(([valeur, libelle]) => ({ valeur, libelle }))}
               erreur={fautes.colonnes_export}
               aide="Référence et/ou gencod imprimés sur les BL de ce fournisseur, dans la matrice et la trame (une marque sans réglage suit son groupe)"
+            />
+          </div>
+          <div class="plein">
+            <Champ
+              libelle="Trame Phénix : colonne TauxTva"
+              type="select"
+              bind:valeur={ed.tva_trame}
+              options={Object.entries(TVA_TRAME).map(([valeur, libelle]) => ({ valeur, libelle }))}
+              erreur={fautes.tva_trame}
+              aide="« Taux lu sur la pièce » : la trame reprend le taux de TVA imprimé sur chaque ligne du BL ou de la facture (case vide et alerte s’il n’y est pas). Le réglage d’un groupe vaut pour ses marques"
             />
           </div>
           <div class="plein">

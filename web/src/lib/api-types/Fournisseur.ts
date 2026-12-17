@@ -49,6 +49,11 @@ export type Fournisseur = {
    * (le tableur est la facture) ; absent : automatique (`gmflow_core::detail`).
    */
   factures_excel: FacturesExcel | null;
+  /**
+   * Trame BO Phénix : colonne « TauxTva » remplie avec le taux lu sur la pièce (le réglage
+   * du groupe vaut aussi pour ses marques).
+   */
+  tva_trame: boolean;
   fusionne_dans: number | null;
   cree_le: string;
 };
