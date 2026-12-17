@@ -166,6 +166,24 @@ impl Colonnes {
     }
 }
 
+/// Réglages de la trame venant de la fiche fournisseur (sinon de son groupe).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ReglagesTrame {
+    pub colonnes: Colonnes,
+    /// `fournisseur.tva_trame` : « TauxTva » rempli avec le taux lu sur la pièce (vide sinon,
+    /// le magasin saisit la TVA).
+    pub tva: bool,
+}
+
+impl From<Colonnes> for ReglagesTrame {
+    fn from(colonnes: Colonnes) -> Self {
+        Self {
+            colonnes,
+            tva: false,
+        }
+    }
+}
+
 /// Ligne de BL telle que lue, avec l'article retrouvé au magasin.
 #[derive(Debug, Clone, Default)]
 pub struct LigneBl {
@@ -564,7 +582,12 @@ fn eco(v: Option<Decimal>) -> Option<Cellule> {
 /// colisage 1, prix d'achat et PV conseillé ; ni quantité ni éco-participation, que Phénix
 /// calcule), « NUMERO DE LOT » = n° de ligne de la mère, sur un fond propre au lot. Toutes les
 /// lignes sont numérotées (« NUMERO LIGNE »).
-pub fn trame(lignes: &[LigneBl], fournisseur: Option<&str>, colonnes: Colonnes) -> Export {
+pub fn trame(
+    lignes: &[LigneBl],
+    fournisseur: Option<&str>,
+    reglages: impl Into<ReglagesTrame>,
+) -> Export {
+    let ReglagesTrame { colonnes, tva } = reglages.into();
     let mut e = Export::default();
     if fournisseur.is_none() {
         e.alertes.push(Alerte {
@@ -656,6 +679,17 @@ pub fn trame(lignes: &[LigneBl], fournisseur: Option<&str>, colonnes: Colonnes) 
         pousser(&mut r, "Qté à commander", nombre(q));
         pousser(&mut r, "PV_Conseille", nombre(l.pv_conseille));
         pousser(&mut r, "PrixAchat", nombre(pa));
+        let taux = taux_tva(l);
+        if tva {
+            pousser(&mut r, "TauxTva", nombre(taux));
+            if taux.is_none() {
+                alerte(
+                    &mut e.alertes,
+                    l,
+                    "taux de TVA absent de la pièce : colonne TauxTva vide, à saisir dans Phénix",
+                );
+            }
+        }
         pousser(&mut r, "DEEE HT", eco(l.deee_ht));
         pousser(&mut r, "Ecomob HT", eco(l.ecomob_ht));
         e.rangees.push(r);
@@ -707,6 +741,10 @@ pub fn trame(lignes: &[LigneBl], fournisseur: Option<&str>, colonnes: Colonnes) 
             pousser(&mut r, "Colisage", nombre(Some(Decimal::ONE)));
             pousser(&mut r, "PrixAchat", nombre(c.prix_achat_ht));
             pousser(&mut r, "PV_Conseille", nombre(c.pv_conseille));
+            if tva {
+                // Le taux de la mère : un composant est vendu au même taux que son lot.
+                pousser(&mut r, "TauxTva", nombre(taux_tva(l)));
+            }
             if c.prix_achat_ht.is_none() {
                 alerte(
                     &mut e.alertes,
@@ -719,6 +757,14 @@ pub fn trame(lignes: &[LigneBl], fournisseur: Option<&str>, colonnes: Colonnes) 
         }
     }
     e
+}
+
+/// Taux de TVA (en %, « 20 », « 5,5 ») lu sur la ligne ; un taux hors des taux possibles
+/// (0 à 100 %) n'est pas repris.
+fn taux_tva(l: &LigneBl) -> Option<Decimal> {
+    l.taux_tva
+        .filter(|t| *t >= ZERO && *t <= dec!(100))
+        .map(|t| t.normalize())
 }
 
 /// Pièce d'une trame commune : son n° et ses lignes (un BL, ou la facture qui les réunit).
@@ -1031,7 +1077,7 @@ pub fn trame_commune(
     pieces: &[PieceTrame],
     courant: Option<usize>,
     fournisseur: Option<&str>,
-    colonnes: Colonnes,
+    reglages: impl Into<ReglagesTrame>,
 ) -> Export {
     let mut r = Reunion::default();
     for (p, piece) in pieces.iter().enumerate() {
@@ -1047,7 +1093,7 @@ pub fn trame_commune(
         }
     }
     let ouverte = courant.map_or(Ouverte::Aucune, Ouverte::Bl);
-    exporter(r, pieces, None, ouverte, fournisseur, colonnes)
+    exporter(r, pieces, None, ouverte, fournisseur, reglages.into())
 }
 
 /// Trame réunissant les BL liés à une facture et cette facture (voir [`reunir`]) : gencod,
@@ -1059,7 +1105,7 @@ pub fn trame_reunie(
     facture: &PieceTrame,
     ouverte: Ouverte,
     fournisseur: Option<&str>,
-    colonnes: Colonnes,
+    reglages: impl Into<ReglagesTrame>,
 ) -> Export {
     exporter(
         reunir(bls, facture),
@@ -1067,7 +1113,7 @@ pub fn trame_reunie(
         Some(facture),
         ouverte,
         fournisseur,
-        colonnes,
+        reglages.into(),
     )
 }
 
@@ -1077,9 +1123,9 @@ fn exporter(
     facture: Option<&PieceTrame>,
     ouverte: Ouverte,
     fournisseur: Option<&str>,
-    colonnes: Colonnes,
+    reglages: ReglagesTrame,
 ) -> Export {
-    let mut e = trame(&r.lignes, fournisseur, colonnes);
+    let mut e = trame(&r.lignes, fournisseur, reglages);
     for (idx, message) in &r.notes {
         alerte(&mut e.alertes, &r.lignes[*idx], message.clone());
     }

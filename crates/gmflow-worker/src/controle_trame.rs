@@ -75,6 +75,11 @@ pub fn prompt(p: &TramePiece, textes: &[(Option<String>, String)], pdf: bool) ->
             "Colonnes d'identification : gencod seulement (la colonne Ref Fournisseur reste vide exprès).\n"
         }
     });
+    if p.tva {
+        s.push_str(
+            "Colonne TauxTva : remplie avec le taux de TVA imprimé sur chaque ligne de la pièce.\n",
+        );
+    }
     if let Some(ht) = p.totaux.ht {
         s.push_str(&format!(
             "Total HT lu sur la pièce : {} (à titre indicatif, vérifie-le sur le texte).\n",

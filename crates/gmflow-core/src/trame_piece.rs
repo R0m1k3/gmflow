@@ -9,7 +9,9 @@ use time::OffsetDateTime;
 
 use crate::articles_magasin;
 use crate::controle_trame::Totaux;
-use crate::export_phenix::{self, Alerte, Colonnes, Export, LigneBl, Ouverte, PieceTrame};
+use crate::export_phenix::{
+    self, Alerte, Colonnes, Export, LigneBl, Ouverte, PieceTrame, ReglagesTrame,
+};
 use crate::lots::{self, Lot};
 use crate::montant::Decimal;
 use crate::serveur_api;
@@ -53,6 +55,8 @@ pub struct TramePiece {
     pub fournisseur: Option<String>,
     pub lignes: Vec<LigneBl>,
     pub colonnes: Colonnes,
+    /// « TauxTva » rempli avec le taux lu sur la pièce (`fournisseur.tva_trame`).
+    pub tva: bool,
     pub code: Option<String>,
     /// Pièce trop longue pour être lue en entier.
     pub tronque: bool,
@@ -252,6 +256,7 @@ pub async fn trame_de_la_piece(pool: &PgPool, id: i64) -> anyhow::Result<Option<
         r#"select d.type, d.numero, coalesce(f.nom, d.fournisseur_nom) as fournisseur,
                   d.magasin_demande_le, d.magasin_verifie_le, d.magasin_erreur,
                   coalesce(f.colonnes_export, g.colonnes_export) as colonnes,
+                  (coalesce(f.tva_trame, false) or coalesce(g.tva_trame, false)) as "tva!",
                   d.montant_ht, d.remise_ht, d.remise_taux, d.annexes_ht,
                   coalesce((d.confiance->>'lignes_tronquees')::boolean, false) as "tronque!"
            from document d left join fournisseur f on f.id = d.fournisseur_id
@@ -287,6 +292,10 @@ pub async fn trame_de_la_piece(pool: &PgPool, id: i64) -> anyhow::Result<Option<
         d.magasin_erreur.as_deref(),
     );
     let colonnes = Colonnes::depuis(d.colonnes.as_deref());
+    let reglages = ReglagesTrame {
+        colonnes,
+        tva: d.tva,
+    };
     let commune = trame_commune(pool, id, piece == "facture", serveur).await?;
     let (t, commune, trame_prete, numero_trame, lots_trame, totaux, controle_id, sources) =
         match commune {
@@ -335,11 +344,11 @@ pub async fn trame_de_la_piece(pool: &PgPool, id: i64) -> anyhow::Result<Option<
                             &f.piece,
                             ouverte,
                             code.as_deref(),
-                            colonnes,
+                            reglages,
                         )
                     }
                     None => {
-                        export_phenix::trame_commune(&pieces, courant, code.as_deref(), colonnes)
+                        export_phenix::trame_commune(&pieces, courant, code.as_deref(), reglages)
                     }
                 };
                 for (i, b) in c.bl.iter().enumerate().rev() {
@@ -401,7 +410,7 @@ pub async fn trame_de_la_piece(pool: &PgPool, id: i64) -> anyhow::Result<Option<
                 )
             }
             None => {
-                let mut t = export_phenix::trame(&lignes, code.as_deref(), colonnes);
+                let mut t = export_phenix::trame(&lignes, code.as_deref(), reglages);
                 if d.tronque {
                     t.alertes.insert(0, trop_long(piece));
                 }
@@ -439,6 +448,7 @@ pub async fn trame_de_la_piece(pool: &PgPool, id: i64) -> anyhow::Result<Option<
         fournisseur: d.fournisseur,
         lignes,
         colonnes,
+        tva: reglages.tva,
         code,
         tronque: d.tronque,
         serveur,

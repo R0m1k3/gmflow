@@ -2,6 +2,16 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.25.0 — 17 décembre 2026
+
+- **TVA dans la trame, fournisseur par fournisseur** : nouveau réglage de la fiche fournisseur
+  « Trame Phénix : colonne TauxTva » (admin). « Taux lu sur la pièce » remplit la colonne TauxTva
+  avec le taux imprimé sur chaque ligne du BL ou de la facture (20, 5,5…) ; les composants d'un lot
+  créé prennent le taux du lot ; une trame BL + facture prend celui de la facture. Taux absent de la
+  pièce : case vide et alerte, jamais de taux inventé. Par défaut, la colonne reste vide comme avant.
+  Le réglage d'un groupe vaut pour ses marques. Le contrôle des trames relit aussi ce taux.
+- Migration 0046 (`fournisseur.tva_trame`) : mettre à jour l'app et le worker ensemble.
+
 ## 0.24.1 — 16 décembre 2026
 
 - **Prix, éco-participations et quantités relus contre le texte de la facture** : quand ce que Claude

@@ -466,6 +466,8 @@ la pièce donne les deux) ; jamais inventée ; entière, sauf article vendu à l
 l'unité quand il est imprimé au colis, au carton ou au présentoir ; quantité × PrixAchat × (1 - \
 remise de ligne) = montant HT imprimé de la ligne ;\n\
 - « DEEE HT » et « Ecomob HT » = éco-participation par unité (0 quand la pièce n'en imprime pas) ;\n\
+- « TauxTva », quand il est rempli = le taux de TVA de la ligne imprimé sur la pièce, en % (20, \
+5,5) ; vide s'il n'y est pas ;\n\
 - « Ref Fournisseur » et « Gencod » = ceux imprimés (gencod vide s'il est invalide) ; « LIBELLE » \
 = la désignation en majuscules ;\n\
 - un lot créé est suivi de ses composants (colonne « NUMERO DE LOT » = n° de rangée de la mère, \
@@ -473,13 +475,13 @@ références « /1 », libellés « T1 »…) : ni quantité ni éco-participati
 normal ; ne les compare pas à la pièce ligne à ligne, seul le prix du lot compte.\n\
 \n\
 Pour chaque rangée, compare avec la ligne de la pièce : référence, gencod, quantité, prix \
-d'achat, éco-participation. Cherche aussi les articles de la pièce absents de la trame, les \
+d'achat, éco-participation, taux de TVA s'il est rempli. Cherche aussi les articles de la pièce absents de la trame, les \
 rangées qui ne correspondent à aucun article (lignes d'information, de port, de total, \
 d'adresse), et compare le total (Σ quantité × PrixAchat + éco-participations) au total HT imprimé \
 (remises de pied et frais annexes pris en compte).\n\
 \n\
 Gravité : « grave » = une valeur fausse qui fausserait le stock ou les coûts (quantité, prix \
-d'achat, éco-participation, gencod ou référence d'un autre article, article manquant ou en trop, \
+d'achat, éco-participation, taux de TVA, gencod ou référence d'un autre article, article manquant ou en trop, \
 total qui ne tombe pas) ; « a_regarder » = un libellé différent, un doute de lecture, une \
 ambiguïté. Au plus 15 écarts : quand la même erreur se répète sur de nombreuses rangées (un \
 prix divisé par la quantité partout, par exemple), donne les 5 premières rangées touchées, puis un \

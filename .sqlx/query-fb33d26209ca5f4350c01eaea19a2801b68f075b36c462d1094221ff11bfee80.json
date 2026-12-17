@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "insert into fournisseur (nom, nom_normalise, siret, tva, domaines, statut,\n                                    societe_defaut_id, format_bl, notes, code_gestion,\n                                    adresse, telephone, email, interlocuteur, conditions_paiement,\n                                    groupe_id, noms_documents, prefixes_codes, colonnes_export,\n                                    factures_excel)\n           values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19,\n                   $20)\n           returning id, nom, code_gestion, siret, tva, domaines, statut, societe_defaut_id,\n                     (select raison_sociale from societe where id = societe_defaut_id) as \"societe_defaut?\",\n                     format_bl, notes, adresse, telephone, email, interlocuteur, conditions_paiement,\n                  groupe_id, (select g.nom from fournisseur g where g.id = fournisseur.groupe_id) as \"groupe?\",\n                  noms_documents, prefixes_codes, colonnes_export, factures_excel, fusionne_dans, cree_le",
+  "query": "select id, nom, code_gestion, siret, tva, domaines, statut, societe_defaut_id,\n                  (select raison_sociale from societe where id = societe_defaut_id) as \"societe_defaut?\",\n                  format_bl, notes, adresse, telephone, email, interlocuteur, conditions_paiement,\n                  groupe_id, (select g.nom from fournisseur g where g.id = fournisseur.groupe_id) as \"groupe?\",\n                  noms_documents, prefixes_codes, colonnes_export, factures_excel, tva_trame, fusionne_dans, cree_le\n           from fournisseur where id = $1",
   "describe": {
     "columns": [
       {
@@ -237,6 +237,17 @@
       },
       {
         "ordinal": 22,
+        "name": "tva_trame",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "fournisseur",
+            "name": "tva_trame"
+          }
+        }
+      },
+      {
+        "ordinal": 23,
         "name": "fusionne_dans",
         "type_info": "Int8",
         "origin": {
@@ -247,7 +258,7 @@
         }
       },
       {
-        "ordinal": 23,
+        "ordinal": 24,
         "name": "cree_le",
         "type_info": "Timestamptz",
         "origin": {
@@ -260,26 +271,7 @@
     ],
     "parameters": {
       "Left": [
-        "Text",
-        "Text",
-        "Text",
-        "Text",
-        "TextArray",
-        "Text",
-        "Int8",
-        "Text",
-        "Text",
-        "Text",
-        "Text",
-        "Text",
-        "Text",
-        "Text",
-        "Text",
-        "Int8",
-        "TextArray",
-        "TextArray",
-        "Text",
-        "Text"
+        "Int8"
       ]
     },
     "nullable": [
@@ -305,9 +297,10 @@
       false,
       true,
       true,
+      false,
       true,
       false
     ]
   },
-  "hash": "c07300ddee51950498a87cde9b6ea924f045c4dee6dcd020f43a01ac911cac2b"
+  "hash": "fb33d26209ca5f4350c01eaea19a2801b68f075b36c462d1094221ff11bfee80"
 }

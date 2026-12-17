@@ -29,6 +29,7 @@
     prefixes_codes: '',
     colonnes_export: '',
     factures_excel: '',
+    tva_trame: '',
     groupe_id: null
   });
   let erreur = $state('');
