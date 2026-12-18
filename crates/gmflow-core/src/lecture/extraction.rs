@@ -145,6 +145,12 @@ pub mod regle {
     pub const UNITES_IMPRIMEES: &str = "unites_imprimees";
     /// Article sans quantité lue (gratuit : prix 0,00) alors que le document en imprime une.
     pub const QUANTITE_IMPRIMEE: &str = "quantite_imprimee";
+    /// Taxe par unité imprimée sous l'article (« Taxe: Taxe sucre 0,0204€ … 0,96 », LIDIS) :
+    /// ajoutée au prix unitaire et au montant de la ligne (le prix d'achat la comprend).
+    pub const TAXE_UNITAIRE: &str = "taxe_unitaire";
+    /// Taux de TVA donné par un code sur la ligne (« 1 », « 2 ») que le tableau « Ventilation /
+    /// code TVA » traduit : le taux du code, retrouvé sur les bases et la TVA de la pièce.
+    pub const TVA_PAR_CODE: &str = "tva_par_code";
 }
 
 /// Les ajustements d'une ligne. Deux lignes qui ne diffèrent que par leur trace sont égales

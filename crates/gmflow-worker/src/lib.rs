@@ -446,6 +446,11 @@ pub async fn lancer(config: Config) -> anyhow::Result<()> {
         ),
         Err(e) => tracing::warn!(erreur = %e, "correction des lignes d'après le texte"),
     }
+    match lecture::corriger_taxes_et_tva(&ctx.pool).await {
+        Ok(0) => {}
+        Ok(n) => tracing::info!(pieces = n, "taxes par unité et taux de TVA par code repris"),
+        Err(e) => tracing::warn!(erreur = %e, "taxes par unité et TVA par code"),
+    }
     match gmflow_core::rapprochement::relier_bl_cites(&ctx.pool).await {
         Ok(0) => {}
         Ok(n) => tracing::info!(

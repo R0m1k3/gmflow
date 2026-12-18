@@ -14,6 +14,10 @@
 //!   référence) puis le détail article par article : les lignes du récapitulatif sont retirées
 //!   quand le détail seul fait le HT (GLAMA : lignes doublées, trame à 2 × le HT).
 //! - [`sans_valeur`] : rangée d'information (« INFO CLIENT ») ni quantité, ni prix, ni montant.
+//! - [`taxes_unitaires`] : taxe par unité imprimée sous l'article (« Taxe: Taxe sucre 0,0204€ »,
+//!   LIDIS) → ajoutée au prix unitaire et au montant de la ligne, retirée des montants annexes.
+//! - [`tva_par_code`] : taux de TVA donné par un code (« 1 », « 2 ») que le tableau
+//!   « Ventilation / code TVA » traduit → le taux du code, retrouvé sur la TVA de la pièce.
 
 use std::sync::LazyLock;
 
@@ -56,6 +60,8 @@ pub struct Totaux {
     pub remise_ht: Option<Decimal>,
     pub remise_taux: Option<Decimal>,
     pub annexes_ht: Option<Decimal>,
+    /// TVA de la pièce : sert à retrouver le taux de chaque code TVA ([`tva_par_code`]).
+    pub tva: Option<Decimal>,
 }
 
 /// Prix unitaire lu qui ne donne pas le montant de la ligne (MAPADIS : « 0,770 » lu 0,0257 =
@@ -396,6 +402,276 @@ pub fn corriger(lignes: &mut Vec<Ligne>, texte: &str, totaux: Totaux) -> usize {
     n + (avant - lignes.len())
 }
 
+/// Rangée du texte où figure la référence, ni précédée ni suivie d'un chiffre.
+fn rangee_de(reference: &str, rangs: &[&str]) -> Option<usize> {
+    let motif = Regex::new(&format!(r"(?:^|\D){}(?:\D|$)", regex::escape(reference))).ok()?;
+    rangs.iter().position(|t| motif.is_match(t))
+}
+
+/// Seule rangée du texte où le motif se trouve (aucune s'il est sur plusieurs).
+fn seule_rangee(motif: &Regex, rangs: &[&str]) -> Option<(usize, Option<u32>)> {
+    let mut trouvees = rangs.iter().enumerate().filter_map(|(i, t)| {
+        motif
+            .captures(t)
+            .map(|c| (i, c.get(1).and_then(|m| m.as_str().parse().ok())))
+    });
+    let premiere = trouvees.next()?;
+    trouvees.next().is_none().then_some(premiere)
+}
+
+/// Rangée de l'article d'une référence et, s'il est imprimé, son code TVA. Dans l'ordre :
+/// - « … Poi0518280 1 24,91 » (texte extrait : référence collée à la désignation, puis code TVA
+///   et montant) ;
+/// - « … FRAISE x120521218 1 9,22 » : même chose, la désignation finissant par un chiffre ;
+/// - « 0518280 PET 50CL … 24,91 1 » (texte mis en page : code en fin de rangée) ;
+/// - « 6585 1 12,50 » : référence coupée par un saut de page, seule sa fin (4 chiffres au
+///   moins) en tête de rangée.
+fn rangee_article(reference: &str, rangs: &[&str]) -> Option<(usize, Option<u32>)> {
+    let r = regex::escape(reference);
+    let montant = r"\s+(\d{1,2})\s+\d[\d ]*[.,]\d{2}(?:\s|$)";
+    let motif = |m: String| Regex::new(&m).ok();
+    if let Some(t) = motif(format!(r"(?:^|\D){r}{montant}")).and_then(|m| seule_rangee(&m, rangs)) {
+        return Some(t);
+    }
+    if reference.chars().count() >= 5
+        && let Some(t) = motif(format!(r"{r}{montant}")).and_then(|m| seule_rangee(&m, rangs))
+    {
+        return Some(t);
+    }
+    if let Some(i) = rangee_de(reference, rangs) {
+        static FIN: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r"\d[.,]\d{2}\s+(\d{1,2})\s*$").expect("motif code en fin de rangée")
+        });
+        let code = FIN.captures(rangs[i]).and_then(|c| c[1].parse().ok());
+        return Some((i, code));
+    }
+    let car: Vec<char> = reference.chars().collect();
+    if car.len() > 4 && car.iter().all(char::is_ascii_digit) {
+        for debut in 1..=car.len() - 4 {
+            let fin: String = car[debut..].iter().collect();
+            if let Some(t) =
+                motif(format!(r"^\s*{fin}{montant}")).and_then(|m| seule_rangee(&m, rangs))
+            {
+                return Some(t);
+            }
+        }
+    }
+    None
+}
+
+/// Rangée (et code TVA) de chaque ligne, par sa référence d'au moins 4 caractères.
+fn rangees_des_lignes(lignes: &[Ligne], rangs: &[&str]) -> Vec<Option<(usize, Option<u32>)>> {
+    lignes
+        .iter()
+        .map(|l| {
+            let r = l.reference.as_deref().map(str::trim)?;
+            (r.chars().count() >= 4)
+                .then(|| rangee_article(r, rangs))
+                .flatten()
+        })
+        .collect()
+}
+
+/// « Taxe: Taxe sucre 0,0204€ 1 0,96 0,020 » (ou, mis en page, « … 0,0204€ 0,020 0,96 1 ») :
+/// taxe par unité, puis le reste de la rangée (montant de la taxe pour la ligne).
+static TAXE: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"(?i)^\s*taxe\s*:\s*.*?(\d+[.,]\d+)\s*€(.*)$").expect("motif taxe")
+});
+
+/// Taxe par unité imprimée sous l'article (LIDIS : « Taxe: Taxe sucre 0,0204€ … 0,96 » sous
+/// « PET 50CL CRISTALINE … 0518280 … 24,91 », 48 bouteilles) : ajoutée au prix unitaire
+/// (0,519 + 0,0204) et au montant de la ligne (24,91 + 0,96), car le prix d'achat la comprend.
+/// La taxe n'est prise que si son montant imprimé vaut quantité × taxe unitaire et que la ligne
+/// a encore le montant imprimé sur sa rangée (jamais deux fois). Rend le total HT des taxes
+/// ajoutées, à retirer des montants annexes de la pièce.
+pub fn taxes_unitaires(lignes: &mut [Ligne], texte: &str) -> Decimal {
+    let rangs: Vec<&str> = texte.lines().collect();
+    // Taxes absentes, ou déjà lues comme des lignes à part : rien.
+    let taxe_en_ligne = |l: &Ligne| {
+        l.designation
+            .as_deref()
+            .is_some_and(|d| d.trim_start().to_lowercase().starts_with("taxe"))
+    };
+    if !rangs.iter().any(|t| TAXE.is_match(t)) || lignes.iter().any(taxe_en_ligne) {
+        return Decimal::ZERO;
+    }
+    let ou: Vec<Option<usize>> = rangees_des_lignes(lignes, &rangs)
+        .into_iter()
+        .map(|x| x.map(|(i, _)| i))
+        .collect();
+    let mut total = Decimal::ZERO;
+    for (i, l) in lignes.iter_mut().enumerate() {
+        let (Some(r), Some(q), Some(pu), Some(m)) = (
+            ou[i],
+            positif(l.quantite),
+            positif(l.prix_unitaire_ht),
+            positif(l.montant_ht),
+        ) else {
+            continue;
+        };
+        if !imprime(m, &nombres(rangs[r])) {
+            continue;
+        }
+        // Rangées qui suivent l'article (EAN, taxe), jusqu'à l'article suivant.
+        let fin = ou
+            .iter()
+            .flatten()
+            .filter(|x| **x > r)
+            .min()
+            .copied()
+            .unwrap_or(rangs.len())
+            .min(r + 6);
+        let mut taxes: Vec<(Decimal, Decimal)> = Vec::new();
+        for t in &rangs[r + 1..fin] {
+            let Some(c) = TAXE.captures(t) else {
+                continue;
+            };
+            let Some(u) = positif(nombre(&c[1])) else {
+                continue;
+            };
+            let attendu = q * u;
+            let montant = c[2]
+                .split_whitespace()
+                .filter(|x| x.split_once([',', '.']).is_some_and(|(_, d)| d.len() == 2))
+                .filter_map(nombre)
+                .find(|x| (*x - attendu).abs() <= q * dec!(0.0005) + dec!(0.01));
+            if let Some(mt) = montant {
+                taxes.push((u, mt));
+            }
+        }
+        if taxes.is_empty() {
+            continue;
+        }
+        let u: Decimal = taxes.iter().map(|(u, _)| *u).sum();
+        let mt: Decimal = taxes.iter().map(|(_, m)| *m).sum();
+        let (pu2, m2) = (pu + u, m + mt);
+        l.prix_unitaire_ht = Some(pu2);
+        l.noter(
+            regle::TAXE_UNITAIRE,
+            "prix_unitaire_ht",
+            Some(pu),
+            Some(pu2),
+        );
+        l.montant_ht = Some(m2);
+        l.noter(regle::TAXE_UNITAIRE, "montant_ht", Some(m), Some(m2));
+        total += mt;
+    }
+    total
+}
+
+/// Taux de TVA français qu'un code peut désigner.
+const TAUX_CONNUS: [Decimal; 4] = [dec!(2.1), dec!(5.5), dec!(10), dec!(20)];
+
+/// Pièce qui donne, sur chaque ligne, un code TVA (« 1 », « 2 ») et, en pied, le tableau
+/// « Ventilation / code TVA » (LIDIS : code 1 = 5,50 %, code 2 = 20,00 %) : chaque ligne sans
+/// taux prend le taux de son code. Le tableau étant souvent illisible dans le texte extrait, le
+/// taux de chaque code est retrouvé par le calcul : l'unique attribution de taux imprimés sur la
+/// pièce telle que Σ (montants des lignes du code × taux) donne la TVA de la pièce (à la TVA des
+/// montants annexes près). Rien si une ligne à montant n'a pas de code ou si deux attributions
+/// conviennent. Rend le nombre de lignes changées.
+pub fn tva_par_code(lignes: &mut [Ligne], texte: &str, totaux: Totaux) -> usize {
+    static VENTILATION: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)code\s*(?:de\s*)?tva").expect("motif ventilation"));
+    let Some(tva) = totaux.tva.filter(|t| *t > Decimal::ZERO) else {
+        return 0;
+    };
+    if !VENTILATION.is_match(texte) || lignes.iter().all(|l| l.taux_tva.is_some()) {
+        return 0;
+    }
+    let rangs: Vec<&str> = texte.lines().collect();
+    let codes: Vec<Option<u32>> = rangees_des_lignes(lignes, &rangs)
+        .into_iter()
+        .map(|x| x.and_then(|(_, c)| c))
+        .collect();
+    // Lignes dont le code n'est pas retrouvé : leur montant élargit la marge (au plus 10 % du
+    // total des lignes, sinon rien).
+    let inconnu: Decimal = lignes
+        .iter()
+        .zip(&codes)
+        .filter(|(_, c)| c.is_none())
+        .filter_map(|(l, _)| l.montant_ht)
+        .map(|m| m.abs())
+        .sum();
+    let tout: Decimal = lignes
+        .iter()
+        .filter_map(|l| l.montant_ht)
+        .map(|m| m.abs())
+        .sum();
+    if inconnu > tout * dec!(0.1) {
+        return 0;
+    }
+    let mut bases: Vec<(u32, Decimal)> = Vec::new();
+    for (l, c) in lignes.iter().zip(&codes) {
+        let Some(c) = c else { continue };
+        let m = l.montant_ht.unwrap_or_default()
+            + l.quantite.unwrap_or_default()
+                * (l.deee_ht.unwrap_or_default() + l.ecomob_ht.unwrap_or_default());
+        match bases.iter_mut().find(|(k, _)| k == c) {
+            Some((_, b)) => *b += m,
+            None => bases.push((*c, m)),
+        }
+    }
+    if bases.is_empty() || bases.len() > TAUX_CONNUS.len() {
+        return 0;
+    }
+    let n = nombres(texte);
+    let taux: Vec<Decimal> = TAUX_CONNUS
+        .into_iter()
+        .filter(|t| imprime(*t, &n))
+        .collect();
+    let marge = dec!(0.02)
+        + tva * dec!(0.005)
+        + (totaux.annexes_ht.unwrap_or_default().abs() + inconnu) * dec!(0.2);
+    // Attributions injectives code → taux, gardées si elles donnent la TVA de la pièce.
+    let mut bonnes: Vec<Vec<Decimal>> = Vec::new();
+    let mut choix: Vec<Decimal> = Vec::new();
+    fn essayer(
+        bases: &[(u32, Decimal)],
+        taux: &[Decimal],
+        choix: &mut Vec<Decimal>,
+        tva: Decimal,
+        marge: Decimal,
+        bonnes: &mut Vec<Vec<Decimal>>,
+    ) {
+        if choix.len() == bases.len() {
+            let calc: Decimal = bases
+                .iter()
+                .zip(choix.iter())
+                .map(|((_, b), t)| b * t / Decimal::ONE_HUNDRED)
+                .sum();
+            if (calc - tva).abs() <= marge {
+                bonnes.push(choix.clone());
+            }
+            return;
+        }
+        for t in taux {
+            if !choix.contains(t) {
+                choix.push(*t);
+                essayer(bases, taux, choix, tva, marge, bonnes);
+                choix.pop();
+            }
+        }
+    }
+    essayer(&bases, &taux, &mut choix, tva, marge, &mut bonnes);
+    let [retenue] = &bonnes[..] else {
+        return 0;
+    };
+    let mut changees = 0;
+    for (l, c) in lignes.iter_mut().zip(&codes) {
+        let Some(c) = c else { continue };
+        if l.taux_tva.is_some() {
+            continue;
+        }
+        let Some(i) = bases.iter().position(|(k, _)| k == c) else {
+            continue;
+        };
+        l.taux_tva = Some(retenue[i]);
+        l.noter(regle::TVA_PAR_CODE, "taux_tva", None, l.taux_tva);
+        changees += 1;
+    }
+    changees
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -635,5 +911,172 @@ mod tests {
             ..Default::default()
         };
         assert!(!sans_valeur(&s));
+    }
+
+    /// Texte extrait d'une facture LIDIS (26039829) : référence collée à la désignation, code
+    /// TVA juste après, taxe sucre sous l'article, tableau de ventilation éclaté.
+    const LIDIS: &str = "PET 50CL CRISTALINE JUS Pomme Peche Poi0518280 1 24,91 0,519  0,519224\n\
+        \n\
+        EAN : 3254382055845\n\
+        \n\
+        Taxe: Taxe sucre 0,0204€ 1 0,96 0,020\n\
+        \n\
+        PEZ PRINCESSES + 1 RECHARGE0289559 2 35,98 1,499  1,499212\n\
+        \n\
+        EAN : 9044400825673\n\
+        \n\
+        BOITE 33CL SLIM ICE TEA PECHE0524113 1 11,98 0,499  0,499124\n\
+        \n\
+        EAN : 3168930159896\n\
+        \n\
+        Taxe: Taxe sucre 0,0134€ 1 0,31 0,013\n\
+        \n\
+        VENTILATION / CODE TVA\n\
+        \n\
+        5,50 % TAUX\n\
+        \n\
+          35,98\n\
+        38,16 20,00\n\
+        5,50\n\
+         T\n\
+        \n\
+        2\n\
+        1";
+
+    fn lidis() -> Vec<Ligne> {
+        let a = |r: &str, q, pu, m| Ligne {
+            reference: Some(r.into()),
+            designation: Some("ARTICLE".into()),
+            quantite: Some(q),
+            prix_unitaire_ht: Some(pu),
+            montant_ht: Some(m),
+            ..Default::default()
+        };
+        vec![
+            a("0518280", dec!(48), dec!(0.519), dec!(24.91)),
+            a("0289559", dec!(24), dec!(1.499), dec!(35.98)),
+            a("0524113", dec!(24), dec!(0.499), dec!(11.98)),
+        ]
+    }
+
+    #[test]
+    fn taxe_sucre_ajoutee_au_prix_et_au_montant() {
+        let mut v = lidis();
+        assert_eq!(taxes_unitaires(&mut v, LIDIS), dec!(1.27));
+        assert_eq!(v[0].prix_unitaire_ht, Some(dec!(0.5394)));
+        assert_eq!(v[0].montant_ht, Some(dec!(25.87)));
+        assert_eq!(v[1].prix_unitaire_ht, Some(dec!(1.499)));
+        assert_eq!(v[1].montant_ht, Some(dec!(35.98)));
+        assert_eq!(v[2].prix_unitaire_ht, Some(dec!(0.5124)));
+        assert_eq!(v[2].montant_ht, Some(dec!(12.29)));
+        assert!(
+            v[0].ajustements
+                .0
+                .iter()
+                .all(|a| a.regle == regle::TAXE_UNITAIRE)
+        );
+        // Jamais deux fois : le montant de la ligne n'est plus celui de sa rangée.
+        assert_eq!(taxes_unitaires(&mut v, LIDIS), Decimal::ZERO);
+        assert_eq!(v[0].prix_unitaire_ht, Some(dec!(0.5394)));
+    }
+
+    #[test]
+    fn taxe_deja_lue_en_ligne_pas_ajoutee() {
+        let mut v = lidis();
+        v.push(Ligne {
+            designation: Some("Taxe sucre".into()),
+            montant_ht: Some(dec!(0.96)),
+            ..Default::default()
+        });
+        assert_eq!(taxes_unitaires(&mut v, LIDIS), Decimal::ZERO);
+        assert_eq!(v[0].montant_ht, Some(dec!(24.91)));
+    }
+
+    #[test]
+    fn taux_de_tva_traduit_depuis_le_code() {
+        let mut v = lidis();
+        taxes_unitaires(&mut v, LIDIS);
+        // 38,16 × 5,5 % + 35,98 × 20 % = 9,29
+        let t = Totaux {
+            tva: Some(dec!(9.29)),
+            ..Default::default()
+        };
+        assert_eq!(tva_par_code(&mut v, LIDIS, t), 3);
+        assert_eq!(v[0].taux_tva, Some(dec!(5.5)));
+        assert_eq!(v[1].taux_tva, Some(dec!(20)));
+        assert_eq!(v[2].taux_tva, Some(dec!(5.5)));
+        assert_eq!(tva_par_code(&mut v, LIDIS, t), 0);
+    }
+
+    #[test]
+    fn taux_par_code_texte_mis_en_page() {
+        let texte = " 0518280 PET 50CL CRISTALINE JUS Pomme Peche Poi    24   2   0,519   0,519   24,91 1\n\
+            \x20          Taxe: Taxe sucre 0,0204€       0,020     0,96 1\n\
+            \x200289559 PEZ PRINCESSES + 1 RECHARGE      12   2   1,499   1,499   35,98 2\n\
+            \x200524113 BOITE 33CL SLIM ICE TEA PECHE    24   1   0,499   0,499   11,98 1\n\
+            \x20          Taxe: Taxe sucre 0,0134€       0,013     0,31 1\n\
+            VENTILATION / CODE TVA   35,98 2  20,00  7,20   38,16 1  5,50  2,09";
+        let mut v = lidis();
+        assert_eq!(taxes_unitaires(&mut v, texte), dec!(1.27));
+        let t = Totaux {
+            tva: Some(dec!(9.29)),
+            ..Default::default()
+        };
+        assert_eq!(tva_par_code(&mut v, texte, t), 3);
+        assert_eq!(v[1].taux_tva, Some(dec!(20)));
+        assert_eq!(v[2].taux_tva, Some(dec!(5.5)));
+    }
+
+    #[test]
+    fn taux_par_code_rien_si_la_tva_ne_colle_pas_ou_sans_tableau() {
+        let mut v = lidis();
+        let t = Totaux {
+            tva: Some(dec!(30)),
+            ..Default::default()
+        };
+        assert_eq!(tva_par_code(&mut v, LIDIS, t), 0);
+        let sans = LIDIS.replace("VENTILATION / CODE TVA", "VENTILATION");
+        let t = Totaux {
+            tva: Some(dec!(9.22)),
+            ..Default::default()
+        };
+        assert_eq!(tva_par_code(&mut v, &sans, t), 0);
+        assert!(v.iter().all(|l| l.taux_tva.is_none()));
+    }
+
+    #[test]
+    fn reference_collee_a_un_chiffre_ou_coupee_par_la_page() {
+        // « … FRAISE x12 » collé à 0521218 ; 0196585 coupé en fin de page (« 6585 »).
+        let texte = "PET 50CL VOLVIC JUICY FRAISE x120521218 1 9,22 0,768  0,768112\n\
+            \n\
+            EAN : 3057640458828\n\
+            \n\
+            Taxe: Taxe sucre 0,0204€ 1 0,24 0,020\n\
+            \n\
+            Client : 24324 FOIR\n\
+            6585 2 12,50 1,250  1,250110\n\
+            \n\
+            VENTILATION / CODE TVA 5,50 20,00";
+        let a = |r: &str, q, pu, m| Ligne {
+            reference: Some(r.into()),
+            quantite: Some(q),
+            prix_unitaire_ht: Some(pu),
+            montant_ht: Some(m),
+            ..Default::default()
+        };
+        let mut v = vec![
+            a("0521218", dec!(12), dec!(0.768), dec!(9.22)),
+            a("0196585", dec!(10), dec!(1.25), dec!(12.50)),
+        ];
+        assert_eq!(taxes_unitaires(&mut v, texte), dec!(0.24));
+        assert_eq!(v[0].prix_unitaire_ht, Some(dec!(0.7884)));
+        // 9,46 × 5,5 % + 12,50 × 20 % = 3,02
+        let t = Totaux {
+            tva: Some(dec!(3.02)),
+            ..Default::default()
+        };
+        assert_eq!(tva_par_code(&mut v, texte, t), 2);
+        assert_eq!(v[0].taux_tva, Some(dec!(5.5)));
+        assert_eq!(v[1].taux_tva, Some(dec!(20)));
     }
 }

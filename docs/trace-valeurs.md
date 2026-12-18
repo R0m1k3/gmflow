@@ -25,6 +25,8 @@ La première entrée d'un champ donne ce que le document (ou Claude) disait.
 | `eco_imprimee` | éco-participation unitaire lue à 3 ou 4 décimales (total ÷ quantité) alors que la pièce imprime l'éco unitaire (« ECO MAISON : 6 0.01 0.08 ») : l'éco imprimée |
 | `unites_imprimees` | quantité en kg alors que le texte imprime sous la ligne « 10 pelotes à 0,70 € » (N × prix = montant) : N, l'unité et son prix |
 | `quantite_imprimee` | article gratuit lu sans quantité alors que le texte imprime « 10,00 pc. 0,00 0,00 » : la quantité imprimée |
+| `taxe_unitaire` | taxe par unité imprimée sous l'article (« Taxe: Taxe sucre 0,0204€ … 0,96 », LIDIS) : ajoutée au prix unitaire et au montant de la ligne, retirée des montants annexes de la pièce |
+| `tva_par_code` | ligne sans taux qui imprime un code TVA (« 1 », « 2 ») traduit par le tableau « Ventilation / code TVA » : le taux du code, retrouvé sur la TVA de la pièce |
 
 Les quatre dernières règles lisent le texte gardé de la pièce (`lecture::verif_texte`, appelée à
 l'enregistrement de la lecture et, pour les pièces déjà lues, au démarrage du worker par

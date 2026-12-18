@@ -625,6 +625,81 @@ async fn lignes_relues_contre_le_texte_imprime_au_demarrage() {
 }
 
 #[tokio::test]
+async fn taxe_sucre_et_tva_par_code_reprises_au_demarrage() {
+    let faux = FauxClaude::new(&facture_ht_seul(), "{}");
+    let b = banc(&faux).await;
+    let a = societe(&b).await;
+    let m = mail(
+        &b,
+        a,
+        &fixtures::eml(
+            "tab-taxe@test",
+            "Facture",
+            &[("facture.xlsx", "", &facture_sud_trading())],
+            false,
+        ),
+    )
+    .await;
+    let id = lire_le_document(&b, m).await;
+    // Une seule ligne, lue comme LIDIS avant 0.25.1 : taxe sucre dans les annexes, sans taux.
+    let ligne: i64 = sqlx::query_scalar(
+        "select id from ligne_document where document_id = $1 order by rang limit 1",
+    )
+    .bind(id)
+    .fetch_one(b.pool())
+    .await
+    .unwrap();
+    sqlx::query("delete from ligne_document where document_id = $1 and id <> $2")
+        .bind(id)
+        .bind(ligne)
+        .execute(b.pool())
+        .await
+        .unwrap();
+    sqlx::query(
+        "update ligne_document set reference = '0518280', quantite = 48,
+                prix_unitaire_ht = 0.519, montant_ht = 24.91, taux_tva = null,
+                deee_ht = null, ecomob_ht = null
+         where id = $1",
+    )
+    .bind(ligne)
+    .execute(b.pool())
+    .await
+    .unwrap();
+    sqlx::query(
+        "update document set texte = $2, montant_ht = 30.82, montant_tva = 1.69,
+                annexes_ht = 5.91, verifie_le = null
+         where id = $1",
+    )
+    .bind(id)
+    .bind(
+        "PET 50CL CRISTALINE JUS Pomme Peche Poi0518280 1 24,91 0,519  0,519224\n\n\
+         EAN : 3254382055845\n\nTaxe: Taxe sucre 0,0204€ 1 0,96 0,020\n\n\
+         VENTILATION / CODE TVA\n5,50 % TAUX 20,00\n",
+    )
+    .execute(b.pool())
+    .await
+    .unwrap();
+    assert_eq!(lecture::corriger_taxes_et_tva(b.pool()).await.unwrap(), 1);
+    let (pu, mt, taux): (Decimal, Decimal, Option<Decimal>) = sqlx::query_as(
+        "select prix_unitaire_ht, montant_ht, taux_tva from ligne_document where id = $1",
+    )
+    .bind(ligne)
+    .fetch_one(b.pool())
+    .await
+    .unwrap();
+    assert_eq!((pu, mt, taux), (dec!(0.5394), dec!(25.87), Some(dec!(5.5))));
+    let annexes: Option<Decimal> =
+        sqlx::query_scalar("select annexes_ht from document where id = $1")
+            .bind(id)
+            .fetch_one(b.pool())
+            .await
+            .unwrap();
+    assert_eq!(annexes, Some(dec!(4.95)));
+    // Rien à refaire au démarrage suivant.
+    assert_eq!(lecture::corriger_taxes_et_tva(b.pool()).await.unwrap(), 0);
+}
+
+#[tokio::test]
 async fn quantite_lue_comme_montant_recalee_au_demarrage() {
     let faux = FauxClaude::new(&facture_ht_seul(), "{}");
     let b = banc(&faux).await;

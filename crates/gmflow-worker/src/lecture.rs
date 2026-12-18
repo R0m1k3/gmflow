@@ -201,8 +201,22 @@ async fn enregistrer(pool: &PgPool, id: i64, mut lu: Lu) -> anyhow::Result<()> {
             remise_ht: lu.remise_ht,
             remise_taux: lu.remise_taux,
             annexes_ht: lu.annexes_ht,
+            tva: lu.tva,
         };
         lect::verif_texte::corriger(&mut lu.lignes, t, totaux);
+        // Taxes par unité (taxe sucre) dans le prix d'achat, taux de TVA donnés par un code.
+        let taxes = lect::verif_texte::taxes_unitaires(&mut lu.lignes, t);
+        if taxes > Decimal::ZERO {
+            lu.annexes_ht = lu.annexes_ht.map(|a| (a - taxes).max(Decimal::ZERO));
+        }
+        lect::verif_texte::tva_par_code(
+            &mut lu.lignes,
+            t,
+            lect::verif_texte::Totaux {
+                annexes_ht: lu.annexes_ht,
+                ..totaux
+            },
+        );
     }
     // Montants de ligne qui sont en fait le prix unitaire : recalculés sur le HT de la pièce.
     if lu.etat == "lu" && !lu.lignes_tronquees {
@@ -1022,6 +1036,7 @@ pub async fn corriger_lignes_selon_texte(pool: &PgPool) -> anyhow::Result<usize>
                 remise_ht,
                 remise_taux,
                 annexes_ht,
+                tva: None,
             },
         );
         let mut touchee = false;
@@ -1074,6 +1089,134 @@ pub async fn corriger_lignes_selon_texte(pool: &PgPool) -> anyhow::Result<usize>
             None,
             json!({ "regle": "lignes relues contre le texte imprimé", "documents": changees,
                     "detail": detail.iter().take(200).collect::<Vec<_>>() }),
+        )
+        .await?;
+        for id in &changees {
+            if let Err(e) = gmflow_core::depot::evaluer(pool, *id).await {
+                tracing::warn!(document = id, erreur = ?e, "contrôles avant dépôt impossibles");
+            }
+            gmflow_core::rapprochement::recalculer(pool, *id).await?;
+        }
+    }
+    Ok(changees.len())
+}
+
+#[derive(sqlx::FromRow)]
+struct LigneTaxeTva {
+    id: i64,
+    reference: Option<String>,
+    designation: Option<String>,
+    quantite: Option<Decimal>,
+    prix_unitaire_ht: Option<Decimal>,
+    montant_ht: Option<Decimal>,
+    taux_tva: Option<Decimal>,
+    deee_ht: Option<Decimal>,
+    ecomob_ht: Option<Decimal>,
+}
+
+/// Pièces lues avant 0.25.1 qui impriment une taxe par unité sous l'article (taxe sucre, LIDIS)
+/// ou un code TVA par ligne traduit par le tableau « Ventilation / code TVA » : la taxe passe
+/// dans le prix d'achat et le montant de la ligne (et sort des montants annexes), le taux du code
+/// est noté sur la ligne (`verif_texte::taxes_unitaires`, `tva_par_code`). Au démarrage du
+/// worker, sans Claude, sur le texte gardé ; pièces pas encore validées ni parties, jamais une
+/// ligne corrigée à la main (la pièce entière est alors laissée). Rend le nombre de pièces
+/// changées.
+pub async fn corriger_taxes_et_tva(pool: &PgPool) -> anyhow::Result<usize> {
+    let docs: Vec<(i64, String, Option<Decimal>, Option<Decimal>)> = sqlx::query_as(
+        r#"select d.id, d.texte, d.annexes_ht, d.montant_tva
+           from document d
+           where d.etat = 'lu' and d.type in ('facture', 'avoir', 'bl') and d.texte is not null
+             and d.verifie_le is null
+             and coalesce(d.statut_depot, 'a_verifier') in ('a_verifier', 'pret', 'doublon')
+             and not exists (select 1 from ligne_document l
+                             where l.document_id = d.id and l.corrigee_le is not null)
+             and (d.texte ~* '(^|\n)\s*taxe\s*:'
+                  or (d.texte ~* 'code\s*(de\s*)?tva'
+                      and exists (select 1 from ligne_document l
+                                  where l.document_id = d.id and l.taux_tva is null)))
+           order by d.id"#,
+    )
+    .fetch_all(pool)
+    .await?;
+    let mut changees: Vec<i64> = Vec::new();
+    for (doc, texte, annexes, tva) in docs {
+        let rows: Vec<LigneTaxeTva> = sqlx::query_as(
+            r#"select id, reference, designation, quantite, prix_unitaire_ht, montant_ht,
+                      taux_tva, deee_ht, ecomob_ht
+               from ligne_document where document_id = $1 order by rang"#,
+        )
+        .bind(doc)
+        .fetch_all(pool)
+        .await?;
+        let mut lignes: Vec<extraction::Ligne> = rows
+            .iter()
+            .map(|r| extraction::Ligne {
+                reference: r.reference.clone(),
+                designation: r.designation.clone(),
+                quantite: r.quantite,
+                prix_unitaire_ht: r.prix_unitaire_ht,
+                montant_ht: r.montant_ht,
+                taux_tva: r.taux_tva,
+                deee_ht: r.deee_ht,
+                ecomob_ht: r.ecomob_ht,
+                ..Default::default()
+            })
+            .collect();
+        let taxes = lect::verif_texte::taxes_unitaires(&mut lignes, &texte);
+        let annexes = if taxes > Decimal::ZERO {
+            annexes.map(|a| (a - taxes).max(Decimal::ZERO))
+        } else {
+            annexes
+        };
+        lect::verif_texte::tva_par_code(
+            &mut lignes,
+            &texte,
+            lect::verif_texte::Totaux {
+                annexes_ht: annexes,
+                tva,
+                ..Default::default()
+            },
+        );
+        if lignes.iter().all(|l| l.ajustements.est_vide()) {
+            continue;
+        }
+        let mut tx = pool.begin().await?;
+        for (r, l) in rows.iter().zip(&lignes) {
+            if l.ajustements.est_vide() {
+                continue;
+            }
+            sqlx::query(
+                "update ligne_document set prix_unitaire_ht = $2, montant_ht = $3, taux_tva = $4,
+                        ajustements = ajustements || $5
+                 where id = $1",
+            )
+            .bind(r.id)
+            .bind(l.prix_unitaire_ht)
+            .bind(l.montant_ht)
+            .bind(l.taux_tva)
+            .bind(serde_json::to_value(&l.ajustements)?)
+            .execute(&mut *tx)
+            .await?;
+        }
+        if taxes > Decimal::ZERO {
+            sqlx::query("update document set annexes_ht = $2::numeric(14, 2) where id = $1")
+                .bind(doc)
+                .bind(annexes.filter(|a| *a > Decimal::ZERO))
+                .execute(&mut *tx)
+                .await?;
+        }
+        tx.commit().await?;
+        changees.push(doc);
+    }
+    if !changees.is_empty() {
+        journal::ecrire(
+            pool,
+            None,
+            "rattrapage",
+            "document",
+            None,
+            json!({ "regle": "taxes par unité dans le prix, taux de TVA par code",
+                    "documents": changees }),
         )
         .await?;
         for id in &changees {

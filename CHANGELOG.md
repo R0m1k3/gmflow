@@ -2,6 +2,20 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.25.1 — 18 décembre 2026
+
+- **Taux de TVA donné par un code (LIDIS)** : quand la facture n'imprime sur chaque ligne qu'un code
+  TVA (« 1 », « 2 ») que le tableau « Ventilation / code TVA » traduit (1 = 5,50 %, 2 = 20 %), chaque
+  ligne prend le taux de son code. La colonne TauxTva de la trame est donc remplie pour les
+  fournisseurs réglés sur « Taux lu sur la pièce ». Le taux de chaque code est retrouvé par le
+  calcul : la seule correspondance code → taux imprimé qui redonne la TVA de la facture. Si deux
+  correspondances conviennent, rien n'est rempli (case vide et alerte, comme avant).
+- **Taxe sucre dans le prix d'achat** : une taxe par unité imprimée sous l'article (« Taxe: Taxe
+  sucre 0,0204€ ») s'ajoute au prix d'achat (0,519 + 0,0204 = 0,5394 €) et au montant de la ligne.
+  Elle n'est plus comptée dans les montants annexes de la facture.
+- Les pièces déjà lues, pas encore validées ni parties, sont reprises au démarrage du worker, sans
+  Claude (jamais une pièce dont une ligne a été corrigée à la main). Sans migration.
+
 ## 0.25.0 — 17 décembre 2026
 
 - **TVA dans la trame, fournisseur par fournisseur** : nouveau réglage de la fiche fournisseur

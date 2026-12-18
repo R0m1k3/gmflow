@@ -151,6 +151,7 @@ fn survol_hors_ligne() {
             remise_ht: d(&doc["remise_ht"]),
             remise_taux: d(&doc["remise_taux"]),
             annexes_ht: d(&doc["annexes_ht"]),
+            tva: d(&doc["montant_tva"]),
         };
         let a_retirer = verif_texte::corriger_sur_place(
             &mut apres,
