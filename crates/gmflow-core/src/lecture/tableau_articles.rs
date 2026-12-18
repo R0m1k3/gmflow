@@ -833,8 +833,59 @@ pub fn reperer(grille: &Grille) -> Option<Correspondance> {
     }
     if let Some(m) = meilleure.as_mut() {
         reference_sans_intitule(grille, m);
+        intitules_decales(grille, m);
     }
     meilleure
+}
+
+/// Intitulés décalés d'une colonne sur les données (GLAMA « Détail des articles » : « Code » en
+/// A, « Désignation » en B fusionnée sur B-E ; en B le code article « COSGLOSSBUNNY01 », en C,
+/// sans intitulé, « COSGLOSSBUNNY01 - GLOSS PORTE-CLES… » ; en A rien, ou un extrait du gencod
+/// « 0107 ») : quand la colonne « désignation » porte presque toujours un code d'un seul mot, que
+/// la colonne d'après, sans intitulé ni champ, porte un texte plus long, et qu'au moins une fois
+/// sur deux ce texte commence par le code (ou par son début : « COSVAO106SP » → « COSVAO106 -
+/// VERNIS… »), la première est la référence et la seconde la désignation.
+fn intitules_decales(grille: &Grille, c: &mut Correspondance) {
+    let Some(&d) = c.colonnes.get("designation") else {
+        return;
+    };
+    // Sans intitulé, ou celui de la désignation répété (cellule fusionnée).
+    let entete = |k: usize| grille.cellule(c.ligne_entete, k).texte().trim().to_string();
+    if c.colonnes.values().any(|k| *k == d + 1)
+        || !(entete(d + 1).is_empty() || entete(d + 1) == entete(d))
+    {
+        return;
+    }
+    let donnees: Vec<usize> = (c.ligne_entete + 1..grille.lignes.len())
+        .filter(|l| !grille.ligne_vide(*l))
+        .take(50)
+        .collect();
+    let (mut avec, mut codes, mut prolongees) = (0, 0, 0);
+    for l in &donnees {
+        let code = grille.cellule(*l, d).texte();
+        let code = code.trim();
+        if code.is_empty() {
+            continue;
+        }
+        avec += 1;
+        let suite = grille.cellule(*l, d + 1).texte();
+        let suite = suite.trim();
+        // Premier mot de la désignation : le code, ou son début (« COSVAO106SP » →
+        // « COSVAO106 - VERNIS… »).
+        let mot = suite.split_whitespace().next().unwrap_or("");
+        if !code.contains(char::is_whitespace) && suite.len() > code.len() && suite.contains(' ') {
+            codes += 1;
+        }
+        if suite.len() > code.len()
+            && (suite.starts_with(code) || (mot.chars().count() >= 3 && code.starts_with(mot)))
+        {
+            prolongees += 1;
+        }
+    }
+    if avec >= 2 && codes * 10 >= avec * 8 && prolongees * 2 >= avec {
+        c.colonnes.insert("reference".into(), d);
+        c.colonnes.insert("designation".into(), d + 1);
+    }
 }
 
 /// Code article sans intitulé (DISTRIFIL : première colonne vide dans l'en-tête, « PE1547.178 »
@@ -1313,6 +1364,66 @@ fn attacher_enfants(lus: &mut [Ligne], detail: &[Ligne]) {
     }
 }
 
+/// Lot suivi de son détail sur le bon (TENDANCE : « 8816104 SET DE 4 PANIERS … 4 × 20 = 80 »
+/// puis 881610401 … 881610404 à 7, 6, 4 et 3, montant vide) : les lignes de détail sont les
+/// composants du lot, pas des articles commandés en plus. Une ligne est du détail quand sa
+/// référence prolonge celle de la ligne de lot qui la précède, que son montant n'est pas imprimé
+/// et que, toutes ensemble, quantité × prix redonnent le montant du lot. Elles passent dans les
+/// filles du lot (une fois chacune, avec leur prix) et sortent des lignes.
+fn detail_des_lots(lignes: &mut Vec<Ligne>) {
+    let cle = |l: &Ligne| {
+        l.reference
+            .as_deref()
+            .map(normaliser)
+            .filter(|r| r.len() >= 4)
+    };
+    let mut i = 0;
+    while i < lignes.len() {
+        let lot = &lignes[i];
+        let (Some(r), Some(m), Some(q)) = (cle(lot), lot.montant_ht, lot.quantite) else {
+            i += 1;
+            continue;
+        };
+        if m <= Decimal::ZERO || q <= Decimal::ZERO {
+            i += 1;
+            continue;
+        }
+        let mut fin = i + 1;
+        let mut somme = Decimal::ZERO;
+        while let Some(d) = lignes.get(fin) {
+            let prolonge = cle(d).is_some_and(|rd| rd.len() > r.len() && rd.starts_with(&r));
+            let (Some(qd), Some(pu)) = (d.quantite, d.prix_unitaire_ht) else {
+                break;
+            };
+            if !prolonge || d.montant_ht.is_some() || qd <= Decimal::ZERO || qd % q != Decimal::ZERO
+            {
+                break;
+            }
+            somme += qd * pu;
+            fin += 1;
+        }
+        let tolerance = (m * Decimal::new(5, 3)).max(Decimal::new(5, 2));
+        if fin == i + 1 || (somme - m).abs() > tolerance {
+            i += 1;
+            continue;
+        }
+        let detail: Vec<Ligne> = lignes.drain(i + 1..fin).collect();
+        let lot = &mut lignes[i];
+        for d in detail {
+            if d.gencod.is_some() && lot.enfants.iter().any(|e| e.gencod == d.gencod) {
+                continue;
+            }
+            lot.enfants.push(super::extraction::Enfant {
+                gencod: d.gencod,
+                designation: d.designation,
+                prix_achat_ht: d.prix_unitaire_ht,
+                pv_conseille: d.pv_conseille.filter(|p| *p > Decimal::ZERO),
+            });
+        }
+        i += 1;
+    }
+}
+
 fn assembler(
     grilles: &[Grille],
     trouvees: &[(usize, Correspondance, Origine)],
@@ -1335,6 +1446,8 @@ fn assembler(
                     continue;
                 }
                 extrait.push_str(&extrait_feuille(g, c.ligne_entete, &rangs));
+                let mut l = l;
+                detail_des_lots(&mut l);
                 lignes.extend(l);
                 anomalies.extend(a);
             }
@@ -1560,6 +1673,155 @@ mod tests {
 
     fn n(x: Decimal) -> Valeur {
         Valeur::Nombre(x)
+    }
+
+    /// BL TENDANCE 26000043849 : le lot puis son détail, références prolongées et montant vide.
+    #[test]
+    fn detail_d_un_lot_tendance_dans_ses_composants() {
+        let r = |rf: &str, des: &str, gencod: &str, q: Decimal, pu: Decimal, m: Valeur| {
+            vec![t(rf), t(des), t(gencod), n(dec!(0)), n(q), n(pu), m]
+        };
+        let bon = grille(vec![
+            vec![
+                t("REF FOURNISSEUR"),
+                t("DESIGNATION"),
+                t("GENCOD"),
+                t("PVP"),
+                t("QTE"),
+                t("PU HT"),
+                t("Montant à la ligne HT"),
+            ],
+            r(
+                "8816104",
+                "SET DE 4 PANIERS",
+                "3664323143546",
+                dec!(4),
+                dec!(20),
+                n(dec!(80)),
+            ),
+            r(
+                "881610401",
+                "PANIER GM",
+                "3664323143553",
+                dec!(4),
+                dec!(7),
+                t(""),
+            ),
+            r(
+                "881610402",
+                "PANIER MM",
+                "3664323143560",
+                dec!(4),
+                dec!(6),
+                t(""),
+            ),
+            r(
+                "881610403",
+                "PANIER PM",
+                "3664323143577",
+                dec!(4),
+                dec!(4),
+                t(""),
+            ),
+            r(
+                "881610404",
+                "PANIER TPM",
+                "3664323143584",
+                dec!(4),
+                dec!(3),
+                t(""),
+            ),
+            r(
+                "91014108",
+                "CROCHET METAL",
+                "3664323168587",
+                dec!(6),
+                dec!(1.1),
+                n(dec!(6.6)),
+            ),
+            r(
+                "D1452",
+                "DISPLAY 9 CAILLEBOTIS",
+                "3664323193503",
+                dec!(1),
+                dec!(76.5),
+                n(dec!(76.5)),
+            ),
+            r(
+                "D145201",
+                "CAILLEBOTIS",
+                "3664323193510",
+                dec!(9),
+                dec!(8.4989),
+                t(""),
+            ),
+            r(
+                "D1452BOX",
+                "BOX CAILLEBOTIS",
+                "3664323193527",
+                dec!(1),
+                dec!(0.01),
+                t(""),
+            ),
+            // Référence prolongée mais montant imprimé : un autre article.
+            r(
+                "D1410",
+                "BROSSE WC",
+                "3700462490889",
+                dec!(20),
+                dec!(0.9),
+                n(dec!(18)),
+            ),
+            r(
+                "D141002",
+                "BROSSE WC BIS",
+                "3700462490896",
+                dec!(20),
+                dec!(0.9),
+                n(dec!(18)),
+            ),
+        ]);
+        let lu = lire(&[bon], &Apprises::new()).unwrap();
+        let refs: Vec<_> = lu
+            .lignes
+            .iter()
+            .map(|l| l.reference.as_deref().unwrap())
+            .collect();
+        assert_eq!(refs, ["8816104", "91014108", "D1452", "D1410", "D141002"]);
+        let paniers: Vec<_> = lu.lignes[0]
+            .enfants
+            .iter()
+            .map(|e| (e.gencod.as_deref().unwrap(), e.prix_achat_ht))
+            .collect();
+        assert_eq!(
+            paniers,
+            [
+                ("3664323143553", Some(dec!(7))),
+                ("3664323143560", Some(dec!(6))),
+                ("3664323143577", Some(dec!(4))),
+                ("3664323143584", Some(dec!(3))),
+            ]
+        );
+        assert_eq!(lu.lignes[2].enfants.len(), 2);
+        assert!(lu.lignes[1].enfants.is_empty() && lu.lignes[3].enfants.is_empty());
+    }
+
+    #[test]
+    fn detail_qui_ne_refait_pas_le_lot_garde_en_lignes() {
+        let bon = grille(vec![
+            vec![
+                t("REF"),
+                t("DESIGNATION"),
+                t("QTE"),
+                t("PU HT"),
+                t("MONTANT HT"),
+            ],
+            vec![t("8816104"), t("SET"), n(dec!(4)), n(dec!(20)), n(dec!(80))],
+            vec![t("881610401"), t("PANIER"), n(dec!(4)), n(dec!(9)), t("")],
+        ]);
+        let lu = lire(&[bon], &Apprises::new()).unwrap();
+        assert_eq!(lu.lignes.len(), 2);
+        assert!(lu.lignes[0].enfants.is_empty());
     }
 
     /// Lot JJA : le détail donne chaque composant avec son prix d'achat et son PV conseillé ;

@@ -1229,6 +1229,160 @@ pub async fn corriger_taxes_et_tva(pool: &PgPool) -> anyhow::Result<usize> {
     Ok(changees.len())
 }
 
+/// Ligne lue pour `corriger_gencods_et_references` : id, référence, désignation, gencod,
+/// corrigée à la main.
+type LigneCode = (i64, Option<String>, Option<String>, Option<String>, bool);
+
+/// Pièces lues avant 0.25.3 sur le texte d'un PDF : gencod à la clé fausse que le texte imprime
+/// à un ou deux chiffres près (CODICO), référence qui n'est qu'un extrait du gencod alors que la
+/// désignation commence par le code article (GLAMA) — `verif_texte::gencod_imprime`,
+/// `reference_de_la_designation`. Seuls la référence et le gencod changent (ni montant, ni
+/// dépôt) : pièces validées comprises, jamais une ligne corrigée à la main. Rend le nombre de
+/// pièces changées.
+pub async fn corriger_gencods_et_references(pool: &PgPool) -> anyhow::Result<usize> {
+    let docs: Vec<(i64, String)> = sqlx::query_as(
+        r#"select d.id, d.texte
+           from document d
+           where d.etat = 'lu' and d.type in ('facture', 'avoir', 'bl') and d.texte is not null
+             and d.voie <> 'tableur'
+             and exists (select 1 from ligne_document l
+                         where l.document_id = d.id and l.corrigee_le is null
+                           and ((btrim(l.reference) ~ '^[0-9]{1,6}$'
+                                 and position(btrim(l.reference) in l.gencod) > 0
+                                 and l.designation ~ '^\s*[A-Za-z0-9][A-Za-z0-9._/-]{2,}\s+-\s')
+                                -- EAN-13 à la clé fausse.
+                                or (l.gencod ~ '^[0-9]{13}$'
+                                    and (10 - (select sum(substr(l.gencod, i, 1)::int
+                                                          * case when i % 2 = 0 then 3 else 1 end)
+                                               from generate_series(1, 12) i) % 10) % 10
+                                        <> substr(l.gencod, 13, 1)::int)))
+           order by d.id"#,
+    )
+    .fetch_all(pool)
+    .await?;
+    let mut changees: Vec<i64> = Vec::new();
+    for (doc, texte) in docs {
+        let rows: Vec<LigneCode> = sqlx::query_as(
+            "select id, reference, designation, gencod, corrigee_le is not null
+                 from ligne_document where document_id = $1 order by rang",
+        )
+        .bind(doc)
+        .fetch_all(pool)
+        .await?;
+        let mut lignes: Vec<extraction::Ligne> = rows
+            .iter()
+            .map(|(_, r, d, g, _)| extraction::Ligne {
+                reference: r.clone(),
+                designation: d.clone(),
+                gencod: g.clone(),
+                ..Default::default()
+            })
+            .collect();
+        let n = lect::verif_texte::gencod_imprime(&mut lignes, &texte)
+            + lect::verif_texte::reference_de_la_designation(&mut lignes);
+        if n == 0 {
+            continue;
+        }
+        let mut change = false;
+        let mut tx = pool.begin().await?;
+        for ((id, r, _, g, corrigee), l) in rows.iter().zip(&lignes) {
+            if *corrigee || (l.reference == *r && l.gencod == *g) {
+                continue;
+            }
+            sqlx::query(
+                "update ligne_document set reference = $2, gencod = $3,
+                        ajustements = ajustements || $4
+                 where id = $1",
+            )
+            .bind(id)
+            .bind(&l.reference)
+            .bind(&l.gencod)
+            .bind(serde_json::to_value(&l.ajustements)?)
+            .execute(&mut *tx)
+            .await?;
+            change = true;
+        }
+        tx.commit().await?;
+        if change {
+            changees.push(doc);
+        }
+    }
+    if !changees.is_empty() {
+        journal::ecrire(
+            pool,
+            None,
+            "rattrapage",
+            "document",
+            None,
+            json!({ "regle": "gencod imprimé, référence en tête de la désignation",
+                    "documents": changees }),
+        )
+        .await?;
+        for id in &changees {
+            gmflow_core::rapprochement::recalculer(pool, *id).await?;
+        }
+    }
+    Ok(changees.len())
+}
+
+/// Motif de la relecture des tableurs au détail de lot en lignes ou aux intitulés décalés (0.25.3).
+const MOTIF_LOTS_DECALES: &str = "détail des lots, intitulés décalés (0.25.3)";
+
+/// Tableurs lus avant 0.25.3 : détail d'un lot lu en articles de plus (TENDANCE : référence qui
+/// prolonge celle de la ligne d'avant, montant calculé), ou référence vide et code article pris
+/// pour la désignation (GLAMA « Détail des articles », intitulés décalés). Relus une fois, sans
+/// Claude, aux mêmes conditions que `relire_tableurs_prix_net`. Rend leur nombre.
+pub async fn relire_tableurs_lots_decales(pool: &PgPool) -> anyhow::Result<usize> {
+    let ids: Vec<i64> = sqlx::query_scalar(
+        r#"select x.id
+         from document x join document f on f.id = coalesce(x.detail_de, x.id)
+         where x.voie = 'tableur' and x.type in ('facture', 'avoir', 'bl')
+           and (x.etat = 'lu' or (x.detail_de is not null and x.etat = 'ignore'))
+           and f.etat = 'lu'
+           and (x.detail_de is not null
+                or (f.verifie_le is null
+                    and coalesce(f.statut_depot, 'a_verifier') in ('a_verifier', 'pret', 'doublon')))
+           and not exists (select 1 from ligne_document l
+                           where l.document_id = f.id and l.corrigee_le is not null)
+           and not exists (select 1 from journal j where j.action = 'relecture_tableur'
+                           and j.objet_type = 'document' and j.objet_id = x.id::text
+                           and j.details->>'motif' = $1)
+           and (exists (select 1 from ligne_document a join ligne_document b
+                          on b.document_id = a.document_id and b.rang = a.rang + 1
+                        where a.document_id = x.id and length(btrim(a.reference)) >= 4
+                          and btrim(b.reference) like btrim(a.reference) || '_%'
+                          and b.ajustements @> '[{"regle": "montant_calcule"}]')
+                or (select count(*) filter (where coalesce(btrim(l.reference), '') = ''
+                                              and btrim(l.designation) !~ '\s')
+                           * 2 > count(*)
+                    from ligne_document l where l.document_id = x.id))
+         order by x.id"#,
+    )
+    .bind(MOTIF_LOTS_DECALES)
+    .fetch_all(pool)
+    .await?;
+    for id in &ids {
+        sqlx::query(
+            "update document set etat = 'a_lire', planifie_le = now(), message = null
+             where id = $1",
+        )
+        .bind(id)
+        .execute(pool)
+        .await?;
+        file::pousser_lecture(pool, *id, true).await?;
+        journal::ecrire(
+            pool,
+            None,
+            "relecture_tableur",
+            "document",
+            Some(id.to_string()),
+            json!({ "motif": MOTIF_LOTS_DECALES }),
+        )
+        .await?;
+    }
+    Ok(ids.len())
+}
+
 /// Lignes lues avant 0.13.2, rattrapées au démarrage (jamais une ligne corrigée à la main) :
 /// - référence d'un composant de présentoir précédée d'une flèche (« ---->8621295 ») ;
 /// - avoir aux lignes en négatif : lignes (et totaux) remis en positif ;

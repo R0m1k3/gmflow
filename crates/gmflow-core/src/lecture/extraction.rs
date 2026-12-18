@@ -151,6 +151,9 @@ pub mod regle {
     /// Taux de TVA donné par un code sur la ligne (« 1 », « 2 ») que le tableau « Ventilation /
     /// code TVA » traduit : le taux du code, retrouvé sur les bases et la TVA de la pièce.
     pub const TVA_PAR_CODE: &str = "tva_par_code";
+    /// Gencod lu à la clé de contrôle fausse : remplacé par le gencod valide imprimé qui n'en
+    /// diffère que d'un ou deux chiffres (valeurs notées en nombre).
+    pub const GENCOD_IMPRIME: &str = "gencod_imprime";
 }
 
 /// Les ajustements d'une ligne. Deux lignes qui ne diffèrent que par leur trace sont égales

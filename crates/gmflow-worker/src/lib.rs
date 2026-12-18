@@ -451,6 +451,19 @@ pub async fn lancer(config: Config) -> anyhow::Result<()> {
         Ok(n) => tracing::info!(pieces = n, "taxes par unité et taux de TVA par code repris"),
         Err(e) => tracing::warn!(erreur = %e, "taxes par unité et TVA par code"),
     }
+    match lecture::corriger_gencods_et_references(&ctx.pool).await {
+        Ok(0) => {}
+        Ok(n) => tracing::info!(pieces = n, "gencods et références repris d'après le texte"),
+        Err(e) => tracing::warn!(erreur = %e, "gencods et références d'après le texte"),
+    }
+    match lecture::relire_tableurs_lots_decales(&ctx.pool).await {
+        Ok(0) => {}
+        Ok(n) => tracing::info!(
+            documents = n,
+            "tableurs relus : détail des lots, intitulés décalés"
+        ),
+        Err(e) => tracing::warn!(erreur = %e, "relecture des tableurs (lots, intitulés décalés)"),
+    }
     match gmflow_core::rapprochement::relier_bl_cites(&ctx.pool).await {
         Ok(0) => {}
         Ok(n) => tracing::info!(
