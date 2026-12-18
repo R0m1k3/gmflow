@@ -460,6 +460,22 @@ pub fn prix_achat(l: &LigneBl) -> (Option<Decimal>, Option<Decimal>) {
     }
 }
 
+/// Prix d'achat net HT par unité, remise de ligne déduite : celui de la trame (la matrice garde
+/// le brut et la remise à part, colonne « REMISE »). DISTRIFIL : 2,13 remisé de 25 % = 1,5975.
+pub fn prix_achat_net(l: &LigneBl) -> Option<Decimal> {
+    let (pa, remise) = prix_achat(l);
+    let pa = pa?;
+    Some(
+        match remise.filter(|r| *r > ZERO && *r < Decimal::ONE_HUNDRED) {
+            Some(r) => arrondi(
+                pa * (Decimal::ONE - r / Decimal::ONE_HUNDRED),
+                montant::DEC_PRIX,
+            ),
+            None => pa,
+        },
+    )
+}
+
 fn alerte(a: &mut Vec<Alerte>, l: &LigneBl, m: impl Into<String>) {
     a.push(Alerte {
         rang: Some(l.rang),
@@ -635,7 +651,7 @@ pub fn trame(
             }
         }
         controler(l, colonnes, &mut e.alertes);
-        let (pa, _) = prix_achat(l);
+        let pa = prix_achat_net(l);
         numero += 1;
         let mere = numero;
         let fond = a_creer.map(|_| {
@@ -765,6 +781,22 @@ fn taux_tva(l: &LigneBl) -> Option<Decimal> {
     l.taux_tva
         .filter(|t| *t >= ZERO && *t <= dec!(100))
         .map(|t| t.normalize())
+}
+
+/// Éco-participations (DEEE, Ecomob) d'une ligne de facture réunie à celle de son BL : un
+/// seul côté, jamais les deux additionnés. La facture garde ses montants ; quand elle n'imprime
+/// qu'une « ECO-PART. » sans dire laquelle (JJA 116301, bougies LED : lue en Ecomob) et que le
+/// BL la range dans l'autre colonne (DEEE), le BL dit laquelle. Sans éco sur la facture : celles
+/// du BL.
+fn eco_reunie(f: &LigneBl, b: &LigneBl) -> (Option<Decimal>, Option<Decimal>) {
+    let p = |v: Option<Decimal>| v.filter(|x| *x > ZERO);
+    let (fd, fe, bd, be) = (p(f.deee_ht), p(f.ecomob_ht), p(b.deee_ht), p(b.ecomob_ht));
+    match (fd, fe, bd, be) {
+        (None, None, _, _) => (b.deee_ht, b.ecomob_ht),
+        (None, Some(e), Some(_), None) => (Some(e), None),
+        (Some(d), None, None, Some(_)) => (None, Some(d)),
+        _ => (f.deee_ht, f.ecomob_ht),
+    }
 }
 
 /// Pièce d'une trame commune : son n° et ses lignes (un BL, ou la facture qui les réunit).
@@ -905,6 +937,7 @@ fn fusionner(f: &LigneBl, bl: &[&LigneBl]) -> Option<(LigneBl, Option<String>)> 
             uf.normalize()
         ))
     });
+    let eco = eco_reunie(f, b0);
     let reunie = LigneBl {
         id: b0.id,
         rang: b0.rang,
@@ -926,8 +959,8 @@ fn fusionner(f: &LigneBl, bl: &[&LigneBl]) -> Option<(LigneBl, Option<String>)> 
         pcb: regle.pcb,
         remise_taux: f.remise_taux,
         taux_tva: f.taux_tva.or(b0.taux_tva),
-        deee_ht: f.deee_ht.or(b0.deee_ht),
-        ecomob_ht: f.ecomob_ht.or(b0.ecomob_ht),
+        deee_ht: eco.0,
+        ecomob_ht: eco.1,
         pv_conseille: b0.pv_conseille.or(f.pv_conseille),
         magasin: b0.magasin.clone().or_else(|| f.magasin.clone()),
         enfants: b0.enfants.clone(),

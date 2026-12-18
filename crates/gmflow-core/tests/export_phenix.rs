@@ -1960,3 +1960,34 @@ fn tva_de_la_facture_dans_la_trame_reunie() {
     assert_eq!(e.rangees.len(), 1);
     assert_eq!(num(&e.rangees[0], "TauxTva"), Some(dec!(20)));
 }
+
+#[test]
+fn eco_de_la_facture_rangee_comme_celle_du_bl_jamais_les_deux() {
+    // JJA 116301 (bougies LED) : le BL donne la DEEE, la facture une « ECO-PART. » lue en
+    // Ecomob. La trame réunie n'a que la DEEE, au montant de la facture.
+    let bl = PieceTrame {
+        numero: Some("BL1".into()),
+        lignes: vec![LigneBl {
+            gencod: Some("3560238586099".into()),
+            deee_ht: Some(dec!(0.08)),
+            ecomob_ht: Some(dec!(0)),
+            ..article_tva(0, "BGE LED NAMI", None)
+        }],
+    };
+    let facture = PieceTrame {
+        numero: Some("F1".into()),
+        lignes: vec![LigneBl {
+            gencod: Some("3560238586099".into()),
+            ecomob_ht: Some(dec!(0.0802)),
+            ..article_tva(0, "BGE LED NAMI", None)
+        }],
+    };
+    let reglages = ReglagesTrame {
+        colonnes: Colonnes::LesDeux,
+        tva: false,
+    };
+    let e = export_phenix::trame_reunie(&[bl], &facture, Ouverte::Bl(0), Some("J009"), reglages);
+    assert_eq!(e.rangees.len(), 1);
+    assert_eq!(num(&e.rangees[0], "DEEE HT"), Some(dec!(0.0802)));
+    assert_eq!(num(&e.rangees[0], "Ecomob HT").unwrap_or_default(), dec!(0));
+}

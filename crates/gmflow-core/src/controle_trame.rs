@@ -16,7 +16,7 @@ use sqlx::PgPool;
 use std::collections::{HashMap, HashSet};
 
 use crate::controles;
-use crate::export_phenix::{COLONNES_TRAME, Cellule, Export, LigneBl, Rangee, prix_achat, unites};
+use crate::export_phenix::{COLONNES_TRAME, Cellule, Export, LigneBl, Rangee, unites};
 use crate::lots;
 use crate::montant::{self, Decimal, dec};
 use rust_decimal::prelude::ToPrimitive;
@@ -200,17 +200,6 @@ pub fn arithmetique(e: &Export, lignes: &[LigneBl], totaux: &Totaux) -> Arithmet
                 + nombre(r, "Ecomob HT").unwrap_or_default());
         avec_prix += 1;
     }
-    // Remises de ligne : le prix d'achat de la trame est brut, le montant de la ligne net.
-    let remises: Decimal = lignes
-        .iter()
-        .map(|l| {
-            let (Some(u), (Some(p), Some(r))) = (unites(l), prix_achat(l)) else {
-                return ZERO;
-            };
-            u * p * r / Decimal::ONE_HUNDRED
-        })
-        .sum();
-
     // HT de la pièce : le sien, sinon la somme de ses lignes quand chacune a un montant.
     let somme_lignes = if !lignes.is_empty() && !totaux.tronque {
         lignes.iter().map(|l| l.montant_ht).sum::<Option<Decimal>>()
@@ -229,13 +218,11 @@ pub fn arithmetique(e: &Export, lignes: &[LigneBl], totaux: &Totaux) -> Arithmet
         a.note = Some("total HT de la pièce non lu : total non contrôlé".into());
     } else if let Some(ht) = ht {
         a.total_controle = true;
-        // La somme des lignes se compose comme celle d'une facture (remise de ligne ou non,
-        // remise de pied, annexes, éco-participations) : mêmes variantes que le contrôle des
+        // La somme des lignes se compose comme celle d'une facture (prix nets des remises de
+        // ligne, remise de pied, annexes, éco-participations) : mêmes variantes que le contrôle des
         // factures lues.
         let somme_ok = |ht: Decimal, annexes: Option<Decimal>, remise: Option<Decimal>, taux| {
-            [brut, brut - remises]
-                .iter()
-                .any(|somme| controles::lignes_font_le_ht(*somme, eco, ht, remise, taux, annexes))
+            controles::lignes_font_le_ht(brut, eco, ht, remise, taux, annexes)
         };
         // Le total de la trame fait le HT de la pièce ; sinon la somme des montants de ses lignes
         // (le HT lu peut porter une convention du fournisseur, par exemple +1 % chez JJA : ce
@@ -345,9 +332,9 @@ pub fn arithmetique(e: &Export, lignes: &[LigneBl], totaux: &Totaux) -> Arithmet
             && complet
             && m > ZERO
         {
+            // Prix d'achat de la trame net de la remise de ligne.
             let brute = q * p;
-            let nette = brute * net(l);
-            if (brute - m).abs() > tolerance_ligne(m) && (nette - m).abs() > tolerance_ligne(m) {
+            if (brute - m).abs() > tolerance_ligne(m) {
                 a_ecarts.push(Ecart {
                     gravite: Gravite::ARegarder,
                     rangee: numero,
@@ -462,9 +449,9 @@ Règles de la trame :\n\
 lignes = une rangée, quantités additionnées) ; tous les articles y sont, connus du magasin ou non ;\n\
 - « Qté à commander » = la quantité en unités de vente imprimée sur la pièce (colis × PCB quand \
 la pièce donne les deux) ; jamais inventée ; entière, sauf article vendu à la coupe ou au poids ;\n\
-- « PrixAchat » = prix d'achat HT brut par unité (avant remise de ligne) : prix imprimé ramené à \
-l'unité quand il est imprimé au colis, au carton ou au présentoir ; quantité × PrixAchat × (1 - \
-remise de ligne) = montant HT imprimé de la ligne ;\n\
+- « PrixAchat » = prix d'achat HT net par unité (remise de ligne déduite) : prix imprimé ramené à \
+l'unité quand il est imprimé au colis, au carton ou au présentoir, moins la remise de la ligne ; \
+quantité × PrixAchat = montant HT imprimé de la ligne ;\n\
 - « DEEE HT » et « Ecomob HT » = éco-participation par unité (0 quand la pièce n'en imprime pas) ;\n\
 - « TauxTva », quand il est rempli = le taux de TVA de la ligne imprimé sur la pièce, en % (20, \
 5,5) ; vide s'il n'y est pas ;\n\

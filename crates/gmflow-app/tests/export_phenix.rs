@@ -482,7 +482,8 @@ async fn trame_commune_des_bl_d_une_facture() {
         assert_eq!(r.code, StatusCode::OK);
         let dispo = r.entetes["content-disposition"].to_str().unwrap();
         assert!(
-            dispo.contains("TRAME BO PHENIX IMPORT - Revimport - BL-1 + BL-2.xlsx"),
+            // Fournisseur et date de la facture, même ouverte depuis un BL.
+            dispo.contains("\"Revimport - 01-12-2026.xlsx\""),
             "{dispo}"
         );
         let l = lire(&r.octets);

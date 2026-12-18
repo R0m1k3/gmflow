@@ -20,7 +20,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::articles_magasin::semble_lot;
-use crate::export_phenix::{LigneBl, prix_achat};
+use crate::export_phenix::{LigneBl, prix_achat_net};
 use crate::montant::{self, Decimal};
 
 /// Décision de l'utilisateur sur un lot (table `lot_decision`).
@@ -313,7 +313,7 @@ fn lot_de(l: &LigneBl, detail_fournisseur: bool) -> Option<Lot> {
     {
         return None;
     }
-    let (pa, _) = prix_achat(l);
+    let pa = prix_achat_net(l);
     let composants_magasin = l.magasin.as_ref().map_or(0, |a| a.composants.len());
     let mut lot = Lot {
         ligne_id: l.id,

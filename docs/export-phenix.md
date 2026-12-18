@@ -25,6 +25,10 @@ modèles du magasin :
 - **Référence et/ou gencod** : réglage par fournisseur (fiche fournisseur > « Export Phénix :
   colonnes reprises du BL » : les deux, référence seulement ou gencod seulement ; une marque sans
   réglage suit son groupe). Vaut pour la matrice et la trame.
+- **Prix d'achat remisé dans la trame** (demande de Michael, 18 décembre 2026) : la trame prend le
+  prix d'achat net, remise de ligne déduite (DISTRIFIL : 2,13 − 25 % = 1,5975), lots et composants
+  compris (`export_phenix::prix_achat_net`). La matrice garde le prix brut et la remise à part
+  (colonne `REMISE `).
 - **Tout vient du BL** : prix d'achat brut HT, remise de ligne, quantités, DEEE / Ecomob
   (selon ce que le BL imprime ; dans la trame, 0 quand le BL n'en donne pas), PV conseillé. Le prix de vente et la famille d'un nouveau produit restent vides : le magasin les fixe.
 - **Quantité** en unités = colis × PCB quand le BL donne les deux, sinon la quantité imprimée.

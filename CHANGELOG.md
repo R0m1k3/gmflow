@@ -2,6 +2,22 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.25.2 — 18 décembre 2026
+
+- **Prix d'achat remisé dans la trame** : la colonne PrixAchat de la trame prend le prix net, remise
+  de ligne déduite (DISTRIFIL FA 624425 : 2,13 € remisé de 25 % = 1,5975 €), lots et composants
+  compris. La matrice garde le prix brut et la remise dans sa colonne REMISE. Le contrôle des
+  trames compare désormais quantité × prix net au montant de la ligne.
+- **Nom du fichier de la trame** : le fournisseur et la date de la pièce, rien d'autre
+  (« LIDIS - 15-12-2026.xlsx » ; date de la facture pour une trame BL + facture, du jour à défaut).
+- **BL DISTRIFIL en Excel** : la partie sur fond vert (« Désignation unitaire », « Qté livrée en
+  UVM », « Prix unitaire net en UVM ») est celle lue et mise dans la trame ; son prix est déjà net,
+  la remise n'est pas reprise. Le code article de la première colonne (sans intitulé) devient la
+  référence. Les BL déjà lus : « Relire » pour en profiter.
+- **Éco-participation d'une trame BL + facture** : jamais DEEE et Ecomob additionnées. Quand la
+  facture imprime une « ECO-PART. » sans dire laquelle (JJA 116301, bougies LED : lue en Ecomob) et
+  que le BL la donne en DEEE, la trame la met en DEEE, au montant de la facture.
+
 ## 0.25.1 — 18 décembre 2026
 
 - **Taux de TVA donné par un code (LIDIS)** : quand la facture n'imprime sur chaque ligne qu'un code

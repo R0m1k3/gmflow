@@ -768,6 +768,25 @@ fn reconnaitre(grille: &Grille, l: usize) -> BTreeMap<String, usize> {
             }
         }
     }
+    // Partie « UVM » (unité de vente magasin, DISTRIFIL : colonnes sur fond vert « Désignation
+    // unitaire », « Qté livrée en UVM », « Prix unitaire net en UVM ») : c'est elle que le
+    // magasin vend, elle passe avant la partie produit (demande de Michael, 18 décembre 2026).
+    // Son prix est déjà net : la remise de la ligne n'est alors pas reprise.
+    let uvm = |h: &str| contient_mot(h, "uvm");
+    if candidats
+        .iter()
+        .any(|x| x.2 == "prix_unitaire_ht" && uvm(&x.3))
+    {
+        candidats.retain(|x| x.2 != "remise_taux");
+    }
+    if candidats.iter().any(|x| uvm(&x.3)) {
+        for x in candidats.iter_mut() {
+            let unitaire = x.2 == "designation" && contient_mot(&x.3, "unitaire");
+            if uvm(&x.3) && matches!(x.2, "quantite" | "prix_unitaire_ht") || unitaire {
+                x.0 += 2000;
+            }
+        }
+    }
     let mut candidats: Vec<(i32, usize, &'static str)> = candidats
         .into_iter()
         .map(|(s, c, ch, _)| (s, c, ch))
@@ -812,7 +831,47 @@ pub fn reperer(grille: &Grille) -> Option<Correspondance> {
             });
         }
     }
+    if let Some(m) = meilleure.as_mut() {
+        reference_sans_intitule(grille, m);
+    }
     meilleure
+}
+
+/// Code article sans intitulé (DISTRIFIL : première colonne vide dans l'en-tête, « PE1547.178 »
+/// dessous) : pris pour la référence quand aucune colonne ne l'est, que la colonne est libre et
+/// que presque toutes les lignes articles y ont un code (sans espace, avec un chiffre).
+fn reference_sans_intitule(grille: &Grille, c: &mut Correspondance) {
+    if c.a("reference") || c.colonnes.values().any(|v| *v == 0) {
+        return;
+    }
+    let vide = match grille.cellule(c.ligne_entete, 0) {
+        Valeur::Vide => true,
+        Valeur::Texte(t) => t.trim().is_empty(),
+        _ => false,
+    };
+    if !vide {
+        return;
+    }
+    let Some(q) = c.col("quantite").or(c.col("colis")) else {
+        return;
+    };
+    let lignes: Vec<&Valeur> = (c.ligne_entete + 1..grille.lignes.len())
+        .filter(|l| grille.cellule(*l, q).nombre().is_some())
+        .map(|l| grille.cellule(l, 0))
+        .collect();
+    let code = |v: &&Valeur| match v {
+        Valeur::Texte(t) => {
+            let t = t.trim();
+            (3..=25).contains(&t.chars().count())
+                && !t.contains(char::is_whitespace)
+                && t.chars().any(|ch| ch.is_ascii_digit())
+        }
+        _ => false,
+    };
+    let n = lignes.iter().filter(|v| code(v)).count();
+    if !lignes.is_empty() && n * 10 >= lignes.len() * 9 {
+        c.colonnes.insert("reference".into(), 0);
+    }
 }
 
 /// Empreinte des intitulés d'une ligne (normalisés, à leur place) : clé d'une correspondance
@@ -2093,5 +2152,29 @@ mod tests {
         assert_eq!(c.colonnes.len(), 2);
         assert!(depuis_reponse(&g, &json!({ "ligne_entete": 7, "colonnes": {} })).is_none());
         assert!(prompt_correspondance(&g).contains("ligne 1 : [0] A1 | [1] 2"));
+    }
+
+    #[test]
+    fn distrifil_partie_uvm_prise_avant_la_partie_produit() {
+        // BL DISTRIFIL en Excel : la partie sur fond vert (UVM) est celle de la trame.
+        let csv = ";Désignation produit;EAN;Quantité livrée;Prix brut produit;Remise;Prix net produit;Total ligne;Désignation unitaire;Qté livrée en UVM;Prix unitaire net en UVM\n\
+            BS.45313;Bouton : 20mm : x4 : Corozo;4008039453138;2;2.00;0.2;1.60;3.20;Carte 4 boutons 20 mm;8;0.40\n\
+            PE1547.178;Pelote de fil à tricoter : 100g : x1;3660579880136;15;2.13;0.25;1.5975;23.9625;Pelote de fil à tricoter Holy;15;1.5975\n";
+        let g = grille_csv(csv.as_bytes());
+        let c = reperer(&g).expect("en-tête reconnu");
+        assert_eq!(c.col("designation"), Some(8));
+        assert_eq!(c.col("quantite"), Some(9));
+        assert_eq!(c.col("prix_unitaire_ht"), Some(10));
+        assert_eq!(c.col("remise_taux"), None);
+        assert_eq!(c.col("montant_ht"), Some(7));
+        let lu = lire(&[g], &Apprises::new()).expect("tableau lu");
+        let l = &lu.lignes[0];
+        assert_eq!(l.designation.as_deref(), Some("Carte 4 boutons 20 mm"));
+        assert_eq!(l.quantite, Some(dec!(8)));
+        assert_eq!(l.prix_unitaire_ht, Some(dec!(0.40)));
+        assert_eq!(l.montant_ht, Some(dec!(3.20)));
+        assert_eq!(l.gencod.as_deref(), Some("4008039453138"));
+        // Code article en première colonne, sans intitulé.
+        assert_eq!(l.reference.as_deref(), Some("BS.45313"));
     }
 }
