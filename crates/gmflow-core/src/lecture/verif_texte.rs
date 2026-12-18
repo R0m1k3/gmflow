@@ -18,6 +18,12 @@
 //!   LIDIS) → ajoutée au prix unitaire et au montant de la ligne, retirée des montants annexes.
 //! - [`tva_par_code`] : taux de TVA donné par un code (« 1 », « 2 ») que le tableau
 //!   « Ventilation / code TVA » traduit → le taux du code, retrouvé sur la TVA de la pièce.
+//! - [`gencod_imprime`] : gencod lu dont la clé de contrôle est fausse (CODICO : 3574380615615
+//!   lu pour 3574380608615) → le seul gencod valide du texte qui n'en diffère que d'un ou deux
+//!   chiffres et qu'aucune autre ligne ne porte.
+//! - [`reference_de_la_designation`] : référence lue qui n'est qu'un extrait du gencod (GLAMA :
+//!   « Code » 0107 de 3700003501074) alors que la désignation commence par le code article
+//!   (« COSGLOSSBUNNY01 - GLOSS… ») → ce code.
 
 use std::sync::LazyLock;
 
@@ -373,6 +379,8 @@ pub fn recapitulatif(lignes: &[Ligne], totaux: Totaux) -> Vec<bool> {
 /// Les quatre corrections d'après le texte, sur place. Rend, ligne par ligne, si la ligne est
 /// maintenant une rangée d'information à retirer ([`sans_valeur`]).
 pub fn corriger_sur_place(lignes: &mut [Ligne], texte: &str, totaux: Totaux) -> Vec<bool> {
+    gencod_imprime(lignes, texte);
+    reference_de_la_designation(lignes);
     prix_imprime(lignes, texte, totaux);
     eco_imprimee(lignes, texte);
     unites_imprimees(lignes, texte);
@@ -388,7 +396,9 @@ pub fn corriger_sur_place(lignes: &mut [Ligne], texte: &str, totaux: Totaux) -> 
 /// Toutes les corrections d'après le texte, puis retrait des rangées d'information. Rend le
 /// nombre de lignes changées ou retirées.
 pub fn corriger(lignes: &mut Vec<Ligne>, texte: &str, totaux: Totaux) -> usize {
-    let mut n = prix_imprime(lignes, texte, totaux);
+    let mut n = gencod_imprime(lignes, texte);
+    n += reference_de_la_designation(lignes);
+    n += prix_imprime(lignes, texte, totaux);
     n += eco_imprimee(lignes, texte);
     n += unites_imprimees(lignes, texte);
     n += quantite_imprimee(lignes, texte);
@@ -400,6 +410,95 @@ pub fn corriger(lignes: &mut Vec<Ligne>, texte: &str, totaux: Totaux) -> usize {
         !(recap[i - 1] || sans_valeur(l))
     });
     n + (avant - lignes.len())
+}
+
+static CHIFFRES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[0-9]+").unwrap());
+
+/// Gencod lu dont la clé de contrôle est fausse (chiffres mal recopiés) : remplacé par le seul
+/// gencod valide imprimé dans le texte, de même longueur, qui n'en diffère que d'un ou deux
+/// chiffres et qu'aucune autre ligne ne porte (CODICO : 3574380615615 lu pour 3574380608615,
+/// imprimé). Sans candidat unique, le gencod reste tel quel. Rend le nombre de lignes changées.
+pub fn gencod_imprime(lignes: &mut [Ligne], texte: &str) -> usize {
+    use crate::lecture::xml::{est_gencod, gencod_valide};
+    let net = |g: &str| g.split_whitespace().collect::<String>();
+    let mut imprimes: Vec<&str> = Vec::new();
+    for m in CHIFFRES.find_iter(texte) {
+        let g = m.as_str();
+        if gencod_valide(g) && !imprimes.contains(&g) {
+            imprimes.push(g);
+        }
+    }
+    let mut pris: Vec<String> = lignes
+        .iter()
+        .filter_map(|l| l.gencod.as_deref().map(net))
+        .filter(|g| gencod_valide(g))
+        .collect();
+    let mut n = 0;
+    for l in lignes.iter_mut() {
+        let Some(lu) = l.gencod.as_deref().map(net) else {
+            continue;
+        };
+        if !est_gencod(&lu) || gencod_valide(&lu) {
+            continue;
+        }
+        let proches: Vec<&str> = imprimes
+            .iter()
+            .copied()
+            .filter(|c| c.len() == lu.len() && !pris.iter().any(|p| p == c))
+            .filter(|c| {
+                let d = c.bytes().zip(lu.bytes()).filter(|(a, b)| a != b).count();
+                (1..=2).contains(&d)
+            })
+            .collect();
+        if let [c] = proches[..] {
+            l.noter(
+                regle::GENCOD_IMPRIME,
+                "gencod",
+                lu.parse::<Decimal>().ok(),
+                c.parse::<Decimal>().ok(),
+            );
+            l.gencod = Some(c.to_string());
+            pris.push(c.to_string());
+            n += 1;
+        }
+    }
+    n
+}
+
+static CODE_EN_TETE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^\s*([A-Za-z0-9][A-Za-z0-9._/-]{2,})\s+-\s+\S").unwrap());
+
+/// Référence lue qui n'est qu'un extrait du gencod (GLAMA : colonne « Code » 0107 pour le gencod
+/// 3700003501074, la colonne « Réf. » vide) alors que la désignation commence par le code
+/// article suivi d'un tiret (« COSGLOSSBUNNY01 - GLOSS PORTE-CLES… ») : ce code devient la
+/// référence. Le code doit contenir une lettre. Rend le nombre de lignes changées.
+pub fn reference_de_la_designation(lignes: &mut [Ligne]) -> usize {
+    let mut n = 0;
+    for l in lignes.iter_mut() {
+        let (Some(r), Some(g), Some(d)) = (
+            l.reference.as_deref().map(str::trim),
+            l.gencod.as_deref(),
+            l.designation.as_deref(),
+        ) else {
+            continue;
+        };
+        let g: String = g.chars().filter(char::is_ascii_digit).collect();
+        if r.is_empty() || !r.chars().all(|c| c.is_ascii_digit()) || r.len() >= g.len() {
+            continue;
+        }
+        if !g.contains(r) {
+            continue;
+        }
+        let Some(code) = CODE_EN_TETE.captures(d).map(|c| c[1].to_string()) else {
+            continue;
+        };
+        if !code.chars().any(|c| c.is_ascii_alphabetic()) {
+            continue;
+        }
+        l.reference = Some(code);
+        n += 1;
+    }
+    n
 }
 
 /// Rangée du texte où figure la référence, ni précédée ni suivie d'un chiffre.
@@ -690,6 +789,61 @@ mod tests {
 
     const MAPADIS: &str = "73873     30X20 SERV 40X40 3P POMME DE PIN LN     600    0,770     1    335389 073873 5    30   0,770   0,770    2     23,10\n\
         73796     13X20 SERV 33X33 3P COUPES LN     260    0,868     2    335389 073796 7    26   0,868   0,868    2     22,57";
+
+    /// CODICO FH1261201256 : texte du PDF où le « 6 » de la référence se colle au prix.
+    const CODICO: &str = "3574380608462  10,80 24,00SET DE 12 GRANDES CUILLERES REUTILISABLES EN PS \nBLANC H17,5CM\n  0,450 0,4506VAR001BC\n\n\
+        3574380608615  10,80 24,00SET DE 12 GRANDES CUILLERES REUTILISABLES EN PS \nTRANSPARENT H17,5CM\n  0,450 0,4506VAR001TP\n";
+
+    fn g(gencod: &str) -> Ligne {
+        Ligne {
+            gencod: Some(gencod.into()),
+            ..l(dec!(24), dec!(0.45), dec!(10.80))
+        }
+    }
+
+    #[test]
+    fn gencod_a_la_cle_fausse_remplace_par_le_gencod_imprime_proche() {
+        let mut v = vec![g("3574380608462"), g("3574380615615")];
+        assert_eq!(gencod_imprime(&mut v, CODICO), 1);
+        assert_eq!(v[1].gencod.as_deref(), Some("3574380608615"));
+        assert_eq!(v[1].ajustements.0[0].regle, regle::GENCOD_IMPRIME);
+        assert_eq!(v[0].gencod.as_deref(), Some("3574380608462"));
+        assert!(v[0].ajustements.est_vide());
+    }
+
+    #[test]
+    fn gencod_a_la_cle_fausse_garde_sans_candidat_unique() {
+        // Trop loin de tout gencod imprimé : laissé tel quel.
+        let mut v = vec![g("3574380999995")];
+        assert_eq!(gencod_imprime(&mut v, CODICO), 0);
+        assert_eq!(v[0].gencod.as_deref(), Some("3574380999995"));
+        // Le seul candidat est déjà porté par une autre ligne : rien.
+        let mut v = vec![g("3574380608615"), g("3574380615615")];
+        assert_eq!(gencod_imprime(&mut v, CODICO), 0);
+        assert_eq!(v[1].gencod.as_deref(), Some("3574380615615"));
+    }
+
+    #[test]
+    fn reference_extrait_du_gencod_remplacee_par_le_code_de_la_designation() {
+        let ligne = |r: &str, d: &str| Ligne {
+            reference: Some(r.into()),
+            designation: Some(d.into()),
+            gencod: Some("3700003501074".into()),
+            ..Default::default()
+        };
+        let mut v = vec![
+            ligne("0107", "COSGLOSSBUNNY01 - GLOSS PORTE-CLES BAG BUNNY 01"),
+            // Désignation sans code en tête : rien.
+            ligne("0107", "BANDEAU DROIT CLASSIQUE ADULTE NOIR P2"),
+            // Vraie référence (pas un extrait du gencod) : rien.
+            ligne("BSM204", "BSM204 - peigne à queue métal noir"),
+            ligne("9999", "COSGLOSSBUNNY01 - GLOSS"),
+        ];
+        assert_eq!(reference_de_la_designation(&mut v), 1);
+        assert_eq!(v[0].reference.as_deref(), Some("COSGLOSSBUNNY01"));
+        assert_eq!(v[1].reference.as_deref(), Some("0107"));
+        assert_eq!(v[3].reference.as_deref(), Some("9999"));
+    }
 
     #[test]
     fn prix_pris_pour_une_division_remplace_par_le_prix_imprime() {

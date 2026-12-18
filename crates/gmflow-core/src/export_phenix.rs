@@ -834,6 +834,8 @@ pub struct Reunion {
     pub notes: Vec<(usize, String)>,
 }
 
+/// Gencod qui identifie l'article : clé de contrôle juste. Un gencod mal lu (CODICO :
+/// 3574380615615 pour 3574380608615) n'apparie ni ne sépare deux lignes.
 fn cle_gencod(l: &LigneBl) -> Option<String> {
     let g: String = l
         .gencod
@@ -841,6 +843,9 @@ fn cle_gencod(l: &LigneBl) -> Option<String> {
         .chars()
         .filter(char::is_ascii_digit)
         .collect();
+    if !crate::lecture::xml::gencod_valide(&g) {
+        return None;
+    }
     let g = g.trim_start_matches('0');
     (g.len() >= 6).then(|| g.to_string())
 }

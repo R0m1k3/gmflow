@@ -2,6 +2,22 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.25.3 — 18 décembre 2026
+
+- **Lot suivi de son détail (TENDANCE)** : sur un BL en Excel, les lignes qui suivent un lot avec
+  une référence qui prolonge la sienne (8816104 → 881610401…04), sans montant imprimé, et dont
+  quantité × prix redonnent le montant du lot, sont ses composants et plus des articles commandés
+  en plus. La trame ne commande que le lot. Les BL déjà lus sont relus au démarrage.
+- **Excel GLAMA, onglet « Détail des articles »** : le code article (COSGLOSSBUNNY01) devient la
+  référence et le libellé complet la désignation. Les intitulés y sont décalés d'une colonne
+  par rapport aux données, et le « Code » 0107 n'est qu'un extrait du gencod. Sur la facture
+  PDF, la même référence est reprise au début de la désignation (« COSGLOSSBUNNY01 - GLOSS… »).
+  Les tableurs et pièces déjà lus sont repris au démarrage.
+- **Gencod mal recopié (CODICO)** : un gencod lu dont la clé de contrôle est fausse est remplacé
+  par le seul gencod valide imprimé sur la pièce qui n'en diffère que d'un ou deux chiffres. Dans
+  une trame BL + facture, un gencod invalide n'empêche plus de réunir la ligne de la facture et
+  celle du BL : la ligne n'est plus en double, sans gencod ni colisage.
+
 ## 0.25.2 — 18 décembre 2026
 
 - **Prix d'achat remisé dans la trame** : la colonne PrixAchat de la trame prend le prix net, remise

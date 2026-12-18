@@ -1866,6 +1866,45 @@ fn lot_du_bl_garde_sa_ligne_apres_reunion() {
     assert!(!r.lignes[0].enfants.is_empty());
 }
 
+#[test]
+fn gencod_mal_lu_de_la_facture_n_empeche_pas_la_reunion() {
+    // CODICO BL 0428870 / FH1261201256 : la facture lit « VAR001TP » (le 6 collé au prix) et un
+    // gencod à la clé fausse ; la ligne est la même que celle du BL, apariée sur la désignation.
+    let designation = "SET DE 12 GRANDES CUILLERES REUTILISABLES EN PS TRANSPARENT H17,5CM";
+    let bl = LigneBl {
+        id: 1,
+        rang: 0,
+        reference: Some("6VAR001TP".into()),
+        designation: Some(designation.into()),
+        gencod: Some("3574380608615".into()),
+        quantite: Some(dec!(24)),
+        pcb: Some(dec!(24)),
+        prix_unitaire_ht: Some(dec!(0.45)),
+        ..Default::default()
+    };
+    let facture = LigneBl {
+        id: 2,
+        reference: Some("VAR001TP".into()),
+        gencod: Some("3574380615615".into()),
+        pcb: None,
+        ..bl.clone()
+    };
+    let r = export_phenix::reunir(
+        &[PieceTrame {
+            numero: None,
+            lignes: vec![bl],
+        }],
+        &PieceTrame {
+            numero: None,
+            lignes: vec![facture],
+        },
+    );
+    assert_eq!(r.lignes.len(), 1);
+    assert_eq!(r.lignes[0].gencod.as_deref(), Some("3574380608615"));
+    assert_eq!(r.lignes[0].reference.as_deref(), Some("6VAR001TP"));
+    assert_eq!(r.lignes[0].pcb, Some(dec!(24)));
+}
+
 fn article_tva(rang: i32, designation: &str, taux: Option<Decimal>) -> LigneBl {
     LigneBl {
         rang,
