@@ -118,8 +118,6 @@ struct Donnees {
     colonnes: Colonnes,
     /// Trame telle qu'elle sera téléchargée (celle des BL de la facture, ou de la pièce seule).
     trame: Export,
-    /// N° repris dans le nom du fichier de la trame : ceux des BL pour une trame commune.
-    numero_trame: Option<String>,
     /// Lots de la trame.
     lots: Vec<LotPiece>,
     etat: EtatExportPhenix,
@@ -222,7 +220,6 @@ async fn charger(etat: &Etat, acces: &Acces, id: i64) -> Resultat<Donnees> {
         lignes: p.lignes,
         colonnes: p.colonnes,
         trame: t,
-        numero_trame: p.numero_trame,
         lots: p.lots,
         etat: etat_export,
         controle_a_demander: a_demander,
@@ -492,14 +489,41 @@ pub async fn trame(
         ));
     }
     let octets = export_phenix::xlsx_trame(&d.trame).map_err(|e| ErreurApi::Interne(e.into()))?;
+    // Nom du fichier : fournisseur et date de la pièce (de la facture pour une trame commune),
+    // demande de Michael du 18 décembre 2026 ; sans date lue, celle du jour.
+    let piece = d.etat.trame_commune.as_ref().map_or(id, |c| c.facture_id);
+    let date: Option<time::Date> =
+        sqlx::query_scalar("select date_document from document where id = $1")
+            .bind(piece)
+            .fetch_optional(&etat.pool)
+            .await
+            .map_err(|e| ErreurApi::Interne(e.into()))?
+            .flatten();
     Ok(telecharger(
-        nom(
-            "TRAME BO PHENIX IMPORT",
-            d.fournisseur.as_deref(),
-            d.numero_trame.as_deref(),
-        ),
+        nom_trame(d.fournisseur.as_deref(), date),
         octets,
     ))
+}
+
+/// « LIDIS - 15-12-2026.xlsx » : fournisseur et date (JJ-MM-AAAA), la date du jour à défaut.
+fn nom_trame(fournisseur: Option<&str>, date: Option<time::Date>) -> String {
+    let d = date.unwrap_or_else(|| OffsetDateTime::now_utc().date());
+    let jour = format!("{:02}-{:02}-{}", d.day(), u8::from(d.month()), d.year());
+    let n = match fournisseur.map(str::trim).filter(|f| !f.is_empty()) {
+        Some(f) => format!("{f} - {jour}"),
+        None => jour,
+    };
+    let n: String = n
+        .chars()
+        .map(|c| {
+            if "/\\:*?\"<>|".contains(c) || c.is_control() {
+                '-'
+            } else {
+                c
+            }
+        })
+        .collect();
+    format!("{n}.xlsx")
 }
 
 /// Lots de la trame (pièce seule, ou BL de la facture) : état, composants proposés, décision.
