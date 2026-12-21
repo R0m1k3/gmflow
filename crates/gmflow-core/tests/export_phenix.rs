@@ -323,7 +323,7 @@ fn lot_jja_cree_dans_la_trame() {
     assert_eq!(num(t1, "NUMERO LIGNE"), Some(dec!(2)));
     assert_eq!(num(t1, "NUMERO DE LOT"), Some(dec!(1)));
     assert_eq!(txt(t1, "Ref Fournisseur"), Some("222968A/1"));
-    assert_eq!(txt(t1, "LIBELLE"), Some("MALLE PU BONIE TAUPE X3 T1"));
+    assert_eq!(txt(t1, "LIBELLE"), Some("MALLE PU BONIE TAUPE T1"));
     assert_eq!(txt(t1, "Gencod"), Some("3560231341213"));
     assert_eq!(txt(t1, "Fournisseur"), Some("J009"));
     assert_eq!(num(t1, "Colisage"), Some(dec!(1)));
@@ -335,7 +335,7 @@ fn lot_jja_cree_dans_la_trame() {
     assert_eq!(num(t1, "Ecomob HT"), None);
     let t3 = &e.rangees[3];
     assert_eq!(txt(t3, "Ref Fournisseur"), Some("222968A/3"));
-    assert_eq!(txt(t3, "LIBELLE"), Some("MALLE PU BONIE TAUPE X3 T3"));
+    assert_eq!(txt(t3, "LIBELLE"), Some("MALLE PU BONIE TAUPE T3"));
     assert_eq!(num(t3, "PrixAchat"), Some(dec!(27.70)));
     let f = Some(export_phenix::FONDS_LOTS[0]);
     assert_eq!(e.fonds, vec![f; 4]);
@@ -1114,7 +1114,7 @@ fn trame_designations_en_majuscules() {
         txt(&t.rangees[0], "LIBELLE"),
         Some("SÈCHE-LINGE PLIANT BAMBOU")
     );
-    // Composants d'un lot : libellé du lot en majuscules + « Tn ».
+    // Composants d'un lot : libellé du lot en majuscules, sans « X3 », + « Tn ».
     let mut lot = malle(Some(true));
     lot.designation = Some("Malle pu bonie taupe x3".into());
     let t = export_phenix::trame(&[lot], Some("R0041"), Colonnes::LesDeux);
@@ -1124,7 +1124,7 @@ fn trame_designations_en_majuscules() {
     );
     assert_eq!(
         txt(&t.rangees[1], "LIBELLE"),
-        Some("MALLE PU BONIE TAUPE X3 T1")
+        Some("MALLE PU BONIE TAUPE T1")
     );
 }
 
@@ -2029,4 +2029,27 @@ fn eco_de_la_facture_rangee_comme_celle_du_bl_jamais_les_deux() {
     assert_eq!(e.rangees.len(), 1);
     assert_eq!(num(&e.rangees[0], "DEEE HT"), Some(dec!(0.0802)));
     assert_eq!(num(&e.rangees[0], "Ecomob HT").unwrap_or_default(), dec!(0));
+}
+
+#[test]
+fn libelle_de_composant_sans_marque_de_quantite() {
+    use gmflow_core::export_phenix::sans_multiple;
+    assert_eq!(
+        sans_multiple("BOITE X4 MAGNETBOX KAKI RAYA"),
+        "BOITE MAGNETBOX KAKI RAYA"
+    );
+    assert_eq!(
+        sans_multiple("MALLE PU BONIE TAUPE X3"),
+        "MALLE PU BONIE TAUPE"
+    );
+    assert_eq!(
+        sans_multiple("LOT CROCHET MTL X 4 NOXY"),
+        "LOT CROCHET MTL NOXY"
+    );
+    assert_eq!(
+        sans_multiple("MIROIR PD LED 150X40 BLACKLI"),
+        "MIROIR PD LED 150X40 BLACKLI"
+    );
+    assert_eq!(sans_multiple("COFFRET XL ROUGE"), "COFFRET XL ROUGE");
+    assert_eq!(sans_multiple("X4"), "X4");
 }

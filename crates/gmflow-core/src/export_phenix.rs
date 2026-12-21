@@ -594,7 +594,7 @@ fn eco(v: Option<Decimal>) -> Option<Cellule> {
 /// Trame d'import BO Phénix (création des fiches produits). `fournisseur` : code BO Phénix.
 /// Tous les articles de la pièce, connus du magasin ou non (une fois chacun, quantités de ses
 /// lignes additionnées), et pour chaque lot à créer (`lots::Lot::a_creer`) : sa ligne mère, puis ses
-/// composants T1, T2… (réf. de la mère + « /n », libellé + « Tn », gencod du fournisseur,
+/// composants T1, T2… (réf. de la mère + « /n », libellé sans « X4 » + « Tn », gencod du fournisseur,
 /// colisage 1, prix d'achat et PV conseillé ; ni quantité ni éco-participation, que Phénix
 /// calcule), « NUMERO DE LOT » = n° de ligne de la mère, sur un fond propre au lot. Toutes les
 /// lignes sont numérotées (« NUMERO LIGNE »).
@@ -716,7 +716,7 @@ pub fn trame(
         let libelle = l
             .designation
             .as_deref()
-            .map(|d| d.trim().to_uppercase())
+            .map(|d| sans_multiple(&d.trim().to_uppercase()))
             .unwrap_or_default();
         let reference = l
             .reference
@@ -848,6 +848,35 @@ fn cle_gencod(l: &LigneBl) -> Option<String> {
     }
     let g = g.trim_start_matches('0');
     (g.len() >= 6).then(|| g.to_string())
+}
+
+/// Libellé d'un composant de lot : celui du lot sans sa marque de quantité (« X4 », « X 4 »),
+/// puisque le composant est vendu seul (« BOITE X4 MAGNETBOX » → « BOITE MAGNETBOX »). Les
+/// dimensions (« 150X40 ») ne sont pas touchées.
+pub fn sans_multiple(libelle: &str) -> String {
+    let mots: Vec<&str> = libelle.split_whitespace().collect();
+    let nombre = |m: &str| !m.is_empty() && m.chars().all(|c| c.is_ascii_digit());
+    let mut garde = Vec::with_capacity(mots.len());
+    let mut i = 0;
+    while i < mots.len() {
+        let m = mots[i];
+        if let Some(n) = m.strip_prefix(['X', 'x']) {
+            if nombre(n) {
+                i += 1;
+                continue;
+            }
+            if n.is_empty() && mots.get(i + 1).is_some_and(|s| nombre(s)) {
+                i += 2;
+                continue;
+            }
+        }
+        garde.push(m);
+        i += 1;
+    }
+    if garde.is_empty() {
+        return libelle.trim().to_string();
+    }
+    garde.join(" ")
 }
 
 fn cle_ref(l: &LigneBl) -> Option<String> {
