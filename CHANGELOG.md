@@ -2,6 +2,13 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.25.4 — 21 décembre 2026
+
+- **Trame, composants d'un lot** : le libellé des composants T1, T2… perd la marque de quantité
+  du lot (« BOITE X4 MAGNETBOX KAKI RAYA » → « BOITE MAGNETBOX KAKI RAYA T1 »), puisque chacun
+  est vendu seul. Les dimensions (« 150X40 ») ne sont pas touchées ; la ligne mère garde son
+  libellé.
+
 ## 0.25.3 — 18 décembre 2026
 
 - **Lot suivi de son détail (TENDANCE)** : sur un BL en Excel, les lignes qui suivent un lot avec

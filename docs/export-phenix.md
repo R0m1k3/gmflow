@@ -74,7 +74,7 @@ modèles du magasin :
   d'origine est donné.
 - **Dans la trame**, un lot créé : la ligne mère telle que sur le BL (quantité, colisage, prix,
   éco-participation), puis chaque composant : `NUMERO DE LOT` = n° de ligne de la mère, réf. de la
-  mère + `/1`, `/2`…, libellé de la mère + ` T1`, ` T2`…, gencod du composant, colisage 1, prix
+  mère + `/1`, `/2`…, libellé de la mère sans sa marque de quantité (`X4`, `X 4`) + ` T1`, ` T2`…, gencod du composant, colisage 1, prix
   d'achat, PV conseillé ; ni quantité (elle est sur la mère) ni éco-participation (Phénix la
   calcule). La mère et ses composants ont un fond de couleur, différent d'un lot à l'autre (vert,
   jaune, bleu pâles).
