@@ -414,6 +414,39 @@ async fn ecarter_avec_motif_puis_remettre_a_controler() {
     m.app.fermer().await;
 }
 
+/// Facture écartée par GMFlow comme rappel : le motif se lit sur la fiche, et « Remettre à
+/// contrôler » vaut pour de bon.
+#[tokio::test]
+async fn relance_remise_a_controler_plus_jamais_ecartee() {
+    let m = monde().await;
+    let app = &m.app;
+    let resp = Some(m.c_resp_a.as_str());
+    let f = facture(&m, m.boite_a, m.sa, "R-1", false).await;
+    let avant = doc(app, f).await;
+    assert!(
+        gmflow_core::relances::ecarter(app.pool(), f, "texte", "objet du mail « Relance »")
+            .await
+            .unwrap()
+    );
+    let fiche = app
+        .requete("GET", &format!("/api/documents/{f}"), None, resp)
+        .await;
+    assert_eq!(fiche.json["etat"], "ignore");
+    assert_eq!(fiche.json["ecartement"]["motif"], "relance");
+    assert_eq!(fiche.json["ecartement"]["par_nom"], "GMFlow");
+    let r = app
+        .requete("POST", &format!("/api/documents/{f}/remettre"), None, resp)
+        .await;
+    assert_eq!(r.code, StatusCode::OK, "{}", r.json);
+    assert_eq!(doc(app, f).await, avant);
+    assert!(
+        !gmflow_core::relances::ecarter(app.pool(), f, "texte", "encore")
+            .await
+            .unwrap()
+    );
+    m.app.fermer().await;
+}
+
 /// PDF de plusieurs pièces découpé (audit L19) : l'origine, ignorée par la lecture, ne se
 /// « remet » pas à contrôler ; une partie se valide, s'annule, s'écarte et se remet comme une
 /// pièce ordinaire (aucune ne suppose un fichier stocké à part).

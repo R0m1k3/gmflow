@@ -247,7 +247,7 @@ async fn facture_conforme_deposee_automatiquement_et_doublon_bloque() {
         a,
         &fixtures::eml(
             "d2@test",
-            "Relance FA-31",
+            "Copie FA-31",
             &[("FA-31.pdf", "application/pdf", &pdf)],
             false,
         ),

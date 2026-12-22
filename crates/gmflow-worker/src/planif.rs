@@ -102,5 +102,12 @@ pub async fn boucle(ctx: crate::Contexte) {
             ),
             Err(e) => tracing::warn!(erreur = ?e, "reprise des pièces sans fournisseur impossible"),
         }
+        match crate::relances::reprendre(&ctx).await {
+            Ok((0, 0)) => {}
+            Ok((factures, mails)) => {
+                tracing::info!(factures, mails, "relances écartées, mails à répondre")
+            }
+            Err(e) => tracing::warn!(erreur = ?e, "vérification des relances impossible"),
+        }
     }
 }

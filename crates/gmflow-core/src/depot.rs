@@ -286,7 +286,14 @@ pub async fn evaluer_et_deposer(pool: &PgPool, id: i64) -> anyhow::Result<Option
         .fetch_optional(pool)
         .await?
         .unwrap_or(false);
-        if auto {
+        // Peut-être le rappel d'une facture échue (`relances`) : pas de dépôt avant de savoir.
+        let en_attente: bool = sqlx::query_scalar(
+            "select coalesce(relance ? 'attente', false) from document where id = $1",
+        )
+        .bind(id)
+        .fetch_one(pool)
+        .await?;
+        if auto && !en_attente {
             file::pousser_envoi(
                 pool,
                 TacheEnvoi::Deposer {

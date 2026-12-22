@@ -15,6 +15,7 @@ pub mod portail;
 pub mod purge;
 pub mod redaction;
 pub mod relance;
+pub mod relances;
 pub mod releve;
 pub mod reponse;
 pub mod rtmp;

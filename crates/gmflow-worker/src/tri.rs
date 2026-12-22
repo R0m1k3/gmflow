@@ -121,6 +121,11 @@ pub async fn appliquer(
     priorite: Option<&str>,
     message: Option<&str>,
 ) -> anyhow::Result<()> {
+    // Relance reconnue pendant que le tri tournait : elle reste « à répondre ».
+    if gmflow_core::relances::mail_est_relance(pool, id).await? {
+        gmflow_core::relances::marquer_mail(pool, id).await?;
+        return Ok(());
+    }
     sqlx::query!(
         "update mail set categorie = $2, categorie_par = $3, resume = $4, priorite = $5,
             tri_etat = 'trie', trie_le = now(), tri_message = $6, tri_pris_le = null,
@@ -161,6 +166,10 @@ struct PieceTri {
 
 async fn trier_pris(ctx: &Contexte, m: &MailTri) -> anyhow::Result<()> {
     let pool = &ctx.pool;
+    if gmflow_core::relances::mail_est_relance(pool, m.id).await? {
+        gmflow_core::relances::marquer_mail(pool, m.id).await?;
+        return Ok(());
+    }
     let brut = tokio::fs::read(stockage::chemin_absolu(&ctx.config.fichiers, &m.chemin_eml))
         .await
         .unwrap_or_default();

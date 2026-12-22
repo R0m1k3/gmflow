@@ -243,6 +243,21 @@ pub async fn remettre(
     )
     .fetch_one(&mut *tx)
     .await?;
+    // Remise à contrôler à la main : plus jamais écartée comme relance.
+    if a.ecartement
+        .as_ref()
+        .is_some_and(|e| e["motif"] == "relance")
+    {
+        sqlx::query("update document set relance = $2 where id = $1")
+            .bind(id)
+            .bind(gmflow_core::relances::conclusion(
+                false,
+                "humain",
+                "remise à contrôler",
+            ))
+            .execute(&mut *tx)
+            .await?;
+    }
     journal::ecrire(
         &mut *tx,
         Some(acces.utilisateur_id),
