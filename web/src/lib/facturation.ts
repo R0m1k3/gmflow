@@ -29,7 +29,7 @@ export function tonStatut(s: StatutFactureEmise): Ton {
   return STATUTS.find((x) => x.v === s)?.ton ?? 'neutre';
 }
 
-const NATURES: Record<NatureFacture, string> = { libre: 'Libre', rtmp: 'RTMP', rachat: 'Rachat' };
+const NATURES: Record<NatureFacture, string> = { libre: 'Libre', rtmp: 'RTMP', rachat: 'Rachat', palettes: 'Palettes' };
 export const libelleNature = (n: NatureFacture) => NATURES[n] ?? n;
 
 export const libelleType = (t: TypeFactureEmise) => (t === 'avoir' ? 'Avoir' : 'Facture');

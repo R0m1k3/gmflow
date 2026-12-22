@@ -1,0 +1,38 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select type as \"type\", prix_ht from tarif_palette",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "tarif_palette",
+            "name": "type"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "prix_ht",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "tarif_palette",
+            "name": "prix_ht"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "73179e04024d4f75e27a52c39c3a81e55207d4325176d34866a49b5b9146aee7"
+}

@@ -3,4 +3,4 @@
 /**
  * `facture_emise.nature`.
  */
-export type NatureFacture = "libre" | "rtmp" | "rachat";
+export type NatureFacture = "libre" | "rtmp" | "rachat" | "palettes";

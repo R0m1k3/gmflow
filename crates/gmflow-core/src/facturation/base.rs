@@ -56,7 +56,7 @@ impl From<sqlx::Error> for ErreurFacturation {
     }
 }
 
-pub const NATURES: [&str; 3] = ["libre", "rtmp", "rachat"];
+pub const NATURES: [&str; 4] = ["libre", "rtmp", "rachat", "palettes"];
 pub const CATEGORIES: [&str; 3] = ["service", "livraison", "mixte"];
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -81,7 +81,7 @@ pub struct EntreeLigne {
 pub struct EntreeFacture {
     pub societe_id: i64,
     pub client_id: i64,
-    /// `libre` (défaut), `rtmp` ou `rachat`.
+    /// `libre` (défaut), `rtmp`, `rachat` ou `palettes`.
     #[serde(default)]
     #[cfg_attr(feature = "ts", ts(as = "Option<v::NatureFacture>"))]
     pub nature: Option<String>,
@@ -290,7 +290,7 @@ pub(super) fn valider(mut e: EntreeFacture) -> Result<EntreeFacture, ErreurFactu
     e.nature = Some(nettoyer(e.nature).unwrap_or_else(|| "libre".into()));
     e.categorie = Some(nettoyer(e.categorie).unwrap_or_else(|| "service".into()));
     if !NATURES.contains(&e.nature.as_deref().unwrap_or_default()) {
-        return Err(d("nature : libre, rtmp ou rachat"));
+        return Err(d("nature : libre, rtmp, rachat ou palettes"));
     }
     if !CATEGORIES.contains(&e.categorie.as_deref().unwrap_or_default()) {
         return Err(d("catégorie d'opérations : service, livraison ou mixte"));

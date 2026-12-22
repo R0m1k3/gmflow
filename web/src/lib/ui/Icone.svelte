@@ -45,6 +45,7 @@
     repondre: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 6 6v4"/>',
     calendrier: '<path d="M3 5h18v16H3zM3 10h18M8 3v4M16 3v4"/>',
     recu: '<path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2zM9 8h6M9 12h6"/>',
+    palette: '<path d="M3 6h18v5H3zM5 11v7h3v-7M10.5 11v7h3v-7M16 11v7h3v-7"/>',
     'facture-emise': '<path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h7M14 3v5h5v5M15 19h6M18 16l3 3-3 3"/>',
     rafraichir: '<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/>'
   } as const;

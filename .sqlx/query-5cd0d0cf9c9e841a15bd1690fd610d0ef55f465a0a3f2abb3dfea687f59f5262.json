@@ -1,0 +1,126 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "select f.id, f.type as \"type\", f.statut, f.numero, s.raison_sociale as societe,\n                  f.date_facture, f.periode_debut as date_enlevement, f.total_ttc,\n                  coalesce(sum(l.quantite) filter (where l.designation like 'PALEURO%'), 0) as \"europe!\",\n                  coalesce(sum(l.quantite) filter (where l.designation like 'PALPERD%'), 0) as \"perdue!\"\n           from facture_emise f\n           join societe s on s.id = f.societe_id\n           left join facture_emise_ligne l on l.facture_id = f.id\n           where f.nature = 'palettes' and ($1::bigint is null or f.societe_id = $1)\n           group by f.id, s.raison_sociale\n           order by f.date_facture desc, f.id desc\n           limit 200",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "type"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "statut",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "statut"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "numero",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "numero"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "societe",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "societe",
+            "name": "raison_sociale"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "date_facture",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "date_facture"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "date_enlevement",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "periode_debut"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "total_ttc",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "facture_emise",
+            "name": "total_ttc"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "europe!",
+        "type_info": "Numeric",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "perdue!",
+        "type_info": "Numeric",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      true,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "5cd0d0cf9c9e841a15bd1690fd610d0ef55f465a0a3f2abb3dfea687f59f5262"
+}

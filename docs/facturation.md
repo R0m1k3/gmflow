@@ -183,3 +183,18 @@ routes `/api/facturation/rtmp/...` (`routes/facturation_rtmp.rs`, dans le routeu
   `reglages/facturation/ContratsRtmp.svelte`).
 - Tests : `gmflow-core/tests/facturation_rtmp.rs` (préparation simultanée,
   rappel), `gmflow-app/tests/facturation_rtmp.rs` (refus non-admin sur chaque route, parcours).
+
+## Palettes BMB (0.26.0)
+
+BMB rachète les palettes des magasins. Page `/facturation/palettes`, API
+`/api/facturation/palettes` (`GET /`, `POST /facture`, `PUT /tarifs`), module `palettes`.
+
+- **Prix** (`tarif_palette`, migration 0047) : un prix HT par type (`europe`, `perdue`). La table est
+  vide au départ : le dépôt est public, les prix se règlent dans l'application (Réglages > Facturation).
+- **Client** : la fiche active dont le nom commence par « BMB » ; sans elle, la facturation est refusée.
+- **Facture** : nature `palettes` (`rachat` est propre aux appels TTM), une ligne par type compté, TVA
+  20 %, livraison, à réception, datée du jour. La date d'enlèvement est imprimée sur les lignes et
+  gardée dans `periode_debut` / `periode_fin`.
+- **Quantités de la liste** : relues sur les lignes dont la désignation commence par `PALEURO` ou
+  `PALPERD`. Une désignation réécrite dans le brouillon n'est plus comptée.
+- Émission, envoi, avoir et paiement : ceux du module.
