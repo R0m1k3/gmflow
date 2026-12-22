@@ -10,7 +10,7 @@ export type EntreeFacture = {
   societe_id: number;
   client_id: number;
   /**
-   * `libre` (défaut), `rtmp` ou `rachat`.
+   * `libre` (défaut), `rtmp`, `rachat` ou `palettes`.
    */
   nature?: NatureFacture | null;
   /**

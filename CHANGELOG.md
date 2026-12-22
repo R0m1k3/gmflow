@@ -2,6 +2,17 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.26.0 — 22 décembre 2026
+
+- **Facturation, nouvel onglet « Palettes BMB »** : BMB rachète nos palettes. On saisit le nombre de
+  palettes Europe et de palettes perdues d'un enlèvement ; les totaux se calculent, puis « Facturer et
+  envoyer… » émet la facture et l'envoie après une seule confirmation (ou « Garder en brouillon »).
+  Les factures BMB de la société choisie en haut sont listées dessous.
+- **Réglages > Facturation > Palettes BMB** : le prix HT de chaque palette. Un nouveau prix ne change
+  pas les factures déjà créées.
+- À faire une fois : régler les deux prix et créer la fiche client de BMB (nom commençant par
+  « BMB », adresse, e-mail).
+
 ## 0.25.4 — 21 décembre 2026
 
 - **Trame, composants d'un lot** : le libellé des composants T1, T2… perd la marque de quantité

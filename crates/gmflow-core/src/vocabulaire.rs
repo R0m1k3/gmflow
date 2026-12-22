@@ -61,7 +61,7 @@ vocabulaire! {
     /// `facture_emise.type`.
     TypeFactureEmise { Facture, Avoir }
     /// `facture_emise.nature`.
-    NatureFacture { Libre, Rtmp, Rachat }
+    NatureFacture { Libre, Rtmp, Rachat, Palettes }
     /// `facture_emise.statut`.
     StatutFactureEmise { Brouillon, Emise, Envoyee, Payee, Annulee }
     /// `facture_emise.categorie` (catégorie d'opérations de la facture).

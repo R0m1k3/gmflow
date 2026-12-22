@@ -12,6 +12,7 @@
   import Chargement from '#lib/ui/Chargement.svelte';
   import Etiquette from '#lib/ui/Etiquette.svelte';
   import Vide from '#lib/ui/Vide.svelte';
+  import TarifsPalettes from '#lib/ui/TarifsPalettes.svelte';
   import SoldeTtm from '#lib/ui/ttm/SoldeTtm.svelte';
   import TarifsTtm from '#lib/ui/ttm/TarifsTtm.svelte';
   import Contrats from './facturation/ContratsRtmp.svelte';
@@ -113,6 +114,12 @@
   {:else}
     <TarifsTtm />
   {/if}
+</section>
+
+<section class="sujet" id="palettes-bmb">
+  <div class="sujet-h"><h2>Palettes BMB</h2></div>
+  <p class="lead">Le prix HT auquel BMB rachète chaque palette. Un nouveau prix ne change pas les factures déjà créées.</p>
+  <TarifsPalettes />
 </section>
 
 <style>

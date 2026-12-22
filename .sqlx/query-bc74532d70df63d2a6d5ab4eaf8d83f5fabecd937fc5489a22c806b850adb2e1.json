@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into tarif_palette (type, prix_ht) values ($1, $2)\n             on conflict (type) do update set prix_ht = excluded.prix_ht, modifie_le = now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Numeric"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bc74532d70df63d2a6d5ab4eaf8d83f5fabecd937fc5489a22c806b850adb2e1"
+}
