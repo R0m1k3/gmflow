@@ -2,6 +2,20 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.27.0 — 22 décembre 2026
+
+- **Relances de paiement** : une facture déjà échue jointe à un mail de relance n'est plus une
+  facture à contrôler. GMFlow l'écarte (motif « Relance de paiement ») et met le mail dans
+  « À répondre », en priorité haute, avec le numéro, le montant, l'échéance, et si la facture était
+  déjà arrivée avant ce rappel.
+- L'échéance dépassée ne suffit pas : GMFlow cherche un signe de relance dans l'objet, dans le nom
+  des pièces ou une lettre de relance jointe ; sans signe, Claude lit le mail. Une facture simplement
+  envoyée en retard reste à contrôler.
+- Un mail qui n'apporte qu'une lettre de relance passe aussi dans « À répondre ».
+- « Remettre à contrôler » annule l'écart ; la pièce n'est alors plus jamais prise pour une relance.
+- Au démarrage : les factures encore à contrôler sont vérifiées, et les mails de relance des
+  30 derniers jours que personne n'a classés passent dans « À répondre ».
+
 ## 0.26.0 — 22 décembre 2026
 
 - **Facturation, nouvel onglet « Palettes BMB »** : BMB rachète nos palettes. On saisit le nombre de

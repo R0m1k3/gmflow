@@ -534,7 +534,7 @@ async fn document_identique_jamais_relu_sauf_relecture_forcee() {
         a,
         &fixtures::eml(
             "d2@test",
-            "Relance facture",
+            "Copie de la facture",
             &[("f.pdf", "application/pdf", &pdf)],
             false,
         ),

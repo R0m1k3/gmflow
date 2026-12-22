@@ -91,8 +91,9 @@ vocabulaire! {
     MontantCalcule { Ht, Tva, Ttc }
     /// Écart d'article entre une facture et ses BL (`rapprochement::comparer`).
     GenreEcart { Manquant, EnTrop, Prix }
-    /// Motif d'un écartement par un humain.
-    MotifEcartement { Doublon, PasPourNous, Publicite, Autre }
+    /// Motif d'un écartement : par un humain, ou par GMFlow (`Relance` : rappel d'une facture
+    /// échue, jamais proposé à la main).
+    MotifEcartement { Doublon, PasPourNous, Publicite, Autre, Relance }
     /// Report d'une livraison dans Logiflow (`logiflow::LigneResultat::etat`).
     EtatLivraisonLogiflow {
         Complete, DejaFait, DejaRapproche, AutreFacture, Introuvable, Ambigu, Erreur,

@@ -382,5 +382,7 @@ export const MOTIFS_ECARTEMENT: { valeur: MotifEcartement; libelle: string }[] =
   { valeur: 'autre', libelle: 'Autre' }
 ];
 export function libelleMotif(m: MotifEcartement | null | undefined): string {
+  // Posé par GMFlow seulement (rappel d'une facture échue) : pas dans les choix.
+  if (m === 'relance') return 'Relance de paiement';
   return MOTIFS_ECARTEMENT.find((x) => x.valeur === m)?.libelle ?? '';
 }

@@ -1803,6 +1803,15 @@ async fn reprendre_identique(pool: &PgPool, id: i64, sha: &[u8]) -> anyhow::Resu
     )
     .execute(&mut *tx)
     .await?;
+    // Original écarté comme rappel dans son mail : cette copie se juge sur le sien.
+    sqlx::query(
+        "update document d set etat = 'lu' from document s
+         where d.id = $1 and s.id = $2 and s.etat = 'ignore' and s.ecartement->>'motif' = 'relance'",
+    )
+    .bind(id)
+    .bind(source)
+    .execute(&mut *tx)
+    .await?;
     sqlx::query!("delete from ligne_document where document_id = $1", id)
         .execute(&mut *tx)
         .await?;
@@ -2085,6 +2094,18 @@ pub async fn apres_lecture(ctx: &Contexte, document_id: i64) {
         if let Err(e) = gmflow_core::rapprochement::recalculer(&ctx.pool, document_id).await {
             tracing::warn!(document = document_id, erreur = ?e, "rapprochement impossible");
         }
+        // Lettre de relance : le mail demande une réponse, ses factures sont des rappels.
+        let lettre = sqlx::query_scalar::<_, i64>(
+            "select mail_id from document where id = $1 and etat = 'ignore' and type = 'relance'",
+        )
+        .bind(document_id)
+        .fetch_optional(&ctx.pool)
+        .await;
+        if let Ok(Some(mail)) = lettre
+            && let Err(e) = crate::relances::apres_lettre(ctx, mail).await
+        {
+            tracing::warn!(document = document_id, erreur = ?e, "relance non signalée");
+        }
         return;
     }
     if let Err(e) = noter_iban(&ctx.pool, document_id).await {
@@ -2095,6 +2116,20 @@ pub async fn apres_lecture(ctx: &Contexte, document_id: i64) {
     }
     if let Err(e) = crate::tableau::garder_correspondance(&ctx.pool, document_id).await {
         tracing::warn!(document = document_id, erreur = ?e, "correspondance des colonnes non gardée");
+    }
+    // Facture passée d'échéance jointe à une relance : un rappel, pas une facture à traiter.
+    // Avant les contrôles : elle ne doit jamais partir en dépôt automatique.
+    match crate::relances::verifier(ctx, document_id).await {
+        Ok(crate::relances::Verdict::Relance) => {
+            if let Err(e) = gmflow_core::rapprochement::recalculer(&ctx.pool, document_id).await {
+                tracing::warn!(document = document_id, erreur = ?e, "rapprochement impossible");
+            }
+            return;
+        }
+        Ok(_) => {}
+        Err(e) => {
+            tracing::warn!(document = document_id, erreur = ?e, "vérification de relance impossible")
+        }
     }
     // Tableur au même n° qu'une facture PDF : il en devient le détail (ses lignes passent dans
     // la facture). La facture PDF est alors recontrôlée et rapprochée de nouveau.
