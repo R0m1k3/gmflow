@@ -1,5 +1,5 @@
 <script lang="ts" module>
-  import type { DetailRapprochement, DocRap, FicheDocument, Ignore, LivraisonLogiflow, NouveauLien } from '#lib/types.ts';
+  import type { Candidat, DetailRapprochement, DocRap, FicheDocument, Ignore, LivraisonLogiflow, NouveauLien } from '#lib/types.ts';
   /** Point d'état d'un maillon : vert, ambre ou creux. */
   export type PointChaine = 'ok' | 'alerte' | 'creux';
   /** Facture liée à un BL, lue par ses deux routes (null : lecture en échec). */
@@ -91,10 +91,14 @@
   }
 
   /** Pourquoi ce candidat est proposé. */
-  function raison(c: DocRap): string {
+  function raison(c: Candidat): string {
     if (c.numero_commande && d.numero_commande && c.numero_commande === d.numero_commande) return `même commande ${c.numero_commande}`;
     const k = c.numero ? cleBl(c.numero) : '';
     if (facture && k && rap?.numeros_bl.some((n) => cleBl(n) === k)) return 'cité dans la facture';
+    if (c.jours_ecart !== null) {
+      const ecart = c.jours_ecart ? `${c.jours_ecart} jour${c.jours_ecart > 1 ? 's' : ''} d’écart` : 'même date';
+      return `${c.montant_approche ? 'montant proche' : 'même montant'}, ${ecart}`;
+    }
     return 'même fournisseur';
   }
 

@@ -459,7 +459,10 @@ quantité × PrixAchat = montant HT imprimé de la ligne ;\n\
 = la désignation en majuscules ;\n\
 - un lot créé est suivi de ses composants (colonne « NUMERO DE LOT » = n° de rangée de la mère, \
 références « /1 », libellés « T1 »…) : ni quantité ni éco-participation sur un composant, c'est \
-normal ; ne les compare pas à la pièce ligne à ligne, seul le prix du lot compte.\n\
+normal ; ne les compare pas à la pièce ligne à ligne, seul le prix du lot compte ;\n\
+- les reliquats (articles listés sous un titre « ON BACK ORDER », « Reliquats », « Reste à livrer ») \
+ne sont pas livrés : ils ne doivent pas être dans la trame, leur absence n'est pas un écart et ils \
+ne comptent pas dans le total.\n\
 \n\
 Pour chaque rangée, compare avec la ligne de la pièce : référence, gencod, quantité, prix \
 d'achat, éco-participation, taux de TVA s'il est rempli. Cherche aussi les articles de la pièce absents de la trame, les \

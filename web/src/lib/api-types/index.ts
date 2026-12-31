@@ -31,6 +31,7 @@ export type * from './BrouillonCree.ts';
 export type * from './BrouillonVue.ts';
 export type * from './CalculRtmp.ts';
 export type * from './CanalEnvoiFacture.ts';
+export type * from './Candidat.ts';
 export type * from './Categorie.ts';
 export type * from './CategorieOperation.ts';
 export type * from './CategoriePar.ts';

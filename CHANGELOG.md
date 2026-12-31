@@ -2,6 +2,22 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.28.0 — 31 décembre 2026
+
+- **BL et facture proposés sur leur montant et leur date** : quand le montant est le même, ou à 5 %
+  près, et que les deux pièces ont 2 mois d'écart au plus, GMFlow les propose en tête de la liste
+  « à lier ? », avec la raison (« même montant, 3 jours d'écart »). Utile quand le BL ne porte ni n°
+  ni commande (Puckator). Sans date sur la pièce, celle de son mail compte. Le lien reste à valider
+  d'un clic.
+- Une pièce d'une autre période (BL d'août, facture de décembre) n'est plus proposée, sauf si la
+  facture cite le BL ou si la commande est la même.
+- **Reliquats d'un BL** (« ON BACK ORDER », « Reliquats », « Reste à livrer » dans un tableur) :
+  les articles listés sous ce titre ne sont pas livrés. Ils ne comptent plus dans les lignes, le
+  montant du BL ni la trame. Le montant du BL rejoint celui de la facture, et GMFlow propose de
+  nouveau de les lier (Puckator).
+- Le contrôle de la trame par Claude ne réclame pas ces articles.
+- Au démarrage : les BL déjà lus avec leurs reliquats, ni validés ni corrigés à la main, sont relus.
+
 ## 0.27.2 — 31 décembre 2026
 
 - **Déloter : on voit enfin si c'est fait** (bloc « Lots » d'un BL ou d'une facture). Chaque ligne

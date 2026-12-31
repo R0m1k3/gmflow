@@ -345,8 +345,22 @@ pub struct DetailRapprochement {
     liens: Vec<LienVue>,
     /// Facture : n° cherchés dans Logiflow hors BL liés (vérification régulière du worker).
     logiflow: Vec<NumeroLogiflow>,
-    /// Documents du même fournisseur qu'on peut relier à la main.
-    candidats: Vec<DocRap>,
+    /// Documents du même fournisseur qu'on peut relier à la main, le plus probable d'abord.
+    candidats: Vec<Candidat>,
+}
+
+/// Document proposé à relier.
+#[derive(Serialize)]
+#[cfg_attr(feature = "ts", derive(ts_rs::TS), ts(export))]
+pub struct Candidat {
+    /// Son montant et sa date le désignent (`rap::concordance`) : jours qui le séparent du
+    /// document ouvert. Rien sinon.
+    #[cfg_attr(feature = "ts", ts(type = "number | null"))]
+    jours_ecart: Option<i64>,
+    /// Avec `jours_ecart` : montant seulement proche, pas égal.
+    montant_approche: bool,
+    #[serde(flatten)]
+    doc: DocRap,
 }
 
 /// Lignes et rapprochement d'un document.
@@ -358,7 +372,7 @@ pub async fn detail(
     controler_visible(&etat, &acces, id).await?;
     let d = sqlx::query!(
         "select type, fournisseur_id, lignes_lues, numeros_bl, rapprochement_ignore,
-                numero, montant_ht, remise_ht
+                numero, numero_commande, montant_ht, remise_ht, annexes_ht
          from document where id = $1",
         id
     )
@@ -478,7 +492,10 @@ pub async fn detail(
                                  join mail_boite_vue m2 on m2.mail_id = d.mail_id
                                  join boite_mail b2 on b2.id = m2.boite_id
                                  where x.id = $3 and b2.societe_id = b1.societe_id)
-                   order by d.date_document desc nulls last, d.id desc
+                   -- Sans date lue (BL Puckator), celle du mail.
+                   order by coalesce(d.date_document,
+                                     (select (coalesce(m.date_mail, m.recu_le) at time zone 'Europe/Paris')::date
+                                      from mail m where m.id = d.mail_id)) desc, d.id desc
                    limit 50"#,
                 t,
                 f,
@@ -493,16 +510,19 @@ pub async fn detail(
     let candidats = match d.fournisseur_id {
         Some(f) if !candidats.is_empty() => {
             let ouvert = Ouvert {
+                id,
                 type_doc: d.r#type.as_deref().unwrap_or(""),
                 numero: d.numero.as_deref(),
+                commande: d.numero_commande.as_deref(),
                 numeros_bl: &d.numeros_bl,
                 ht: d.montant_ht,
                 remise_ht: d.remise_ht,
+                annexes_ht: d.annexes_ht,
                 lies: &liens,
             };
             filtrer_candidats(&etat, f, &ouvert, candidats).await?
         }
-        _ => candidats,
+        _ => Vec::new(),
     };
     Ok(Json(DetailRapprochement {
         lignes,
@@ -517,45 +537,77 @@ pub async fn detail(
 
 /// Document ouvert, vu par `filtrer_candidats`.
 struct Ouvert<'a> {
+    id: i64,
     type_doc: &'a str,
     numero: Option<&'a str>,
+    commande: Option<&'a str>,
     numeros_bl: &'a [String],
     ht: Option<Decimal>,
     remise_ht: Option<Decimal>,
+    annexes_ht: Option<Decimal>,
     lies: &'a [LienVue],
 }
 
 /// Candidats vraiment possibles : jamais un BL dont un autre exemplaire (même n°) est déjà lié,
-/// ni un BL qui dépasse ce que la facture laisse à couvrir (`rap::montant_a_lier`) ; un BL cité
-/// par la facture passe toujours, en tête.
+/// ni un BL qui dépasse ce que la facture laisse à couvrir (`rap::montant_a_lier`). Un BL cité
+/// par la facture passe toujours, en tête ; puis ceux que le montant et la date désignent
+/// (`rap::concordance`) ; puis les autres, par date. Sans n° commun (BL cité, commande), une
+/// pièce d'une autre période n'est pas proposée (`rap::meme_periode`).
 async fn filtrer_candidats(
     etat: &Etat,
     fournisseur_id: i64,
     o: &Ouvert<'_>,
     candidats: Vec<DocRap>,
-) -> Resultat<Vec<DocRap>> {
+) -> Resultat<Vec<Candidat>> {
     let mut c = etat.pool.acquire().await?;
     let deja = rap::numeros_bl_lies(&mut c, fournisseur_id).await?;
-    let somme = |hts: &mut dyn Iterator<Item = Option<Decimal>>| -> Decimal { hts.flatten().sum() };
-    match o.type_doc {
+    // Date de chaque pièce : la date lue, sinon celle de son mail.
+    let mut ids: Vec<i64> = candidats.iter().map(|x| x.id).collect();
+    ids.push(o.id);
+    let dates: HashMap<i64, time::Date> = sqlx::query!(
+        r#"select d.id,
+                  coalesce(d.date_document,
+                           (coalesce(m.date_mail, m.recu_le) at time zone 'Europe/Paris')::date) as jour
+           from document d join mail m on m.id = d.mail_id
+           where d.id = any($1)"#,
+        &ids
+    )
+    .fetch_all(&mut *c)
+    .await?
+    .into_iter()
+    .filter_map(|r| Some((r.id, r.jour?)))
+    .collect();
+    let date = |id: i64| dates.get(&id).copied();
+    let commande = o.commande.map(rap::normaliser).filter(|x| !x.is_empty());
+    let candidats: Vec<(bool, DocRap)> = candidats
+        .into_iter()
+        .map(|x| {
+            let sienne = x.numero_commande.as_deref().map(rap::normaliser);
+            (commande.is_some() && commande == sienne, x)
+        })
+        .collect();
+    let mut garde: Vec<Propose> = match o.type_doc {
         "facture" => {
             let cites: Vec<String> = o.numeros_bl.iter().filter_map(|n| rap::cle_bl(n)).collect();
-            let lies = somme(&mut o.lies.iter().map(|l| l.autre.montant_ht));
-            let mut garde: Vec<(bool, DocRap)> = candidats
+            let facture = rap::FactureACouvrir {
+                ht: o.ht,
+                remise_ht: o.remise_ht,
+                annexes_ht: o.annexes_ht,
+                deja_lies: o.lies.iter().filter_map(|l| l.autre.montant_ht).sum(),
+                date: date(o.id),
+            };
+            candidats
                 .into_iter()
-                .filter_map(|b| {
+                .filter_map(|(meme_commande, b)| {
                     let cle = b.numero.as_deref().and_then(rap::cle_bl);
                     if cle.as_ref().is_some_and(|k| deja.contains(k)) {
                         return None;
                     }
                     let cite = cle.is_some_and(|k| cites.contains(&k));
-                    (cite || rap::montant_a_lier(o.ht, o.remise_ht, lies, b.montant_ht))
-                        .then_some((cite, b))
+                    let bl = (b.montant_ht, date(b.id));
+                    candidat(cite, meme_commande, &facture, bl, b)
                 })
-                .collect();
-            // Cités d'abord, puis l'ordre d'origine (date décroissante).
-            garde.sort_by_key(|(cite, _)| !*cite);
-            Ok(garde.into_iter().map(|(_, b)| b).collect())
+                .collect()
         }
         "bl" => {
             // BL déjà lié, ou autre exemplaire déjà lié : plus rien à lier.
@@ -563,7 +615,6 @@ async fn filtrer_candidats(
             if !o.lies.is_empty() || cle.as_ref().is_some_and(|k| deja.contains(k)) {
                 return Ok(Vec::new());
             }
-            let ids: Vec<i64> = candidats.iter().map(|f| f.id).collect();
             let factures: HashMap<i64, (Vec<String>, Decimal)> = sqlx::query!(
                 r#"select f.id, f.numeros_bl,
                           coalesce(sum(b.montant_ht) filter (where r.id is not null), 0) as "lies!"
@@ -579,22 +630,59 @@ async fn filtrer_candidats(
             .into_iter()
             .map(|r| (r.id, (r.numeros_bl, r.lies)))
             .collect();
-            let mut garde: Vec<(bool, DocRap)> = candidats
+            candidats
                 .into_iter()
-                .filter_map(|f| {
-                    let (numeros, lies) = factures.get(&f.id).cloned().unwrap_or_default();
+                .filter_map(|(meme_commande, f)| {
+                    let (numeros, deja_lies) = factures.get(&f.id).cloned().unwrap_or_default();
                     let cite = cle.as_ref().is_some_and(|k| {
                         numeros.iter().any(|n| rap::cle_bl(n).as_ref() == Some(k))
                     });
-                    (cite || rap::montant_a_lier(f.montant_ht, f.remise_ht, lies, o.ht))
-                        .then_some((cite, f))
+                    let facture = rap::FactureACouvrir {
+                        ht: f.montant_ht,
+                        remise_ht: f.remise_ht,
+                        annexes_ht: f.annexes_ht,
+                        deja_lies,
+                        date: date(f.id),
+                    };
+                    candidat(cite, meme_commande, &facture, (o.ht, date(o.id)), f)
                 })
-                .collect();
-            garde.sort_by_key(|(cite, _)| !*cite);
-            Ok(garde.into_iter().map(|(_, f)| f).collect())
+                .collect()
         }
-        _ => Ok(candidats),
-    }
+        _ => Vec::new(),
+    };
+    // Tri stable : à égalité, l'ordre d'origine (date décroissante).
+    garde.sort_by_key(|p| (!p.cite, p.accord.is_none(), p.accord));
+    Ok(garde
+        .into_iter()
+        .map(|p| Candidat {
+            jours_ecart: p.accord.map(|a| a.jours),
+            montant_approche: p.accord.is_some_and(|a| a.approche),
+            doc: p.doc,
+        })
+        .collect())
+}
+
+/// Candidat retenu, avec ce qui le classe.
+struct Propose {
+    cite: bool,
+    accord: Option<rap::Concordance>,
+    doc: DocRap,
+}
+
+/// `doc` est l'autre pièce du couple facture / BL (montant et date du BL) : à proposer ou non.
+fn candidat(
+    cite: bool,
+    meme_commande: bool,
+    facture: &rap::FactureACouvrir,
+    (bl_ht, bl_date): (Option<Decimal>, Option<time::Date>),
+    doc: DocRap,
+) -> Option<Propose> {
+    let accord = rap::concordance(facture, bl_ht, bl_date);
+    let possible = cite
+        || accord.is_some()
+        || ((meme_commande || rap::meme_periode(facture.date, bl_date))
+            && rap::montant_a_lier(facture.ht, facture.remise_ht, facture.deja_lies, bl_ht));
+    possible.then_some(Propose { cite, accord, doc })
 }
 
 /// Documents visibles parmi `ids`.
