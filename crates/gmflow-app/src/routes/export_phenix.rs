@@ -489,41 +489,56 @@ pub async fn trame(
         ));
     }
     let octets = export_phenix::xlsx_trame(&d.trame).map_err(|e| ErreurApi::Interne(e.into()))?;
-    // Nom du fichier : fournisseur et date de la pièce (de la facture pour une trame commune),
-    // demande de Michael du 18 décembre 2026 ; sans date lue, celle du jour.
-    let piece = d.etat.trame_commune.as_ref().map_or(id, |c| c.facture_id);
-    let date: Option<time::Date> =
-        sqlx::query_scalar("select date_document from document where id = $1")
-            .bind(piece)
-            .fetch_optional(&etat.pool)
-            .await
-            .map_err(|e| ErreurApi::Interne(e.into()))?
-            .flatten();
+    // Nom du fichier : fournisseur puis n° de BL (demande de Michael du 31 décembre 2026). Les BL
+    // liés, sinon ceux que la facture cite, sinon le n° de la pièce, sinon sa date.
+    let (type_piece, cites, date) =
+        sqlx::query_as::<_, (Option<String>, Vec<String>, Option<time::Date>)>(
+            "select type, numeros_bl, date_document from document where id = $1",
+        )
+        .bind(id)
+        .fetch_one(&etat.pool)
+        .await
+        .map_err(|e| ErreurApi::Interne(e.into()))?;
+    let lies = d.etat.trame_commune.iter().flat_map(|c| &c.bl);
+    let numero = numeros(lies.filter_map(|b| b.numero.as_deref()))
+        .or_else(|| {
+            (type_piece.as_deref() == Some("facture"))
+                .then(|| numeros(cites.iter().map(String::as_str)))
+                .flatten()
+        })
+        .or_else(|| numeros(d.numero.as_deref()))
+        .unwrap_or_else(|| {
+            let j = date.unwrap_or_else(|| OffsetDateTime::now_utc().date());
+            format!("{:02}-{:02}-{}", j.day(), u8::from(j.month()), j.year())
+        });
     Ok(telecharger(
-        nom_trame(d.fournisseur.as_deref(), date),
+        nom_trame(d.fournisseur.as_deref(), &numero),
         octets,
     ))
 }
 
-/// « LIDIS - 15-12-2026.xlsx » : fournisseur et date (JJ-MM-AAAA), la date du jour à défaut.
-fn nom_trame(fournisseur: Option<&str>, date: Option<time::Date>) -> String {
-    let d = date.unwrap_or_else(|| OffsetDateTime::now_utc().date());
-    let jour = format!("{:02}-{:02}-{}", d.day(), u8::from(d.month()), d.year());
-    let n = match fournisseur.map(str::trim).filter(|f| !f.is_empty()) {
-        Some(f) => format!("{f} - {jour}"),
-        None => jour,
-    };
-    let n: String = n
-        .chars()
-        .map(|c| {
-            if "/\\:*?\"<>|".contains(c) || c.is_control() {
-                '-'
-            } else {
-                c
-            }
-        })
-        .collect();
-    format!("{n}.xlsx")
+/// « BL1 + BL2 » ; au-delà de 4, les 3 premiers et le nombre des autres (nom de fichier trop
+/// long refusé par Windows). `None` si aucun n° lu.
+fn numeros<'a>(liste: impl IntoIterator<Item = &'a str>) -> Option<String> {
+    let mut n: Vec<&str> = Vec::new();
+    for x in liste.into_iter().map(str::trim) {
+        if !x.is_empty() && !n.contains(&x) {
+            n.push(x);
+        }
+    }
+    match n.len() {
+        0 => None,
+        1..=4 => Some(n.join(" + ")),
+        t => Some(format!("{} + {} autres", n[..3].join(" + "), t - 3)),
+    }
+}
+
+/// « LIDIS - 0034857.xlsx » : fournisseur puis n° de BL.
+fn nom_trame(fournisseur: Option<&str>, numero: &str) -> String {
+    match fournisseur.map(str::trim).filter(|f| !f.is_empty()) {
+        Some(f) => nom(f, None, Some(numero)),
+        None => nom(numero, None, None),
+    }
 }
 
 /// Lots de la trame (pièce seule, ou BL de la facture) : état, composants proposés, décision.
@@ -678,4 +693,28 @@ pub async fn annuler_decision_lot(
     .await?;
     tx.commit().await?;
     Ok(Json(charger(&etat, &acces, id).await?.lots))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nom_de_la_trame() {
+        assert_eq!(
+            nom_trame(Some(" Revimport "), "BL/7"),
+            "Revimport - BL-7.xlsx"
+        );
+        assert_eq!(nom_trame(None, "BL/7"), "BL-7.xlsx");
+        assert_eq!(numeros([" 1 ", "", "2", "1"]).as_deref(), Some("1 + 2"));
+        assert_eq!(
+            numeros(["1", "2", "3", "4"]).as_deref(),
+            Some("1 + 2 + 3 + 4")
+        );
+        assert_eq!(
+            numeros(["1", "2", "3", "4", "5"]).as_deref(),
+            Some("1 + 2 + 3 + 2 autres")
+        );
+        assert_eq!(numeros([""]), None);
+    }
 }
