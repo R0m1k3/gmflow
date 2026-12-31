@@ -70,8 +70,11 @@ modèles du magasin :
   conseillé modifiables, gencod aussi pour des composants proposés ou saisis, « Ajouter un
   composant », total comparé au prix du lot). « Tout créer » : lots à décider ayant au moins deux
   composants. Lot existant ou identique : étiquette, sans choix. Articles connus du magasin sans
-  composants : repliés en fin de bloc, un seul bouton « Déloter ». Trame commune : le n° du BL
-  d'origine est donné.
+  composants : repliés en fin de bloc (sauf ceux délotés, toujours visibles), un seul bouton
+  « Déloter », puis « Annuler le délotage » (`DELETE`). Chaque ligne affiche son état
+  (`etatDecision`) : « À décider », « Créé en n », « Un seul article », « Non déloté »,
+  « Déloté en n », ou « Composants à saisir ». Un refus s'affiche sur la ligne. Trame commune :
+  le n° du BL d'origine est donné.
 - **Dans la trame**, un lot créé : la ligne mère telle que sur le BL (quantité, colisage, prix,
   éco-participation), puis chaque composant : `NUMERO DE LOT` = n° de ligne de la mère, réf. de la
   mère + `/1`, `/2`…, libellé de la mère sans sa marque de quantité (`X4`, `X 4`) + ` T1`, ` T2`…, gencod du composant, colisage 1, prix

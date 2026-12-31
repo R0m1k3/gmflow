@@ -7,7 +7,7 @@
   import { ecrireMontant, lireMontant } from './DocOutils.ts';
   import Etiquette from './Etiquette.svelte';
   import Icone from './Icone.svelte';
-  import { aDecider, codesLus, connuSimple, decidable, enfantVide, phraseTotal, sousTexte } from './lotsOutils.ts';
+  import { aDecider, codesLus, connuSimple, decidable, enfantVide, estDelote, etatDecision, phraseTotal, sousTexte } from './lotsOutils.ts';
 
   let {
     id,
@@ -30,10 +30,13 @@
   /** Composants modifiés et pas encore enregistrés, par ligne du lot. */
   let brouillons = $state<Record<number, Saisie[]>>({});
   let occupe = $state<number | 'tout' | null>(null);
+  /** Refus d'une décision, affiché sur la ligne du lot (le bandeau de la fiche est hors de vue). */
+  let refus = $state<Record<number, string>>({});
 
   async function charger() {
     lots = await api.get<LotPiece[]>(`/api/documents/${id}/lots`);
     brouillons = {};
+    refus = {};
     // Lot nouveau dont les composants n'ont pas pu être lus : ouvert, il faut les saisir.
     for (const l of lots) if (aDecider(l) && l.enfants.length === 0) ouverts[l.ligne_id] = true;
   }
@@ -91,36 +94,50 @@
     const enfants = creer && brouillon ? versEnfants(brouillon) : null;
     if (creer && (enfants ?? l.enfants).length < 2) {
       ouverts[l.ligne_id] = true;
-      throw new Error(`${l.designation ?? 'Lot'} : saisir au moins deux composants pour le créer`);
+      throw new Error(`${l.designation ?? 'Lot'} : saisir au moins deux composants pour le ${connuSimple(l) ? 'déloter' : 'créer'}`);
     }
     lots = await api.put<LotPiece[]>(`/api/documents/${id}/lots/${l.ligne_id}`, { creer, enfants });
     delete brouillons[l.ligne_id];
   }
 
-  async function decider(l: LotPiece, creer: boolean) {
+  async function agir(l: LotPiece, f: () => Promise<void>) {
     occupe = l.ligne_id;
+    delete refus[l.ligne_id];
+    // La ligne reste sous les yeux : un délotage annulé ne la replie pas avec les autres.
+    if (connuSimple(l)) voirConnus = true;
     try {
-      // Le choix déjà fait, cliqué de nouveau, remet le lot « à décider ».
-      if (l.creer === creer && !brouillons[l.ligne_id]) {
-        lots = await api.del<LotPiece[]>(`/api/documents/${id}/lots/${l.ligne_id}`);
-      } else {
-        await envoyer(l, creer);
-      }
+      await f();
       onchange();
     } catch (e) {
-      onerreur(message(e));
+      refus[l.ligne_id] = message(e);
     } finally {
       occupe = null;
     }
   }
 
+  /** Efface la décision : lot nouveau « à décider », article connu de nouveau non déloté. */
+  function annuler(l: LotPiece) {
+    return agir(l, async () => {
+      lots = await api.del<LotPiece[]>(`/api/documents/${id}/lots/${l.ligne_id}`);
+      delete brouillons[l.ligne_id];
+    });
+  }
+
+  function decider(l: LotPiece, creer: boolean) {
+    // « Créer | Ne pas créer » : le choix déjà fait, cliqué de nouveau, remet le lot « à décider ».
+    if (l.creer === creer && !brouillons[l.ligne_id]) return annuler(l);
+    return agir(l, () => envoyer(l, creer));
+  }
+
   /** Lots à décider dont les composants sont connus : « Tout créer » les crée d'un clic. */
   let creables = $derived(lots.filter((l) => aDecider(l) && saisies(l).length >= 2));
   let nbADecider = $derived(lots.filter(aDecider).length);
-  /** Connus du magasin comme un seul article et pas délotés : repliés en fin de bloc. */
-  let connus = $derived(lots.filter((l) => connuSimple(l) && l.creer !== true));
-  let autres = $derived(lots.filter((l) => !(connuSimple(l) && l.creer !== true)));
+  /** Connus du magasin comme un seul article : repliés en fin de bloc, sauf ceux délotés. */
+  let connus = $derived(lots.filter(connuSimple));
+  let autres = $derived(lots.filter((l) => !connuSimple(l)));
   let voirConnus = $state(false);
+  let connusVisibles = $derived(voirConnus ? connus : connus.filter((l) => l.creer === true));
+  let nbConnusDelotes = $derived(connus.filter(estDelote).length);
 
   async function toutCreer() {
     occupe = 'tout';
@@ -141,7 +158,7 @@
     <div class="tete-carte">
       <h3 class="titre-carte">
         Lots
-        {#if nbADecider}<Etiquette ton="alerte">{nbADecider} à décider</Etiquette>{:else if lots.some(decidable)}<Etiquette ton="ok">tout est décidé</Etiquette>{/if}
+        {#if nbADecider}<Etiquette ton="alerte">{nbADecider} à décider</Etiquette>{:else if lots.some((l) => l.etat === 'nouveau')}<Etiquette ton="ok">tout est décidé</Etiquette>{/if}
       </h3>
       {#if creables.length}
         <button type="button" class="btn sm" disabled={occupe !== null} onclick={toutCreer}>Tout créer</button>
@@ -153,10 +170,14 @@
       <div class="lot connus">
         <button type="button" class="tete" aria-expanded={voirConnus} onclick={() => (voirConnus = !voirConnus)}>
           <Icone nom={voirConnus ? 'bas' : 'droite'} class="chevron" />
-          <span class="txt"><b>{connus.length} article{connus.length > 1 ? 's' : ''} connu{connus.length > 1 ? 's' : ''} du magasin</b><span class="sous">vendu{connus.length > 1 ? 's' : ''} tel{connus.length > 1 ? 's' : ''} quel{connus.length > 1 ? 's' : ''}, rien à décider ; « Déloter » pour en créer les composants</span></span>
+          <span class="txt"><b>{connus.length} article{connus.length > 1 ? 's' : ''} connu{connus.length > 1 ? 's' : ''} du magasin</b><span class="sous">vendu{connus.length > 1 ? 's' : ''} tel{connus.length > 1 ? 's' : ''} quel{connus.length > 1 ? 's' : ''}, sauf ceux que vous délotez</span></span>
         </button>
+        <span class="decision"><Etiquette ton={nbConnusDelotes ? 'ok' : 'neutre'}>{nbConnusDelotes ? `${nbConnusDelotes} déloté${nbConnusDelotes > 1 ? 's' : ''}` : 'aucun déloté'}</Etiquette></span>
       </div>
-      {#if voirConnus}{#each connus as l (l.ligne_id)}{@render ligneLot(l)}{/each}{/if}
+      {#each connusVisibles as l (l.ligne_id)}{@render ligneLot(l)}{/each}
+    {/if}
+    {#if lots.some(estDelote)}
+      <p class="pied">Le délotage est écrit dans la trame BO Phénix ci-dessous : le magasin aura les composants une fois la trame importée.</p>
     {/if}
   </div>
 {/if}
@@ -170,22 +191,30 @@
             <Icone nom={ouvert ? 'bas' : 'droite'} class="chevron" />
             <span class="txt"><b>{l.designation ?? l.reference ?? `Ligne ${l.rang + 1}`}</b>{#if codesLus(l)}<span class="sous codes num">{codesLus(l)}</span>{/if}<span class="sous">{sousTexte(l, id)}</span></span>
           </button>
-          {#if connuSimple(l)}
-            <span class="choix" role="group" aria-label="Délotage de cet article">
-              <button type="button" aria-pressed={l.creer === true} disabled={occupe !== null} onclick={() => decider(l, true)}>Déloter</button>
-            </span>
-          {:else}
-            <span class="choix" role="group" aria-label="Décision pour ce lot">
-              <button type="button" aria-pressed={l.creer === true} disabled={occupe !== null} onclick={() => decider(l, true)}>Créer</button>
-              <button type="button" aria-pressed={l.creer === false} disabled={occupe !== null} onclick={() => decider(l, false)}>Ne pas créer</button>
-            </span>
-          {/if}
+          {@const e = etatDecision(l)}
+          <span class="decision">
+            <span aria-live="polite"><Etiquette ton={e.ton}>{#if e.ton === 'ok'}<Icone nom="coche" />{/if}{e.texte}</Etiquette></span>
+            {#if connuSimple(l)}
+              {#if l.creer === true}
+                <button type="button" class="btn sm" class:en-cours={occupe === l.ligne_id} disabled={occupe !== null} onclick={() => annuler(l)}>Annuler le délotage</button>
+              {:else}
+                <button type="button" class="btn sm" class:en-cours={occupe === l.ligne_id} disabled={occupe !== null} onclick={() => decider(l, true)}>Déloter</button>
+              {/if}
+            {:else}
+              <span class="choix" role="group" aria-label="Décision pour ce lot">
+                <button type="button" aria-pressed={l.creer === true} disabled={occupe !== null} onclick={() => decider(l, true)}>Créer</button>
+                <button type="button" aria-pressed={l.creer === false} disabled={occupe !== null} onclick={() => decider(l, false)}>Ne pas créer</button>
+              </span>
+            {/if}
+          </span>
         {:else}
           <span class="tete fixe">
             <span class="txt"><b>{l.designation ?? l.reference ?? `Ligne ${l.rang + 1}`}</b>{#if codesLus(l)}<span class="sous codes num">{codesLus(l)}</span>{/if}<span class="sous">{sousTexte(l, id)}</span></span>
           </span>
           <span class="etiq-fixe">{l.etat === 'existe' ? 'existe' : 'identique'}</span>
         {/if}
+
+        {#if refus[l.ligne_id]}<p class="refus" role="alert">{refus[l.ligne_id]}</p>{/if}
 
         {#if ouvert}
           {@const t = total(l)}
@@ -225,7 +254,7 @@
             </p>
             {#if brouillons[l.ligne_id]}
               <p class="pied">
-                <button type="button" class="btn sm principal" disabled={occupe !== null} onclick={() => decider(l, true)}>Créer avec ces composants</button>
+                <button type="button" class="btn sm principal" disabled={occupe !== null} onclick={() => decider(l, true)}>{connuSimple(l) ? (l.creer === true ? 'Enregistrer ces composants' : 'Déloter avec ces composants') : 'Créer avec ces composants'}</button>
                 <button type="button" class="btn-lien" onclick={() => annulerModifs(l)}>Annuler les modifications</button>
               </p>
             {/if}
@@ -296,10 +325,24 @@
     font-size: 14px;
     color: var(--text2);
   }
+  .decision {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px 10px;
+    margin-left: auto;
+  }
+  .refus {
+    flex: 1 1 100%;
+    margin: 0;
+    padding-left: 24px;
+    font-size: 14px;
+    color: var(--err-ink);
+  }
   .choix {
     display: inline-flex;
     flex: none;
-    margin-left: auto;
     border: 1px solid var(--line);
     border-radius: 10px;
     overflow: hidden;

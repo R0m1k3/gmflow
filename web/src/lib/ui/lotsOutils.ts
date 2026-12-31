@@ -1,4 +1,5 @@
 // Textes et calculs du bloc « Lots » de la fiche (DocLots.svelte), testés à part.
+import type { Ton } from "#lib/libelles.ts";
 import type { EnfantLot, LotPiece } from "#lib/types.ts";
 
 /** « 13,84 » (comme `ecrireMontant` de DocOutils.ts, qui importe un composant Svelte). */
@@ -19,6 +20,26 @@ export function connuSimple(l: LotPiece): boolean {
 /** Lot sur lequel on peut décider (nouveau, ou connu du magasin sans composants). */
 export function decidable(l: LotPiece): boolean {
   return l.etat === "nouveau" || l.etat === "sans_composants";
+}
+
+/** Lot à créer dont les composants sont connus : la trame le délote (comme `lots::Lot::a_creer`). */
+export function estDelote(l: LotPiece): boolean {
+  return decidable(l) && l.creer === true && l.enfants.length >= 2;
+}
+
+/** État affiché à côté des boutons : ce qui est fait, jamais ce que le bouton propose. */
+export function etatDecision(l: LotPiece): { texte: string; ton: Ton } {
+  const connu = connuSimple(l);
+  if (estDelote(l))
+    return {
+      texte: `${connu ? "Déloté" : "Créé"} en ${l.enfants.length}`,
+      ton: "ok",
+    };
+  if (l.creer === true) return { texte: "Composants à saisir", ton: "alerte" };
+  if (connu) return { texte: "Non déloté", ton: "neutre" };
+  return l.creer === null
+    ? { texte: "À décider", ton: "alerte" }
+    : { texte: "Un seul article", ton: "neutre" };
 }
 
 const ORIGINE = {
@@ -50,7 +71,11 @@ export function sousTexte(l: LotPiece, pieceId: number): string {
     return m.join(" · ");
   }
   m.push(
-    l.etat === "sans_composants" ? "connu du magasin, à déloter" : "nouveau",
+    l.etat !== "sans_composants"
+      ? "nouveau"
+      : estDelote(l)
+        ? "connu du magasin, déloté dans la trame"
+        : "connu du magasin, à déloter",
   );
   if (l.retenue && l.creer !== null)
     m.push(
