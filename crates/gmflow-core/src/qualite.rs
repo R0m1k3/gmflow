@@ -224,7 +224,7 @@ pub async fn mesurer(pool: &PgPool, debut: Date, societe: Option<i64>) -> sqlx::
             appels: c.appels,
             appels_sans_cout: c.sans_cout,
             pieces: c.pieces,
-            moyen_par_piece_usd: (c.pieces > 0).then(|| c.cout_pieces / c.pieces as f64),
+            moyen_par_piece_usd: (c.pieces > 0).then_some(c.cout_pieces / c.pieces as f64),
         },
     })
 }
