@@ -2,6 +2,12 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.27.1 — 31 décembre 2026
+
+- **Nom du fichier de la trame** : « fournisseur - n° de BL.xlsx » (à la place de la date). Trame
+  de plusieurs BL : tous leurs n°, « 0034857 + 0034912 » ; au-delà de 4 BL, les 3 premiers puis
+  « + N autres ». Facture sans BL reçu : le n° de BL qu'elle cite, sinon son propre n°.
+
 ## 0.27.0 — 22 décembre 2026
 
 - **Relances de paiement** : une facture déjà échue jointe à un mail de relance n'est plus une

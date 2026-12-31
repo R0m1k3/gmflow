@@ -82,13 +82,13 @@ modèles du magasin :
 - **Facture à plusieurs BL** : la trame est un seul fichier avec les lignes de tous les BL liés à
   la facture (liens non défaits, BL non écartés), BL après BL dans l'ordre de leur date, que
   l'on parte d'un de ces BL ou de la facture (`export_phenix::trame_commune`). Le fichier porte
-  les n° des BL (« … - 0034857 + 0034912.xlsx »). Il n'est téléchargeable que quand chaque BL est
+  les n° des BL (« LIDIS - 0034857 + 0034912.xlsx » ; au-delà de 4 BL, les 3 premiers puis
+  « + N autres » ; sans BL reçu, le n° de BL cité par la facture, sinon le n° de la facture). Il n'est téléchargeable que quand chaque BL est
   lu et cherché au magasin. Les alertes des lignes d'un autre BL citent son n°. Un BL lié à
   plusieurs factures suit celle qui a le plus de BL. La matrice reste celle de la pièce ouverte.
 - **BL + facture réunis** (0.24.0, `export_phenix::reunir` / `trame_reunie`) : dès qu'un BL est lié
   à une facture dont les lignes sont lues, même avec un seul BL, la trame réunit les deux pièces
-  (depuis le BL comme depuis la facture : même fichier ; nom du fichier = n° de la pièce ouverte
-  s'il n'y a qu'un BL).
+  (depuis le BL comme depuis la facture : même fichier, au même nom : le n° du BL).
   - Appariement, dans cet ordre : gencod (zéros de tête ignorés), référence (normalisée : sans
     espaces ni tirets, majuscules), désignation (normalisée). Deux gencods différents ne sont
     jamais le même article. Plusieurs lignes de BL du même article se réunissent à une ligne de

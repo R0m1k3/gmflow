@@ -341,10 +341,24 @@ async fn export_depuis_une_facture() {
     assert!(dispo.contains("Sans BL - FA 12.xlsx"), "{dispo}");
     let l = lire(&r.octets);
     assert_eq!(l[1][1], Data::String("3532156987418".into()));
-    let r = app
-        .requete("GET", &format!("{chemin}/trame"), None, Some(&admin))
-        .await;
-    assert_eq!(r.code, StatusCode::OK);
+    // Trame sans BL reçu : n° de la facture, ou n° des BL qu'elle cite.
+    for (cites, attendu) in [
+        (vec![], "\"Sans BL - FA 12.xlsx\""),
+        (vec!["BL 55".to_string()], "\"Sans BL - BL 55.xlsx\""),
+    ] {
+        sqlx::query("update document set numeros_bl = $2 where id = $1")
+            .bind(ids[0])
+            .bind(cites)
+            .execute(app.pool())
+            .await
+            .unwrap();
+        let r = app
+            .requete("GET", &format!("{chemin}/trame"), None, Some(&admin))
+            .await;
+        assert_eq!(r.code, StatusCode::OK);
+        let dispo = r.entetes["content-disposition"].to_str().unwrap();
+        assert!(dispo.contains(attendu), "{dispo}");
+    }
 
     let r = app
         .requete(
@@ -462,6 +476,18 @@ async fn trame_commune_des_bl_d_une_facture() {
         );
         assert_eq!(r.json["trame"]["rangees"], 2);
         assert_eq!(r.json["prix_absents"], false);
+        // Le fichier porte le n° du BL, même téléchargé depuis la facture.
+        let r = app
+            .requete(
+                "GET",
+                &format!("{}/trame?confirme=true", chemin(id)),
+                None,
+                Some(&admin),
+            )
+            .await;
+        assert_eq!(r.code, StatusCode::OK, "{:?}", r.json);
+        let dispo = r.entetes["content-disposition"].to_str().unwrap();
+        assert!(dispo.contains("\"Revimport - BL-1.xlsx\""), "{dispo}");
     }
 
     // Deux BL : une seule trame, BL après BL, depuis chaque BL et depuis la facture.
@@ -482,8 +508,8 @@ async fn trame_commune_des_bl_d_une_facture() {
         assert_eq!(r.code, StatusCode::OK);
         let dispo = r.entetes["content-disposition"].to_str().unwrap();
         assert!(
-            // Fournisseur et date de la facture, même ouverte depuis un BL.
-            dispo.contains("\"Revimport - 01-12-2026.xlsx\""),
+            // Fournisseur et n° de tous les BL, que l'on parte d'un BL ou de la facture.
+            dispo.contains("\"Revimport - BL-1 + BL-2.xlsx\""),
             "{dispo}"
         );
         let l = lire(&r.octets);
