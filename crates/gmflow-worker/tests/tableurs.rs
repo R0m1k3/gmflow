@@ -1484,3 +1484,76 @@ async fn lignes_rattrapees_au_demarrage() {
     assert_eq!(lecture::rattraper_lignes(b.pool()).await.unwrap(), 0);
     b.fermer().await;
 }
+
+/// Reliquats (« ON BACK ORDER ») sous les articles livrés : hors des lignes et du montant du BL ;
+/// un BL lu avant 0.27.3 est relu une fois au démarrage.
+#[tokio::test]
+async fn reliquats_hors_du_bl_et_bl_deja_lu_relu_au_demarrage() {
+    let faux = FauxClaude::new(&bl_sans_lignes(), "{}");
+    let b = banc(&faux).await;
+    let a = societe(&b).await;
+    let fichier = xlsx(&[
+        v(&["DELIVERY NOTE"]),
+        v(&[
+            "Product Code",
+            "Description",
+            "Quantity",
+            "Unit Price",
+            "Barcode",
+        ]),
+        v(&["AA10", "Ours", "24", "€1.50", "4006381333931"]),
+        v(&["AA11", "Panier", "10", "€2.00", "5901234123457"]),
+        v(&["ON BACK ORDER"]),
+        v(&[
+            "Product Code",
+            "Due Date",
+            "Quantity",
+            "Unit Price",
+            "Barcode",
+        ]),
+        v(&["AA12", "24/02/2027", "24", "€4.00", "4012345678901"]),
+    ]);
+    let m = mail(
+        &b,
+        a,
+        &fixtures::eml("tab-rel@test", "BL", &[("bl.xlsx", "", &fichier)], false),
+    )
+    .await;
+    let id = lire_le_document(&b, m).await;
+    assert_eq!(nb_lignes(&b, id).await, 2);
+    // 24 × 1,50 + 10 × 2,00.
+    assert_eq!(totaux(&b, id).await.0, Some(dec!(56.00)));
+    // Rien à relire : ses lignes sont déjà les seules livrées.
+    assert_eq!(
+        lecture::relire_tableurs_reliquats(b.pool()).await.unwrap(),
+        0
+    );
+
+    sqlx::query(
+        "insert into ligne_document (document_id, rang, reference, designation, quantite,
+             prix_unitaire_ht, montant_ht)
+         values ($1, 2, 'AA12', '24/02/2027', 24, 4, 96)",
+    )
+    .bind(id)
+    .execute(b.pool())
+    .await
+    .unwrap();
+    sqlx::query("update document set montant_ht = 152 where id = $1")
+        .bind(id)
+        .execute(b.pool())
+        .await
+        .unwrap();
+    assert_eq!(
+        lecture::relire_tableurs_reliquats(b.pool()).await.unwrap(),
+        1
+    );
+    assert_eq!(lire_le_document(&b, m).await, id);
+    assert_eq!(nb_lignes(&b, id).await, 2);
+    assert_eq!(totaux(&b, id).await.0, Some(dec!(56.00)));
+    // Une seule fois.
+    assert_eq!(
+        lecture::relire_tableurs_reliquats(b.pool()).await.unwrap(),
+        0
+    );
+    b.fermer().await;
+}

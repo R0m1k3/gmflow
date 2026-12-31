@@ -2,6 +2,15 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.27.3 — 31 décembre 2026
+
+- **Reliquats d'un BL** (« ON BACK ORDER », « Reliquats », « Reste à livrer » dans un tableur) :
+  les articles listés sous ce titre ne sont pas livrés. Ils ne comptent plus dans les lignes, le
+  montant du BL ni la trame. Le montant du BL rejoint celui de la facture, et GMFlow propose de
+  nouveau de les lier (Puckator).
+- Le contrôle de la trame par Claude ne réclame pas ces articles.
+- Au démarrage : les BL déjà lus avec leurs reliquats, ni validés ni corrigés à la main, sont relus.
+
 ## 0.27.2 — 31 décembre 2026
 
 - **Déloter : on voit enfin si c'est fait** (bloc « Lots » d'un BL ou d'une facture). Chaque ligne

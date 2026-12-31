@@ -1325,6 +1325,71 @@ pub async fn corriger_gencods_et_references(pool: &PgPool) -> anyhow::Result<usi
     Ok(changees.len())
 }
 
+/// Motif de la relecture des tableurs aux reliquats lus comme livrés (0.27.3).
+const MOTIF_RELIQUATS: &str = "reliquats lus comme livrés (0.27.3)";
+
+/// Tableurs lus avant 0.27.3 dont les reliquats (« ON BACK ORDER », Puckator) comptaient comme des
+/// articles livrés : une ligne gardée ne se trouve que dans la partie non livrée. Relus une fois,
+/// aux mêmes conditions que `relire_tableurs_prix_net`. Rend leur nombre.
+pub async fn relire_tableurs_reliquats(pool: &PgPool) -> anyhow::Result<usize> {
+    let pieces: Vec<(i64, String, Vec<String>)> = sqlx::query_as(
+        r#"select x.id, x.texte,
+                array(select btrim(coalesce(l.gencod, l.reference)) from ligne_document l
+                      where l.document_id = x.id
+                        and length(btrim(coalesce(l.gencod, l.reference))) >= 4)
+         from document x join document f on f.id = coalesce(x.detail_de, x.id)
+         where x.voie = 'tableur' and x.type in ('facture', 'avoir', 'bl')
+           and (x.etat = 'lu' or (x.detail_de is not null and x.etat = 'ignore'))
+           and f.etat = 'lu'
+           and (x.detail_de is not null
+                or (f.verifie_le is null
+                    and coalesce(f.statut_depot, 'a_verifier') in ('a_verifier', 'pret', 'doublon')))
+           and not exists (select 1 from ligne_document l
+                           where l.document_id = f.id and l.corrigee_le is not null)
+           and not exists (select 1 from journal j where j.action = 'relecture_tableur'
+                           and j.objet_type = 'document' and j.objet_id = x.id::text
+                           and j.details->>'motif' = $1)
+           and x.texte ~* '(back ?order|reliquat|livrer)'
+         order by x.id"#,
+    )
+    .bind(MOTIF_RELIQUATS)
+    .fetch_all(pool)
+    .await?;
+    let mut n = 0;
+    for (id, texte, codes) in pieces {
+        let Some((livre, reliquats)) =
+            gmflow_core::lecture::tableau_articles::separer_reliquats(&texte)
+        else {
+            continue;
+        };
+        if !codes
+            .iter()
+            .any(|c| reliquats.contains(c.as_str()) && !livre.contains(c.as_str()))
+        {
+            continue;
+        }
+        sqlx::query(
+            "update document set etat = 'a_lire', planifie_le = now(), message = null
+             where id = $1",
+        )
+        .bind(id)
+        .execute(pool)
+        .await?;
+        file::pousser_lecture(pool, id, true).await?;
+        journal::ecrire(
+            pool,
+            None,
+            "relecture_tableur",
+            "document",
+            Some(id.to_string()),
+            json!({ "motif": MOTIF_RELIQUATS }),
+        )
+        .await?;
+        n += 1;
+    }
+    Ok(n)
+}
+
 /// Motif de la relecture des tableurs au détail de lot en lignes ou aux intitulés décalés (0.25.3).
 const MOTIF_LOTS_DECALES: &str = "détail des lots, intitulés décalés (0.25.3)";
 

@@ -465,6 +465,14 @@ pub async fn lancer(config: Config) -> anyhow::Result<()> {
         ),
         Err(e) => tracing::warn!(erreur = %e, "relecture des tableurs (lots, intitulés décalés)"),
     }
+    match lecture::relire_tableurs_reliquats(&ctx.pool).await {
+        Ok(0) => {}
+        Ok(n) => tracing::info!(
+            documents = n,
+            "tableurs aux reliquats lus comme livrés : relus"
+        ),
+        Err(e) => tracing::warn!(erreur = %e, "relecture des tableurs aux reliquats"),
+    }
     match gmflow_core::rapprochement::relier_bl_cites(&ctx.pool).await {
         Ok(0) => {}
         Ok(n) => tracing::info!(

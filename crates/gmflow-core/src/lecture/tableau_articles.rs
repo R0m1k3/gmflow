@@ -200,6 +200,14 @@ impl Grille {
             .get(l)
             .is_none_or(|r| r.iter().all(Valeur::est_vide))
     }
+
+    /// Première ligne qui n'est plus livrée : le titre des reliquats (`titre_reliquats`), sinon
+    /// la fin de la feuille.
+    fn fin_livree(&self) -> usize {
+        (0..self.lignes.len())
+            .find(|l| titre_reliquats(&self.ligne_texte(*l)))
+            .unwrap_or(self.lignes.len())
+    }
 }
 
 /// Feuilles visibles d'un classeur (les feuilles masquées sont ignorées), ou rien s'il ne
@@ -817,7 +825,7 @@ fn suffisante(c: &BTreeMap<String, usize>) -> bool {
 /// trois champs, dont un qui nomme l'article et un qui le compte).
 pub fn reperer(grille: &Grille) -> Option<Correspondance> {
     let mut meilleure: Option<Correspondance> = None;
-    for l in 0..grille.lignes.len().min(ENTETE_CHERCHEE) {
+    for l in 0..grille.fin_livree().min(ENTETE_CHERCHEE) {
         let colonnes = reconnaitre(grille, l);
         if colonnes.len() >= 3
             && suffisante(&colonnes)
@@ -1000,6 +1008,46 @@ const HORS_ARTICLES: &[&str] = &[
     "montant ttc",
 ];
 
+/// Titres de la partie d'un bon qui liste les articles pas encore livrés (reliquats).
+const TITRES_RELIQUATS: &[&str] = &[
+    "back order",
+    "back orders",
+    "backorder",
+    "backorders",
+    "on back order",
+    "on backorder",
+    "items on back order",
+    "items on backorder",
+    "reliquat",
+    "reliquats",
+    "en reliquat",
+    "articles en reliquat",
+    "produits en reliquat",
+    "reste a livrer",
+    "restant a livrer",
+    "articles restant a livrer",
+];
+
+/// La ligne (cellules séparées par « ; ») est-elle le titre des reliquats (« ON BACK ORDER »,
+/// Puckator) ? Les articles d'après ne sont ni livrés ni facturés. Le titre seul : une phrase
+/// qui parle d'un reliquat ne compte pas.
+fn titre_reliquats(ligne: &str) -> bool {
+    TITRES_RELIQUATS.contains(&normaliser(ligne).as_str())
+}
+
+/// Texte gardé d'un tableur (`texte_complet`) coupé au titre des reliquats : ce qui est livré, ce
+/// qui ne l'est pas. Rien sans reliquats.
+pub fn separer_reliquats(texte: &str) -> Option<(&str, &str)> {
+    let mut debut = 0;
+    for l in texte.split_inclusive('\n') {
+        if titre_reliquats(l) {
+            return Some(texte.split_at(debut));
+        }
+        debut += l.len();
+    }
+    None
+}
+
 fn hors_article(t: &str) -> bool {
     let n = normaliser(t);
     HORS_ARTICLES
@@ -1056,7 +1104,7 @@ fn extraire(grille: &Grille, c: &Correspondance) -> (Vec<Ligne>, Vec<String>, Ve
         .filter(|(k, _)| !matches!(k.as_str(), "reference" | "designation" | "unite" | "gencod"))
         .map(|(_, v)| *v)
         .collect();
-    for l in c.ligne_entete + 1..grille.lignes.len() {
+    for l in c.ligne_entete + 1..grille.fin_livree() {
         if grille.ligne_vide(l) {
             continue;
         }
@@ -1143,7 +1191,7 @@ pub fn valider(grille: &Grille, c: &Correspondance) -> bool {
             })
         })
     };
-    let echantillon: Vec<usize> = (c.ligne_entete + 1..grille.lignes.len())
+    let echantillon: Vec<usize> = (c.ligne_entete + 1..grille.fin_livree())
         .filter(|l| nomme(*l))
         .filter(|l| {
             !grille.lignes[*l]
@@ -1253,7 +1301,7 @@ pub fn chiffrage(lignes: &[Ligne]) -> usize {
 /// les intitulés reconnus chiffrent mieux les lignes (une correspondance apprise trop pauvre,
 /// sans quantité ni prix, ne masque pas des colonnes maintenant reconnues).
 fn correspondance(grille: &Grille, apprises: &Apprises) -> Option<(Correspondance, Origine)> {
-    let apprise = (0..grille.lignes.len().min(ENTETE_CHERCHEE)).find_map(|l| {
+    let apprise = (0..grille.fin_livree().min(ENTETE_CHERCHEE)).find_map(|l| {
         let cols = empreinte(grille, l).and_then(|e| apprises.get(&e))?;
         let c = Correspondance {
             ligne_entete: l,
@@ -1501,7 +1549,7 @@ fn extrait_feuille(g: &Grille, entete: usize, rangs: &[usize]) -> String {
     for l in milieu.into_iter().take(10) {
         pousser(&mut s, l);
     }
-    for l in (derniere + 1..g.lignes.len()).take(EXTRAIT_BAS) {
+    for l in (derniere + 1..g.fin_livree()).take(EXTRAIT_BAS) {
         pousser(&mut s, l);
     }
     s
@@ -1673,6 +1721,77 @@ mod tests {
 
     fn n(x: Decimal) -> Valeur {
         Valeur::Nombre(x)
+    }
+
+    /// Bon de livraison suivi de ses reliquats, sous un second en-tête aux colonnes décalées.
+    fn bl_avec_reliquats(titre: &str) -> Grille {
+        grille(vec![
+            vec![t("DELIVERY NOTE")],
+            [
+                "Product Code",
+                "Description",
+                "In Box/pallet",
+                "Quantity",
+                "Unit Price",
+                "Barcode",
+            ]
+            .map(t)
+            .to_vec(),
+            ["AA10", "Ours", "1", "24", "€1.50", "4006381333931"]
+                .map(t)
+                .to_vec(),
+            ["AA11", "Panier", "1, 4", "10", "€2.00", "5901234123457"]
+                .map(t)
+                .to_vec(),
+            vec![t(titre)],
+            [
+                "Product Code",
+                "Due Date",
+                "Description",
+                "Quantity",
+                "Unit Price",
+                "Barcode",
+            ]
+            .map(t)
+            .to_vec(),
+            [
+                "AA12",
+                "24/02/2027",
+                "Canard",
+                "24",
+                "€4.00",
+                "4012345678901",
+            ]
+            .map(t)
+            .to_vec(),
+            ["AA13", "TBC", "Fraise", "12", "€3.00", "9780201379624"]
+                .map(t)
+                .to_vec(),
+        ])
+    }
+
+    #[test]
+    fn reliquats_d_un_bl_jamais_lus_comme_livres() {
+        for titre in [
+            "ON BACK ORDER",
+            "Back orders :",
+            "Reliquats",
+            "RESTE À LIVRER",
+        ] {
+            let lu = lire(&[bl_avec_reliquats(titre)], &Apprises::new()).unwrap();
+            let refs: Vec<_> = lu.lignes.iter().map(|l| l.reference.as_deref()).collect();
+            assert_eq!(refs, [Some("AA10"), Some("AA11")], "{titre}");
+            assert!(!lu.extrait.contains("AA12"), "{titre} : {}", lu.extrait);
+        }
+    }
+
+    /// Une phrase qui parle de reliquat n'est pas un titre : les articles d'après sont livrés.
+    #[test]
+    fn note_sur_un_reliquat_ne_coupe_pas_le_tableau() {
+        let mut g = bl_avec_reliquats("Le reliquat de la commande 12 est joint à ce bon");
+        g.lignes.remove(5);
+        let lu = lire(&[g], &Apprises::new()).unwrap();
+        assert_eq!(lu.lignes.len(), 4);
     }
 
     /// BL TENDANCE 26000043849 : le lot puis son détail, références prolongées et montant vide.
