@@ -111,7 +111,7 @@ test('BL lié à une facture envoyée : même frise, case ici = BL', () => {
 
 test('BL sans facture : en attente, candidats proposés', () => {
   const d = fiche({ id: 10, type: 'bl', numero: 'B1', statut_depot: null, logiflow_configure: false });
-  const f = frise({ d, rap: rap({ candidats: [doc(20, 'facture', 'F9', 1)] }), factures: sans, phenix: '' });
+  const f = frise({ d, rap: rap({ candidats: [{ ...doc(20, 'facture', 'F9', 1), jours_ecart: null, montant_approche: false }] }), factures: sans, phenix: '' });
   assert.deepEqual(de(f, 'facture').lignes, ['en attente de facture', '1 facture à lier ?']);
   assert.deepEqual(de(f, 'logiflow').lignes, ['non réglé']);
   assert.deepEqual(de(f, 'envoi').lignes, ['après la facture']);

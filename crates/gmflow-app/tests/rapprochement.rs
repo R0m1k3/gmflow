@@ -583,3 +583,101 @@ async fn candidats_ni_deja_lies_ni_doubles_ni_hors_montant() {
     assert!(!cands.contains(&bl_autre), "{cands:?}");
     app.fermer().await;
 }
+
+/// Cas Puckator : le BL ne porte ni n°, ni commande, ni date. Son montant et la date de son mail
+/// désignent la facture, qui passe en tête ; le lien reste à valider. Une facture d'août n'est pas
+/// proposée pour un BL de décembre, sauf même commande.
+#[tokio::test]
+async fn bl_sans_numero_propose_par_son_montant_et_sa_date() {
+    let app = Appli::new().await;
+    let s = app.societe("Frouard").await;
+    let b = app.boite(s, "Compta Frouard").await;
+    let f: i64 = sqlx::query_scalar(
+        "insert into fournisseur (nom, nom_normalise, statut) values ('Durand', 'durand', 'valide') returning id",
+    )
+    .fetch_one(app.pool())
+    .await
+    .unwrap();
+    app.utilisateur("admin", MDP, "admin", None).await;
+    let c = app.connecter("admin", MDP).await;
+    let bonne = doc(&app, b, s, f, "facture", "F-1", "C-1", 500.0).await;
+    let recente = doc(&app, b, s, f, "facture", "F-2", "C-2", 620.0).await;
+    let proche = doc(&app, b, s, f, "facture", "F-4", "C-6", 510.0).await;
+    let ancienne = doc(&app, b, s, f, "facture", "F-3", "C-3", 500.0).await;
+    let bl = doc(&app, b, s, f, "bl", "X", "C-4", 500.0).await;
+    let autre = doc(&app, b, s, f, "bl", "BL-77", "C-5", 120.0).await;
+    for (id, jour, mail) in [
+        (bonne, Some("2026-12-22"), "2026-12-23"),
+        (recente, Some("2026-12-28"), "2026-12-28"),
+        (proche, Some("2026-12-23"), "2026-12-23"),
+        (ancienne, Some("2026-08-14"), "2026-12-23"),
+        (bl, None, "2026-12-23"),
+        (autre, Some("2026-12-20"), "2026-12-20"),
+    ] {
+        sqlx::query(
+            "with d as (update document set date_document = $2::text::date where id = $1 returning mail_id)
+             update mail set date_mail = ($3 || ' 09:00+01')::timestamptz where id = (select mail_id from d)",
+        )
+        .bind(id)
+        .bind(jour)
+        .bind(mail)
+        .execute(app.pool())
+        .await
+        .unwrap();
+    }
+    sqlx::query("update document set numero = null, numero_commande = null where id = $1")
+        .bind(bl)
+        .execute(app.pool())
+        .await
+        .unwrap();
+    for id in [bonne, bl] {
+        gmflow_core::rapprochement::recalculer(app.pool(), id)
+            .await
+            .unwrap();
+    }
+    let candidats = async |id: i64| -> Vec<(i64, Option<i64>, bool)> {
+        let r = app
+            .requete(
+                "GET",
+                &format!("/api/documents/{id}/rapprochement"),
+                None,
+                Some(&c),
+            )
+            .await;
+        assert_eq!(r.code, StatusCode::OK, "{}", r.json);
+        assert_eq!(r.json["liens"], json!([]), "aucun lien posé tout seul");
+        r.json["candidats"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| {
+                (
+                    x["id"].as_i64().unwrap(),
+                    x["jours_ecart"].as_i64(),
+                    x["montant_approche"].as_bool().unwrap(),
+                )
+            })
+            .collect()
+    };
+    assert_eq!(
+        candidats(bl).await,
+        [
+            (bonne, Some(1), false),
+            (proche, Some(0), true),
+            (recente, None, false)
+        ]
+    );
+    assert_eq!(
+        candidats(bonne).await,
+        [(bl, Some(1), false), (autre, None, false)]
+    );
+    assert_eq!(candidats(ancienne).await, []);
+    // Même commande : la période ne compte plus.
+    sqlx::query("update document set numero_commande = 'c 3' where id = $1")
+        .bind(autre)
+        .execute(app.pool())
+        .await
+        .unwrap();
+    assert_eq!(candidats(ancienne).await, [(autre, None, false)]);
+    app.fermer().await;
+}

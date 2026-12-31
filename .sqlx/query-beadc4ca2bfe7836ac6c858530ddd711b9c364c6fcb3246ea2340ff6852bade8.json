@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "select type, fournisseur_id, lignes_lues, numeros_bl, rapprochement_ignore,\n                numero, montant_ht, remise_ht\n         from document where id = $1",
+  "query": "select type, fournisseur_id, lignes_lues, numeros_bl, rapprochement_ignore,\n                numero, numero_commande, montant_ht, remise_ht, annexes_ht\n         from document where id = $1",
   "describe": {
     "columns": [
       {
@@ -71,6 +71,17 @@
       },
       {
         "ordinal": 6,
+        "name": "numero_commande",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "document",
+            "name": "numero_commande"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
         "name": "montant_ht",
         "type_info": "Numeric",
         "origin": {
@@ -81,13 +92,24 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "remise_ht",
         "type_info": "Numeric",
         "origin": {
           "Table": {
             "table": "document",
             "name": "remise_ht"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "annexes_ht",
+        "type_info": "Numeric",
+        "origin": {
+          "Table": {
+            "table": "document",
+            "name": "annexes_ht"
           }
         }
       }
@@ -105,8 +127,10 @@
       false,
       true,
       true,
+      true,
+      true,
       true
     ]
   },
-  "hash": "005f0c4a67b03b23b0dfa2fa6cb0eed60ea8fa19f15ec3e04e7866818ba06750"
+  "hash": "beadc4ca2bfe7836ac6c858530ddd711b9c364c6fcb3246ea2340ff6852bade8"
 }

@@ -6,8 +6,9 @@ use gmflow_core::lecture::extraction::{self, LIGNES_MAX, Ligne};
 use gmflow_core::lecture::xml;
 use gmflow_core::montant::{Decimal, dec};
 use gmflow_core::rapprochement::{
-    BlRef, FactureRef, Methode, cite, cle_bl, comparer, controle_bl, correspondance, ecart_montant,
-    montant_a_lier, montant_bl, normaliser,
+    BlRef, Concordance, FactureACouvrir, FactureRef, Methode, cite, cle_bl, comparer, concordance,
+    controle_bl, correspondance, ecart_montant, meme_periode, montant_a_lier, montant_bl,
+    normaliser,
 };
 use serde_json::json;
 
@@ -391,6 +392,57 @@ fn numero_bl_avec_ou_sans_prefixe() {
         ..Default::default()
     };
     assert_eq!(correspondance(&f, &b), Some(Methode::NumeroBl));
+}
+
+#[test]
+fn bl_sans_numero_reconnu_a_son_montant_et_a_sa_date() {
+    use time::Month::{August, December, November};
+    let jour = |m, j: u8| time::Date::from_calendar_date(2026, m, j).ok();
+    let noel = jour(December, 23);
+    let trouve = |approche, jours| Some(Concordance { approche, jours });
+    let f = FactureACouvrir {
+        ht: Some(dec!(500.00)),
+        date: noel,
+        ..Default::default()
+    };
+    let egal = Some(dec!(500.02));
+    assert_eq!(concordance(&f, egal, noel), trouve(false, 0));
+    // Même période, avant ou après la facture ; pas un BL d'août pour une facture de décembre.
+    assert_eq!(concordance(&f, egal, jour(November, 23)), trouve(false, 30));
+    assert_eq!(concordance(&f, egal, jour(December, 25)), trouve(false, 2));
+    assert_eq!(concordance(&f, egal, jour(August, 14)), None);
+    assert!(meme_periode(noel, jour(November, 23)) && meme_periode(noel, None));
+    assert!(!meme_periode(noel, jour(August, 14)));
+    // Montant sensiblement le même : 5 % au plus, dans les deux sens.
+    assert_eq!(concordance(&f, Some(dec!(480)), noel), trouve(true, 0));
+    assert_eq!(concordance(&f, Some(dec!(524)), noel), trouve(true, 0));
+    assert_eq!(concordance(&f, Some(dec!(470)), noel), None);
+    // Une valeur absente ou nulle ne concorde pas.
+    assert_eq!(concordance(&f, egal, None), None);
+    assert_eq!(concordance(&f, None, noel), None);
+    assert_eq!(concordance(&f, Some(Decimal::ZERO), noel), None);
+    // Le reste à couvrir compte, pas le total ; le port facturé n'est pas sur le BL.
+    let entamee = FactureACouvrir {
+        deja_lies: dec!(300),
+        ..f
+    };
+    assert_eq!(
+        concordance(&entamee, Some(dec!(200)), noel),
+        trouve(false, 0)
+    );
+    assert_eq!(concordance(&entamee, Some(dec!(500)), noel), None);
+    let couverte = FactureACouvrir {
+        deja_lies: dec!(500),
+        ..f
+    };
+    assert_eq!(concordance(&couverte, Some(dec!(20)), noel), None);
+    let port = FactureACouvrir {
+        annexes_ht: Some(dec!(60)),
+        ..f
+    };
+    assert_eq!(concordance(&port, Some(dec!(440)), noel), trouve(false, 0));
+    // Ordre des propositions : montant égal d'abord, puis le plus proche en date.
+    assert!(trouve(false, 40) < trouve(true, 0) && trouve(true, 1) < trouve(true, 5));
 }
 
 #[test]

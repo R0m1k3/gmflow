@@ -26,6 +26,11 @@ const ECART_PRIX_RELATIF: Decimal = dec!(0.001);
 /// Montant sous lequel une éco-participation ou un montant annexe est nul.
 const DEMI_CENTIME: Decimal = dec!(0.005);
 
+/// Jours au plus entre un BL et une facture de la même période.
+const JOURS_PERIODE: i64 = 60;
+/// Part de la facture sous laquelle l'écart avec le BL laisse les montants « proches ».
+const MONTANT_PROCHE: Decimal = dec!(0.05);
+
 /// Clé de verrou consultatif (avec l'id du fournisseur) : un calcul à la fois par fournisseur.
 const VERROU: i32 = 0x0052_4150;
 /// Texte d'un BL parcouru pour y chercher le n° d'une facture.
@@ -105,6 +110,54 @@ pub fn montant_a_lier(
     }
     let reste = f + remise_ht.unwrap_or_default().max(Decimal::ZERO) - deja_lies;
     reste > SEUIL_ECART && (reste - b).abs() < reste
+}
+
+/// Facture face à un BL sans n° commun : ses montants, ce que ses BL liés couvrent déjà, sa date.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct FactureACouvrir {
+    pub ht: Option<Decimal>,
+    pub remise_ht: Option<Decimal>,
+    pub annexes_ht: Option<Decimal>,
+    pub deja_lies: Decimal,
+    pub date: Option<time::Date>,
+}
+
+/// Jours entre deux pièces, si leurs dates sont connues.
+pub fn jours_entre(a: Option<time::Date>, b: Option<time::Date>) -> Option<i64> {
+    Some((a? - b?).whole_days().abs())
+}
+
+/// Un BL d'août n'est pas celui d'une facture de décembre. Vrai quand une date manque.
+pub fn meme_periode(a: Option<time::Date>, b: Option<time::Date>) -> bool {
+    jours_entre(a, b).is_none_or(|j| j <= JOURS_PERIODE)
+}
+
+/// Un BL et une facture que le montant et la date rapprochent. L'ordre est celui des
+/// propositions : montant égal d'abord, puis dates les plus proches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Concordance {
+    /// Montant seulement proche (5 % au plus), pas égal.
+    pub approche: bool,
+    pub jours: i64,
+}
+
+/// Un BL qui ne porte ni n° ni commande (Puckator) se reconnaît à son montant et à sa date : il
+/// couvre, exactement ou presque, ce qui reste de la facture (remise et frais annexes admis),
+/// dans la même période. Sert à proposer le lien, jamais à le poser seul.
+pub fn concordance(
+    f: &FactureACouvrir,
+    bl_ht: Option<Decimal>,
+    bl_date: Option<time::Date>,
+) -> Option<Concordance> {
+    let bl_ht = bl_ht.filter(|b| *b > Decimal::ZERO)?;
+    let reste = f.ht? - f.deja_lies;
+    let jours = jours_entre(f.date, bl_date).filter(|j| *j <= JOURS_PERIODE)?;
+    let ecart = reste - bl_ht;
+    let egal = ecart.abs() <= SEUIL_ECART || ecart_explique(ecart, f.remise_ht, f.annexes_ht, None);
+    (egal || ecart.abs() <= reste * MONTANT_PROCHE).then_some(Concordance {
+        approche: !egal,
+        jours,
+    })
 }
 
 /// Le texte cite-t-il ce numéro, comme mot entier (les séparateurs `-/._` à l'intérieur d'un
