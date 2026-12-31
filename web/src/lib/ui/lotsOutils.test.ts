@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { LotPiece } from "#lib/types.ts";
-import { aDecider, codesLus, phraseTotal, sousTexte, totalPa } from "./lotsOutils.ts";
+import { aDecider, codesLus, etatDecision, phraseTotal, sousTexte, totalPa } from "./lotsOutils.ts";
 
 const LOT: LotPiece = {
   document_id: 7,
@@ -120,8 +120,27 @@ test("connu du magasin sans composants : rien à décider, vendu tel quel", () =
   assert.equal(sousTexte(l, 7), "connu du magasin, vendu tel quel");
   assert.equal(
     sousTexte({ ...l, creer: true }, 7),
-    "connu du magasin, à déloter · 3 composants lus sur le BL · 13,84 / 18,46 / 27,70",
+    "connu du magasin, déloté dans la trame · 3 composants lus sur le BL · 13,84 / 18,46 / 27,70",
   );
+});
+
+test("état d’un article connu du magasin : non déloté, puis déloté", () => {
+  const l = { ...LOT, etat: "sans_composants" as const };
+  assert.deepEqual(etatDecision(l), { texte: "Non déloté", ton: "neutre" });
+  assert.deepEqual(etatDecision({ ...l, creer: false }), { texte: "Non déloté", ton: "neutre" });
+  assert.deepEqual(etatDecision({ ...l, creer: true }), { texte: "Déloté en 3", ton: "ok" });
+});
+
+test("état d’un lot nouveau : à décider, créé, un seul article", () => {
+  assert.deepEqual(etatDecision(LOT), { texte: "À décider", ton: "alerte" });
+  assert.deepEqual(etatDecision({ ...LOT, creer: true }), { texte: "Créé en 3", ton: "ok" });
+  assert.deepEqual(etatDecision({ ...LOT, creer: false }), { texte: "Un seul article", ton: "neutre" });
+});
+
+test("délotage demandé sans composants : jamais annoncé comme fait", () => {
+  const l = { ...LOT, etat: "sans_composants" as const, creer: true, enfants: [], origine: null };
+  assert.deepEqual(etatDecision(l), { texte: "Composants à saisir", ton: "alerte" });
+  assert.equal(sousTexte(l, 7), "connu du magasin, à déloter · composants à saisir");
 });
 
 test("décision reprise d’une pièce précédente", () => {

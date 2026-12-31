@@ -2,6 +2,16 @@
 
 Ce qui change pour l'utilisateur, version par version. Règles : `docs/versions.md`.
 
+## 0.27.1 — 31 décembre 2026
+
+- **Déloter : on voit enfin si c'est fait** (bloc « Lots » d'un BL ou d'une facture). Chaque ligne
+  affiche son état : « Non déloté », puis « ✓ Déloté en 3 » après le clic. Le bouton « Déloter »
+  devient alors « Annuler le délotage » : un second clic n'annule plus sans le dire. Les lots
+  nouveaux affichent de même « À décider », « Créé en 3 » ou « Un seul article ».
+- La ligne ne change plus de place après le clic, et la liste repliée des articles connus du magasin
+  dit combien sont délotés et les laisse visibles.
+- S'il manque les composants, le message s'affiche sur la ligne et non plus en haut de la fiche.
+
 ## 0.27.0 — 22 décembre 2026
 
 - **Relances de paiement** : une facture déjà échue jointe à un mail de relance n'est plus une
